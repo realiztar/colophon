@@ -1,9 +1,13 @@
 # Checks every push on Linux (format, lints, tests). The builds people can
-# try (Android APK, Windows and Linux) and the Android emulator smoke test
+# try (Android APK, Windows and Linux) and the Android emulator smoke tests
 # run only when asked: by hand (workflow_dispatch, once this file is on the
 # default branch) or with "[build]" in the pushed commit's message.
 # "[android]" asks for the Android jobs alone, which saves the Windows
-# minutes GitHub bills twice.
+# minutes GitHub bills twice; "[desktop]" for the Windows and Linux ones.
+#
+# They build experiment B's two test apps (spikes/ui-slint, spikes/ui-dioxus);
+# experiment A's reader (spikes/reader) too when run by hand or with
+# "[reader]" in the message.
 name: CI
 
 on:
@@ -40,15 +44,41 @@ jobs:
         run: shellcheck tools/*/*.sh
 
   books:
-    name: Bundled books
+    name: Spikes to build and their books
     if: >-
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.head_commit.message, '[build]') ||
-      contains(github.event.head_commit.message, '[android]')
+      contains(github.event.head_commit.message, '[android]') ||
+      contains(github.event.head_commit.message, '[desktop]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      android: ${{ steps.spikes.outputs.android }}
+      desktop: ${{ steps.spikes.outputs.desktop }}
     steps:
       - uses: actions/checkout@v4
+      - name: Spikes to build
+        id: spikes
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          spikes=(ui-slint ui-dioxus)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$MESSAGE" == *"[reader]"* ]]; then
+            spikes=(reader "${spikes[@]}")
+          fi
+          printf '%s\n' "${spikes[@]}" > spikes.txt
+          # One entry per spike for the Android jobs, one per spike and
+          # system for the desktop ones.
+          android="$(for spike in "${spikes[@]}"; do
+            package="$(sed -n 's/^name = "\(.*\)"$/\1/p' "spikes/$spike/Cargo.toml" | head -1)"
+            jq -nc --arg spike "$spike" --arg package "$package" '{spike: $spike, package: $package}'
+          done | jq -sc .)"
+          desktop="$(jq -c '[.[] as $spike
+            | ({os: "windows-latest", system: "Windows"}, {os: "ubuntu-latest", system: "Linux"})
+            | $spike + . + {artifact: "\($spike.package)-\(.system | ascii_downcase)"}]' <<< "$android")"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "$android"
       # Public-domain books from Standard Ebooks and Project Gutenberg: fetch
       # them once, not on every run.
       - uses: actions/cache@v4
@@ -56,10 +86,11 @@ jobs:
           path: corpus
           key: corpus-${{ hashFiles('tools/corpus/fetch.sh') }}
       - run: tools/corpus/fetch.sh corpus
-      - name: Collect the books the spike bundles
+      - name: Collect the books the spikes bundle
         run: |
           mkdir -p out/books
-          sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' spikes/reader/books.txt |
+          while read -r spike; do cat "spikes/$spike/books.txt"; done < spikes.txt |
+            sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' | sort -u |
             while read -r book; do cp --parents "$book" out/books/; done
           find out/books -type f
       - uses: actions/upload-artifact@v4
@@ -70,10 +101,20 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Android APK
+    name: Android (${{ matrix.package }})
     needs: books
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[build]') ||
+      contains(github.event.head_commit.message, '[android]')
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.books.outputs.android) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      COLOPHON_SPIKE: ${{ matrix.spike }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,6 +128,8 @@ jobs:
           rustup toolchain install
           rustup target add aarch64-linux-android x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.spike }}
       - run: cargo install cargo-ndk --locked --version ^4
       - name: Newest NDK
         run: |
@@ -107,27 +150,47 @@ jobs:
         run: COLOPHON_ABIS=x86_64 COLOPHON_PROFILE=release COLOPHON_STRIP=debug tools/android/build-apk.sh out/android-x86_64
       - uses: actions/upload-artifact@v4
         with:
-          name: colophon-spike-reader-android
-          path: out/android/colophon-spike-reader.apk
+          name: ${{ matrix.package }}-android
+          path: out/android/${{ matrix.package }}.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: emulator-apk
-          path: out/android-x86_64/colophon-spike-reader.apk
+          name: ${{ matrix.package }}-emulator
+          path: out/android-x86_64/${{ matrix.package }}.apk
           retention-days: 3
           if-no-files-found: error
 
   android-smoke:
-    name: Android emulator smoke test
-    needs: android
+    name: Android emulator (${{ matrix.package }})
+    needs: [books, android]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.books.outputs.android) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: emulator-apk
+          name: ${{ matrix.package }}-emulator
           path: out/emulator
+      # An input method that types any text it gets from adb, the way an
+      # on-screen keyboard sends what is typed: the test app's keyboard test
+      # sends ñ, tildes, ¿ and ¡ with it. The test only notes its absence.
+      - name: ADBKeyboard
+        if: matrix.spike != 'reader'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="$(gh api repos/senzhk/ADBKeyBoard/releases \
+            --jq '[.[].assets[] | select(.name | endswith(".apk")) | .browser_download_url][0]')"
+          mkdir -p out/adbkeyboard
+          curl -fsSL -o out/adbkeyboard/ADBKeyboard.apk "$url"
+          echo "$url"
+          sha256sum out/adbkeyboard/ADBKeyboard.apk
+          echo "ADBKEYBOARD_APK=$PWD/out/adbkeyboard/ADBKeyboard.apk" >> "$GITHUB_ENV"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -144,32 +207,28 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: tools/android/smoke-test.sh out/emulator/colophon-spike-reader.apk out/smoke
+          script: tools/android/${{ matrix.spike == 'reader' && 'smoke-test.sh' || 'smoke-test-ui.sh' }} out/emulator/${{ matrix.package }}.apk out/smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-smoke-test
+          name: ${{ matrix.package }}-smoke-test
           path: out/smoke
 
   desktop:
-    name: Desktop (${{ matrix.name }})
+    name: ${{ matrix.system }} (${{ matrix.package }})
     needs: books
-    # [android] builds and tests only the APK.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      contains(github.event.head_commit.message, '[build]')
+      contains(github.event.head_commit.message, '[build]') ||
+      contains(github.event.head_commit.message, '[desktop]')
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows
-            os: windows-latest
-            artifact: colophon-spike-reader-windows
-          - name: Linux
-            os: ubuntu-latest
-            artifact: colophon-spike-reader-linux
+        include: ${{ fromJSON(needs.books.outputs.desktop) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    env:
+      COLOPHON_SPIKE: ${{ matrix.spike }}
     defaults:
       run:
         shell: bash
@@ -186,22 +245,36 @@ jobs:
       - name: Rust (the release rust-toolchain.toml names)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.spike }}
       - name: Build
         run: |
-          export COLOPHON_BUILD="$(git describe --always --dirty)"
-          cargo build --profile dist -p colophon-spike-reader
+          COLOPHON_BUILD="$(git describe --always --dirty)"
+          export COLOPHON_BUILD
+          cargo build --profile dist -p "${{ matrix.package }}"
       - run: tools/desktop/package.sh "out/${{ matrix.artifact }}"
-      # The scripted session with no window: screenshots of every screen.
+      # The reader's scripted session with no window: screenshots of every
+      # screen.
       - name: Headless run
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.spike == 'reader'
         run: |
           "out/${{ matrix.artifact }}/colophon-spike-reader" --headless out/headless 2>&1 |
             grep -v "documento" | tail -20
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.spike == 'reader'
         with:
           name: headless-screens
           path: out/headless
+      # A test app on a virtual screen, with software rendering: it starts,
+      # measures itself and quits. The numbers say little (no GPU, no vsync);
+      # that it runs on a stock Linux says more.
+      - name: Measurements on a virtual screen
+        if: runner.os == 'Linux' && matrix.spike != 'reader'
+        continue-on-error: true
+        run: |
+          COLOPHON_AUTORUN=exit COLOPHON_WINDOW=412x892 timeout 900 \
+            xvfb-run -a -s "-screen 0 1280x1024x24" "out/${{ matrix.artifact }}/${{ matrix.package }}" 2>&1 |
+            grep -E "books|first frame|result:|measured in|ERROR|panicked"
       # Zip files keep no file modes: a tarball keeps the program runnable.
       - name: Tarball
         if: runner.os == 'Linux'

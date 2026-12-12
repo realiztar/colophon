@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Puts the desktop build of the spike reader and its books in one folder:
-# the program reads the EPUB files in books/ beside it. Build it first with
-# `cargo build --profile dist -p colophon-spike-reader` (or another profile,
-# named in COLOPHON_PROFILE).
+# Puts the desktop build of a Phase 0 spike and its books in one folder: the
+# program reads the EPUB files in books/ beside it. Build it first with
+# `cargo build --profile dist -p PACKAGE` (or another profile, named in
+# COLOPHON_PROFILE).
 #
 # Usage: tools/desktop/package.sh OUT_DIR
+#
+# COLOPHON_SPIKE names the spike, a folder of spikes/: reader (experiment A,
+# the default), ui-slint or ui-dioxus (experiment B).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -16,10 +19,14 @@ die() {
   exit 1
 }
 
+name="${COLOPHON_SPIKE:-reader}"
+spike="spikes/$name"
+[[ -f "$spike/Cargo.toml" && -f "$spike/books.txt" ]] || die "$spike is not a spike with a books.txt"
+package="$(sed -n 's/^name = "\(.*\)"$/\1/p' "$spike/Cargo.toml" | head -1)"
 profile="${COLOPHON_PROFILE:-dist}"
-exe="target/$profile/colophon-spike-reader"
+exe="target/$profile/$package"
 [[ -f "$exe.exe" ]] && exe="$exe.exe"
-[[ -f "$exe" ]] || die "no $exe: cargo build --profile $profile -p colophon-spike-reader"
+[[ -f "$exe" ]] || die "no $exe: cargo build --profile $profile -p $package"
 
 rm -rf "$out"
 mkdir -p "$out/books"
@@ -30,7 +37,7 @@ cp "$exe" "$out/"
 if [[ "$exe" != *.exe ]] && command -v strip > /dev/null; then
   strip --strip-debug "$out/$(basename "$exe")"
 fi
-mapfile -t books < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' spikes/reader/books.txt)
+mapfile -t books < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$spike/books.txt")
 n=0
 for book in "${books[@]}"; do
   [[ -s "$book" ]] || die "missing $book: tools/corpus/fetch.sh"
@@ -39,7 +46,9 @@ for book in "${books[@]}"; do
   cp "$book" "$out/books/$(printf '%02d' "$n")-$(basename "$book")"
 done
 
-cat > "$out/LEEME.txt" << 'TEXT'
+case "$name" in
+  reader)
+    cat > "$out/LEEME.txt" << 'TEXT'
 Colophon · prueba A (Fase 0)
 
 Abrí colophon-spike-reader (en Windows, colophon-spike-reader.exe). Al
@@ -57,4 +66,40 @@ Los libros incluidos son de dominio público (Standard Ebooks y Project
 Gutenberg). La ventana de consola muestra el registro: si algo falla,
 copiá lo que dice.
 TEXT
+    ;;
+  ui-slint | ui-dioxus)
+    if [[ "$name" == ui-slint ]]; then
+      framework="Slint" other="Dioxus Native" other_exe="colophon-spike-dioxus"
+    else
+      framework="Dioxus Native" other="Slint" other_exe="colophon-spike-slint"
+    fi
+    cat > "$out/LEEME.txt" << TEXT
+Colophon · prueba B (Fase 0): la app de prueba hecha con $framework.
+La otra, $other_exe, es la misma app hecha con $other,
+para comparar los dos frameworks.
+
+Abrí $package (en Windows, $package.exe):
+
+- Biblioteca: 500 portadas de prueba; las primeras son libros reales de
+  dominio público. Hacé clic en una para ver su ficha y en "Leer" para
+  abrirla.
+- Lector: clic a la derecha o a la izquierda (o flechas y barra
+  espaciadora) para pasar páginas, en el centro para mostrar u ocultar las
+  barras. Escape: volver.
+- Ajustes: nombre, idioma, modo claro u oscuro, colores del sistema o de la
+  portada, reducir movimiento, tema de lectura, animación de página y
+  tamaño de letra.
+- Resultados: "Medir rendimiento" (o F5) recorre la biblioteca, abre fichas
+  y pasa páginas, y muestra fps, tiempos de cuadro y memoria.
+- Cambiá el ancho de la ventana para ver las tres disposiciones de
+  Material 3: compacta (barra abajo), media y expandida (riel al costado).
+  La variable COLOPHON_WINDOW=412x892 abre la ventana con ese tamaño.
+
+Los libros incluidos son de dominio público (Standard Ebooks y Project
+Gutenberg). La ventana de consola muestra el registro: si algo falla,
+copiá lo que dice.
+TEXT
+    ;;
+  *) die "no LEEME.txt for $name" ;;
+esac
 echo "$out: $(du -sh "$out" | cut -f1)"
