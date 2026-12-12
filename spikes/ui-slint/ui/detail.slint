@@ -1,0 +1,134 @@
+// A book's detail: its cover, data and the button to read it. A page of its
+// own on narrow windows, the side pane on wide ones.
+
+import { Theme, Scheme, BookItem } from "theme.slint";
+import { FilledButton, IconButton } from "widgets.slint";
+
+export component Detail inherits Rectangle {
+    in property <BookItem> book;
+    // The app's scheme, or the cover's.
+    in property <Scheme> s;
+    // In the side pane there is nothing to go back to.
+    in property <bool> pane;
+    // While the hero flies to it.
+    in property <bool> hide-cover;
+    callback back();
+    callback read();
+
+    // Where the cover is in the window, to land the hero on it.
+    out property <length> cover-x: frame.absolute-position.x;
+    out property <length> cover-y: frame.absolute-position.y;
+    out property <length> cover-width: frame.width;
+    out property <length> cover-height: frame.height;
+
+    property <length> cover-target: min(pane ? 180px : 220px, (root.width - 48px) * 0.42);
+
+    background: s.surface;
+
+    Rectangle {
+        // The cover's color behind the top of the page.
+        y: 0;
+        height: header.y + header.height;
+        background: @linear-gradient(180deg, s.primary-container 0%, s.surface 100%);
+    }
+
+    VerticalLayout {
+        padding-bottom: 24px;
+        spacing: 16px;
+
+        HorizontalLayout {
+            height: 64px;
+            padding-left: 4px;
+            alignment: start;
+            if !pane: IconButton {
+                y: 8px;
+                icon: @image-url("icons/back.svg");
+                label: @tr("Back");
+                tint: s.on-surface;
+                clicked => { back(); }
+            }
+        }
+
+        header := HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 20px;
+            alignment: start;
+
+            frame := Rectangle {
+                width: cover-target;
+                height: cover-target * 1.5;
+                border-radius: 12px;
+                clip: true;
+                background: book.placeholder;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: book.cover;
+                    image-fit: cover;
+                    opacity: hide-cover ? 0 : 1;
+                }
+            }
+
+            VerticalLayout {
+                alignment: start;
+                spacing: 8px;
+                Text {
+                    text: book.title;
+                    font-size: 22px;
+                    font-weight: 600;
+                    color: s.on-surface;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: book.author;
+                    font-size: 16px;
+                    color: s.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: book.year > 0 ? book.year : "";
+                    font-size: 14px;
+                    color: s.on-surface-variant;
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 8px;
+            Text {
+                text: book.progress > 0 ? @tr("Progress: {}%", round(book.progress * 100)) : @tr("Not started");
+                font-size: 14px;
+                color: s.on-surface-variant;
+            }
+            Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: s.surface-container-highest;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * book.progress;
+                    border-radius: 2px;
+                    background: s.primary;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            alignment: start;
+            FilledButton {
+                text: book.real ? (book.progress > 0 ? @tr("Continue reading") : @tr("Read")) : @tr("Only the corpus books open");
+                enabled: book.real;
+                container: s.primary;
+                content: s.on-primary;
+                clicked => { read(); }
+            }
+        }
+
+        Rectangle { }
+    }
+}

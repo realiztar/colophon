@@ -1,0 +1,143 @@
+//! The measurements of a run, in the same words for both apps: on the
+//! results screen and in the log, where the CI scripts read them.
+
+use std::time::Duration;
+
+use crate::covers::ThumbnailReport;
+use crate::device::DeviceInfo;
+use crate::frames::{FrameSummary, decimal, percentile};
+
+#[derive(Debug, Clone, Default)]
+pub struct Report {
+    /// "Slint 1.19.1 · Skia (GL)".
+    pub framework: String,
+    pub device: DeviceInfo,
+    /// From the system creating the process to the first frame.
+    pub since_process: Option<Duration>,
+    /// From the app's own code starting to the first frame.
+    pub since_main: Option<Duration>,
+    pub thumbnails: Option<ThumbnailReport>,
+    pub scroll: Option<FrameSummary>,
+    pub hero: Option<FrameSummary>,
+    pub turns: Option<FrameSummary>,
+    /// From asking for a page to having it painted, in ms.
+    pub page_latency: Vec<f64>,
+    /// Colors from a cover: seed and both schemes, in ms.
+    pub cover_theme: Vec<f64>,
+    pub memory_mb: Option<f64>,
+    pub peak_memory_mb: Option<f64>,
+}
+
+impl Report {
+    /// (label, value) pairs.
+    pub fn lines(&self, spanish: bool) -> Vec<(String, String)> {
+        let t = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+        let ms = |d: Duration| decimal(d.as_secs_f64() * 1000.0, 0, spanish);
+        let mut lines = Vec::new();
+        let d = &self.device;
+        let mut device = format!("{} · {}", d.model, d.system);
+        if !d.cpu.is_empty() {
+            device += &format!(" · {}", d.cpu);
+        }
+        device += &format!(" · {} {}", d.cores, t("núcleos", "cores"));
+        if let Some(mb) = d.memory_mb {
+            device += &format!(" · {mb} MB");
+        }
+        lines.push((t("Dispositivo", "Device"), device));
+        lines.push((t("Versión", "Build"), format!("{} · {}", self.framework, crate::build_id())));
+        if self.since_process.is_some() || self.since_main.is_some() {
+            let mut start = Vec::new();
+            if let Some(d) = self.since_process {
+                start.push(format!(
+                    "{} ms {}",
+                    ms(d),
+                    t("desde que el sistema creó el proceso", "since the system made the process")
+                ));
+            }
+            if let Some(d) = self.since_main {
+                start.push(format!(
+                    "{} ms {}",
+                    ms(d),
+                    t("desde que arrancó el código de la app", "since the app's code started")
+                ));
+            }
+            lines.push((
+                t("Arranque en frío, hasta el primer cuadro", "Cold start, to the first frame"),
+                start.join("; "),
+            ));
+        }
+        if let Some(r) = self.thumbnails {
+            lines.push((
+                t("Miniaturas de las portadas", "Cover thumbnails"),
+                if spanish {
+                    format!(
+                        "{} hechas en {} ms; {} ya estaban; {} fallaron",
+                        r.made,
+                        ms(r.elapsed),
+                        r.already_there,
+                        r.failed
+                    )
+                } else {
+                    format!(
+                        "{} made in {} ms; {} already there; {} failed",
+                        r.made,
+                        ms(r.elapsed),
+                        r.already_there,
+                        r.failed
+                    )
+                },
+            ));
+        }
+        for (summary, es, en) in [
+            (self.scroll, "Desplazamiento de la biblioteca", "Library scroll"),
+            (self.hero, "Transición de la portada (abrir y cerrar)", "Cover transition (open and close)"),
+            (self.turns, "Paso de página deslizante", "Sliding page turn"),
+        ] {
+            if let Some(s) = summary {
+                lines.push((t(es, en), s.line(spanish)));
+            }
+        }
+        if !self.page_latency.is_empty() {
+            lines.push((
+                t("Página pintada, de la orden a la imagen", "Page painted, from request to image"),
+                format!(
+                    "p50 {} ms · p95 {} ms",
+                    decimal(percentile(&self.page_latency, 50.0), 1, spanish),
+                    decimal(percentile(&self.page_latency, 95.0), 1, spanish)
+                ),
+            ));
+        }
+        if !self.cover_theme.is_empty() {
+            lines.push((
+                t("Colores desde la portada", "Colors from the cover"),
+                format!(
+                    "p50 {} ms · {} {} ms",
+                    decimal(percentile(&self.cover_theme, 50.0), 1, spanish),
+                    t("máx.", "max"),
+                    decimal(percentile(&self.cover_theme, 100.0), 1, spanish)
+                ),
+            ));
+        }
+        if self.memory_mb.is_some() || self.peak_memory_mb.is_some() {
+            let show = |v: Option<f64>| v.map_or("?".to_string(), |v| decimal(v, 0, spanish));
+            lines.push((
+                t("Memoria", "Memory"),
+                format!(
+                    "{} MB {} · {} MB {}",
+                    show(self.memory_mb),
+                    t("ahora", "now"),
+                    show(self.peak_memory_mb),
+                    t("de pico", "peak")
+                ),
+            ));
+        }
+        lines
+    }
+
+    /// Writes the lines to the log, in English, for the CI scripts.
+    pub fn log(&self) {
+        for (label, value) in self.lines(false) {
+            log::info!("result: {label}: {value}");
+        }
+    }
+}

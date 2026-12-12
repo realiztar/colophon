@@ -1,0 +1,167 @@
+// The library: a grid of covers in a virtualized list of rows.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, BookItem } from "theme.slint";
+
+component BookCell inherits Rectangle {
+    in property <BookItem> book;
+    in property <length> cover-height;
+    in property <bool> selected;
+    // While the hero flies from it.
+    in property <bool> lifted;
+    // Where the cover is in the window, to start the hero from it.
+    callback open(length, length, length, length);
+
+    accessible-role: button;
+    accessible-label: book.author == "" ? book.title : book.title + ", " + book.author;
+    accessible-action-default => { open-it(); }
+
+    function open-it() {
+        open(frame.absolute-position.x, frame.absolute-position.y, frame.width, frame.height);
+    }
+
+    frame := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: cover-height;
+        border-radius: 8px;
+        clip: true;
+        background: book.placeholder;
+
+        Text {
+            x: 10px;
+            y: 12px;
+            width: parent.width - 20px;
+            text: book.title;
+            visible: !book.has-cover;
+            color: #ffffffe6;
+            font-size: 14px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: book.cover;
+            image-fit: cover;
+            opacity: book.has-cover && !lifted ? 1 : 0;
+            animate opacity { duration: Theme.short; }
+        }
+
+        if book.progress > 0: Rectangle {
+            y: parent.height - 4px;
+            height: 4px;
+            x: 0;
+            width: parent.width * book.progress;
+            background: Theme.s.primary;
+        }
+    }
+
+    if selected: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: frame.width + 6px;
+        height: frame.height + 6px;
+        border-radius: 11px;
+        border-width: 3px;
+        border-color: Theme.s.primary;
+    }
+
+    Text {
+        y: cover-height + 6px;
+        width: parent.width;
+        text: book.title;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.s.on-surface;
+        overflow: elide;
+    }
+
+    Text {
+        y: cover-height + 25px;
+        width: parent.width;
+        text: book.author;
+        font-size: 12px;
+        color: Theme.s.on-surface-variant;
+        overflow: elide;
+    }
+
+    TouchArea {
+        clicked => { open-it(); }
+    }
+}
+
+export component Library inherits Rectangle {
+    in property <[BookItem]> books;
+    in property <string> subtitle;
+    in property <int> selected: -1;
+    in property <int> lifted: -1;
+    in-out property <length> scroll <=> list.content-y;
+    callback open(int, length, length, length, length);
+
+    // Books on screen, for loading covers.
+    out property <int> first-visible: max(0, floor(-list.content-y / pitch) * columns);
+    out property <int> last-visible: min(books.length, ceil((-list.content-y + list.visible-height) / pitch) * columns) - 1;
+    out property <length> max-scroll: max(0, list.content-height - list.visible-height);
+
+    // Opens a book as a tap on its cover would.
+    public function open-index(index: int) {
+        open(index,
+            list.absolute-position.x + pad + mod(index, columns) * (cell-width + gap),
+            list.absolute-position.y + floor(index / columns) * pitch + gap / 2 + list.content-y,
+            cell-width, cover-height);
+    }
+
+    property <bool> compact: root.width < 600px;
+    property <length> pad: compact ? 16px : 24px;
+    property <length> gap: compact ? 12px : 20px;
+    property <length> min-cell: compact ? 100px : 132px;
+    property <int> columns: max(2, floor((root.width - 2 * pad + gap) / (min-cell + gap)));
+    property <length> cell-width: (root.width - 2 * pad - (columns - 1) * gap) / columns;
+    property <length> cover-height: cell-width * 1.5;
+    property <length> pitch: cover-height + 48px + gap;
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: pad;
+            padding-right: pad;
+            padding-top: 16px;
+            padding-bottom: 12px;
+            VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: @tr("Library");
+                    font-size: 28px;
+                    color: Theme.s.on-surface;
+                    accessible-role: text;
+                }
+                Text {
+                    text: subtitle;
+                    font-size: 14px;
+                    color: Theme.s.on-surface-variant;
+                }
+            }
+        }
+
+        list := ListView {
+            for row in ceil(books.length / columns): Rectangle {
+                height: pitch;
+                for column in columns: BookCell {
+                    property <int> index: row * columns + column;
+                    x: pad + column * (cell-width + gap);
+                    y: gap / 2;
+                    width: cell-width;
+                    height: pitch - gap;
+                    visible: index < books.length;
+                    book: books[index];
+                    cover-height: cover-height;
+                    selected: index == root.selected;
+                    lifted: index == root.lifted;
+                    open(x, y, w, h) => { root.open(index, x, y, w, h); }
+                }
+            }
+        }
+    }
+}

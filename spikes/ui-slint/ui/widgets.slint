@@ -1,0 +1,370 @@
+// Material 3 controls drawn from primitives, so they follow the app's own
+// scheme (light, dark, system or cover colors) and not the style's.
+
+import { Theme } from "theme.slint";
+
+export component FilledButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    // The detail screen passes the cover's colors.
+    in property <color> container: Theme.s.primary;
+    in property <color> content: Theme.s.on-primary;
+    callback clicked;
+
+    min-width: 96px;
+    height: 40px;
+    border-radius: self.height / 2;
+    background: !enabled ? Theme.s.on-surface.with-alpha(0.12)
+        : touch.pressed ? container.mix(content, 0.84)
+        : touch.has-hover ? container.mix(content, 0.92)
+        : container;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        Text {
+            text: root.text;
+            color: enabled ? content : Theme.s.on-surface.with-alpha(0.38);
+            font-size: 14px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// An icon button, 48 px for touch.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> tint: Theme.s.on-surface-variant;
+    callback clicked;
+
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: touch.pressed ? tint.with-alpha(0.12) : touch.has-hover ? tint.with-alpha(0.08) : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+
+    Image {
+        source: icon;
+        width: 24px;
+        height: 24px;
+        colorize: tint;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    background: checked ? Theme.s.primary : Theme.s.surface-container-highest;
+    border-width: checked ? 0 : 2px;
+    border-color: Theme.s.outline;
+    animate background { duration: Theme.short; }
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => { toggle(); }
+
+    function toggle() {
+        checked = !checked;
+        toggled(checked);
+    }
+
+    thumb := Rectangle {
+        width: checked || touch.pressed ? 24px : 16px;
+        height: self.width;
+        x: checked ? parent.width - self.width - 4px : (touch.pressed ? 4px : 8px);
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: checked ? Theme.s.on-primary : Theme.s.outline;
+        animate x, width { duration: Theme.short; easing: ease-out; }
+    }
+
+    touch := TouchArea {
+        clicked => { toggle(); }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in property <float> step: 1;
+    in-out property <float> value;
+    in property <string> label;
+    // While dragging, and once at the end.
+    callback moved(float);
+    callback released(float);
+
+    property <length> inset: 12px;
+    property <float> ratio: (value - minimum) / (maximum - minimum);
+    property <length> track: self.width - 2 * inset;
+
+    height: 44px;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: value;
+    accessible-value-minimum: minimum;
+    accessible-value-maximum: maximum;
+    accessible-value-step: step;
+    accessible-action-increment => { set(value + step); released(value); }
+    accessible-action-decrement => { set(value - step); released(value); }
+
+    function set(v: float) {
+        let snapped = clamp(round((v - minimum) / step) * step + minimum, minimum, maximum);
+        if snapped != value {
+            value = snapped;
+            moved(snapped);
+        }
+    }
+
+    Rectangle {
+        x: inset;
+        width: track;
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.s.secondary-container;
+    }
+
+    Rectangle {
+        x: inset;
+        width: track * ratio;
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.s.primary;
+    }
+
+    Rectangle {
+        width: touch.pressed ? 24px : 20px;
+        height: self.width;
+        x: inset + track * ratio - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: Theme.s.primary;
+    }
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                set(minimum + clamp((self.mouse-x - inset) / track, 0, 1) * (maximum - minimum));
+            } else if event.kind == PointerEventKind.up {
+                released(value);
+            }
+        }
+        moved => {
+            if self.pressed {
+                set(minimum + clamp((self.mouse-x - inset) / track, 0, 1) * (maximum - minimum));
+            }
+        }
+    }
+}
+
+// Connected buttons with one choice, as Material 3 segmented buttons.
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    callback selected(int);
+
+    height: 40px;
+    border-radius: 20px;
+    border-width: 1px;
+    border-color: Theme.s.outline;
+    clip: true;
+    accessible-role: radio-group;
+
+    HorizontalLayout {
+        for option[index] in options: Rectangle {
+            background: index == current ? Theme.s.secondary-container : touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
+            accessible-role: radio-button;
+            accessible-label: option;
+            accessible-checkable: true;
+            accessible-checked: index == current;
+            accessible-action-default => {
+                current = index;
+                selected(index);
+            }
+
+            Text {
+                x: 8px;
+                width: parent.width - 16px;
+                text: option;
+                color: index == current ? Theme.s.on-secondary-container : Theme.s.on-surface;
+                font-size: 14px;
+                font-weight: 500;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if index > 0: Rectangle {
+                x: 0;
+                width: 1px;
+                background: Theme.s.outline;
+            }
+
+            touch := TouchArea {
+                clicked => {
+                    current = index;
+                    selected(index);
+                }
+            }
+        }
+    }
+}
+
+// An outlined text field. The text input is Slint's own, so the system
+// keyboard, composition (accents, ñ) and selection handles come from the
+// backend.
+export component TextField inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    height: 56px;
+    border-radius: 4px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.s.primary : Theme.s.outline;
+
+    Text {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: placeholder;
+        visible: input.text == "";
+        color: Theme.s.on-surface-variant;
+        font-size: 16px;
+        overflow: elide;
+    }
+
+    input := TextInput {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        color: Theme.s.on-surface;
+        selection-background-color: Theme.s.primary.with-alpha(0.3);
+        selection-foreground-color: Theme.s.on-surface;
+        font-size: 16px;
+        accessible-label: label;
+        accessible-placeholder-text: placeholder;
+        edited => { root.edited(self.text); }
+    }
+
+    TouchArea {
+        // Taps on the border focus the field too.
+        clicked => { input.focus(); }
+        z: -1;
+    }
+}
+
+// A destination of the navigation bar or rail.
+export component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-item-selectable: true;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 56px;
+                height: 32px;
+                border-radius: 16px;
+                background: selected ? Theme.s.secondary-container : touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
+                animate background { duration: Theme.short; }
+                Image {
+                    source: icon;
+                    width: 24px;
+                    height: 24px;
+                    colorize: selected ? Theme.s.on-secondary-container : Theme.s.on-surface-variant;
+                }
+            }
+        }
+        Text {
+            text: label;
+            font-size: 12px;
+            font-weight: selected ? 700 : 500;
+            color: selected ? Theme.s.on-surface : Theme.s.on-surface-variant;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A row of the settings screen: a title, an optional hint and a control.
+export component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> hint;
+    spacing: 16px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text {
+            text: title;
+            font-size: 16px;
+            color: Theme.s.on-surface;
+            wrap: word-wrap;
+        }
+        if hint != "": Text {
+            text: hint;
+            font-size: 13px;
+            color: Theme.s.on-surface-variant;
+            wrap: word-wrap;
+        }
+    }
+
+    @children
+}
+
+export component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Theme.s.primary;
+}

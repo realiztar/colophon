@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Terracotta for the Dioxus app, to tell it from the Slint one. -->
+    <color name="launcher_background">#A4472A</color>
+</resources>

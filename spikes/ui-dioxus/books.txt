@@ -1,0 +1,7 @@
+# Public-domain books the UI test apps bundle (APK assets, desktop builds).
+# The first one is the book the measurements open. Paths are relative to
+# the repository root, where tools/corpus/fetch.sh downloads them.
+corpus/standardebooks/jane-austen_pride-and-prejudice.epub
+corpus/gutenberg/pg49836.epub
+corpus/standardebooks/herman-melville_moby-dick.epub
+corpus/gutenberg/pg2000.epub

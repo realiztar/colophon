@@ -1,0 +1,51 @@
+[package]
+name = "colophon-spike-dioxus"
+description = "Phase 0, spike B: the test app in Dioxus Native, for desktop and Android"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib: the native library of the Android app (NativeActivity, no Java).
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "colophon-spike-dioxus"
+path = "src/main.rs"
+
+[dependencies]
+# Dioxus 0.8 from git: its last alpha on crates.io still uses Blitz beta.6,
+# and colophon-layout needs beta.7 in the same build. Skia draws, on OpenGL
+# (Android, Linux) or Direct3D (Windows), as in the Slint app.
+dioxus-native = { git = "https://github.com/DioxusLabs/dioxus", rev = "a95cb5ca9a8158c24537ce111846439c89cc3cf7", default-features = false, features = ["prelude", "accessibility", "svg", "system-fonts", "skia"] }
+# The same Blitz and AnyRender as Dioxus Native: the app opens its window
+# itself, to time frames and to serve the covers from disk.
+blitz-dom = { version = "=0.3.0-beta.7", default-features = false }
+blitz-shell = { version = "=0.3.0-beta.7", default-features = false }
+blitz-traits = "=0.3.0-beta.7"
+anyrender = "0.16"
+peniko = "0.6"
+bytes = "1"
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+colophon-spike-ui = { path = "../ui-common" }
+log.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+# winit leaves the choice of glue to the app: NativeActivity, with no Java.
+android-activity = { version = "0.6", default-features = false, features = ["native-activity"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Blitz takes AccessKit's adapters without their default features, which
+# leaves Linux with no screen reader: turn the AT-SPI one (Orca) back on.
+# Android's stays off: it reads a field only GameActivity has, and this app
+# is a NativeActivity: it would crash the app at start.
+accesskit_xplat = { version = "0.2", default-features = false, features = ["accesskit_unix", "async-io"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+
+[lints]
+workspace = true

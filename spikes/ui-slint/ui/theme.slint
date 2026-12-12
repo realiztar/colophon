@@ -1,0 +1,63 @@
+// Colors, motion and the data the screens share.
+
+import { Palette } from "std-widgets.slint";
+
+// The Material 3 roles the app uses, computed in Rust (colophon-theme).
+export struct Scheme {
+    primary: color,
+    on-primary: color,
+    primary-container: color,
+    on-primary-container: color,
+    secondary-container: color,
+    on-secondary-container: color,
+    tertiary-container: color,
+    on-tertiary-container: color,
+    surface: color,
+    on-surface: color,
+    on-surface-variant: color,
+    surface-container-low: color,
+    surface-container: color,
+    surface-container-high: color,
+    surface-container-highest: color,
+    outline: color,
+    outline-variant: color,
+    inverse-surface: color,
+    inverse-on-surface: color,
+    scrim: color,
+}
+
+export struct BookItem {
+    id: int,
+    title: string,
+    author: string,
+    year: int,
+    // 0 to 1; 0 is not started.
+    progress: float,
+    cover: image,
+    has-cover: bool,
+    // Shown until the cover is decoded.
+    placeholder: color,
+    // A book of the corpus, which the reader can open.
+    real: bool,
+}
+
+export global Theme {
+    // 0 automatic, 1 light, 2 dark.
+    in-out property <int> mode: 0;
+    in property <Scheme> light;
+    in property <Scheme> dark-scheme;
+    // What an XDG portal says where Slint cannot tell (Linux): 0 nothing,
+    // 1 dark, 2 light.
+    in property <int> portal-scheme: 0;
+    // Palette.color-scheme follows the system while nobody assigns it.
+    out property <bool> dark: mode == 0
+        ? (portal-scheme == 0 ? Palette.color-scheme == ColorScheme.dark : portal-scheme == 1)
+        : mode == 2;
+    out property <Scheme> s: dark ? dark-scheme : light;
+
+    // The app's own setting; Slint also skips every `animate` when the
+    // system asks for less motion.
+    in-out property <bool> reduce-motion: false;
+    out property <duration> short: reduce-motion ? 0ms : 150ms;
+    out property <duration> medium: reduce-motion ? 0ms : 300ms;
+}

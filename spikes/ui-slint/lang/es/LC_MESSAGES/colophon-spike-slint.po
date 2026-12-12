@@ -1,0 +1,118 @@
+# Spanish texts of the Slint test app. English is the language of the
+# sources (ui/*.slint); `@tr` strings carry no context.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: es\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Back"
+msgstr "Volver"
+
+msgid "Black"
+msgstr "Negro"
+
+msgid "Choose a book to see it here"
+msgstr "Elegí un libro para verlo acá"
+
+msgid "Continue reading"
+msgstr "Seguir leyendo"
+
+msgid "Cover colors"
+msgstr "Colores de la portada"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Each book's page takes the colors of its cover"
+msgstr "La ficha de cada libro toma los colores de su portada"
+
+msgid "Font size"
+msgstr "Tamaño de letra"
+
+msgid "Gray"
+msgstr "Gris"
+
+msgid "Hello, {}!"
+msgstr "¡Hola, {}!"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Library"
+msgstr "Biblioteca"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Measure performance"
+msgstr "Medir rendimiento"
+
+msgid "Measuring…"
+msgstr "Midiendo…"
+
+msgid "No animation"
+msgstr "Sin animación"
+
+msgid "Not started"
+msgstr "Sin empezar"
+
+msgid "Only the corpus books open"
+msgstr "Solo se abren los libros del corpus"
+
+msgid "Page turn"
+msgstr "Pase de página"
+
+msgid "Progress: {}%"
+msgstr "Leído: {} %"
+
+msgid "Read"
+msgstr "Leer"
+
+msgid "Reading theme"
+msgstr "Tema de lectura"
+
+msgid "Reading"
+msgstr "Lectura"
+
+msgid "Reduce motion"
+msgstr "Reducir movimiento"
+
+msgid "Results"
+msgstr "Resultados"
+
+msgid "Sepia"
+msgstr "Sepia"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Slide"
+msgstr "Deslizar"
+
+msgid "System color"
+msgstr "Color del sistema"
+
+msgid "The system's accent color; otherwise Colophon's blue"
+msgstr "El color de acento del sistema; si no, el azul de Colophon"
+
+msgid "Try accents, ñ, ¿ and ¡"
+msgstr "Probá con tildes, ñ, ¿ y ¡"
+
+msgid "White"
+msgstr "Blanco"
+
+msgid "Without animations; the system can ask for it too"
+msgstr "Sin animaciones; el sistema también puede pedirlo"
+
+msgid "Profile"
+msgstr "Perfil"
+
+msgid "Your name"
+msgstr "Tu nombre"
