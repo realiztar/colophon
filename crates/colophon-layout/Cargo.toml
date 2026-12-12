@@ -1,0 +1,29 @@
+[package]
+name = "colophon-layout"
+description = "EPUB pagination and page rendering for Colophon, on the Blitz HTML/CSS engine"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+colophon-epub = { path = "../colophon-epub" }
+blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["svg", "woff", "system-fonts", "text-transform-icu", "floats"] }
+blitz-html = "=0.3.0-beta.7"
+blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg"] }
+blitz-traits = "=0.3.0-beta.7"
+anyrender = "0.16"
+anyrender_vello_cpu = "0.20"
+kurbo = "0.13"
+peniko = "0.6"
+parley = { version = "0.14", default-features = false, features = ["system"] }
+parley_web = "0.1"
+percent-encoding = "2"
+thiserror.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+png = "0.18"
+
+[lints]
+workspace = true

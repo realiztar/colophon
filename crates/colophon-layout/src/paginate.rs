@@ -1,0 +1,336 @@
+//! Splits a laid-out document (one long column) into pages.
+//!
+//! The document is reduced to *atoms*: vertical slices that must not be cut
+//! (line boxes, images). Overlapping atoms (a line next to a float, cells of a
+//! table row) merge into one span; a page break can only fall between spans.
+//! Pages are filled greedily, then each break is moved earlier when it would
+//! leave a heading at the bottom of a page or split a paragraph leaving fewer
+//! than `orphans` lines before or `widows` lines after it.
+
+/// A vertical slice of the document that must stay on one page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Atom {
+    pub top: f32,
+    pub bottom: f32,
+    /// What the atom belongs to: line boxes of one paragraph share an owner.
+    pub owner: usize,
+    /// Line of a heading: it should not end a page.
+    pub keep_with_next: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rules {
+    pub page_height: f32,
+    /// Minimum lines of a paragraph left at the bottom of a page.
+    pub orphans: usize,
+    /// Minimum lines of a paragraph carried to the top of the next page.
+    pub widows: usize,
+}
+
+/// One page: the document between `top` and `bottom`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Page {
+    pub top: f32,
+    pub bottom: f32,
+    /// Index (into the atoms given to [`paginate`]) of the first atom that
+    /// starts on this page: on a page that continues a span cut across pages
+    /// (two columns of a bilingual table), the first line starting on it.
+    /// `None` when no atom starts on the page (inside a huge image).
+    pub first_atom: Option<usize>,
+}
+
+const EPSILON: f32 = 0.01;
+/// Atoms overlapping by less than this are neighbors, not one unbreakable
+/// block: layout rounds block positions to whole pixels, but line heights
+/// are fractional (a 27.06px line in a 27px `display: block` verse).
+const OVERLAP: f32 = 0.5;
+
+#[derive(Debug, Clone, Copy)]
+struct Span {
+    top: f32,
+    bottom: f32,
+    first_atom: usize,
+    first_owner: usize,
+    last_owner: usize,
+    keep_with_next: bool,
+    forced_before: bool,
+    /// Atoms merged into the span (lines, for widows and orphans).
+    lines: usize,
+}
+
+/// Paginates `atoms`. `forced` holds document positions where a new page must
+/// start (from `break-before`/`break-after`).
+pub fn paginate(atoms: &[Atom], forced: &[f32], rules: &Rules) -> Vec<Page> {
+    let spans = spans(atoms, forced);
+    if spans.is_empty() {
+        return vec![Page { top: 0.0, bottom: rules.page_height, first_atom: None }];
+    }
+    let height = rules.page_height;
+    let mut pages = Vec::new();
+    let mut i = 0;
+    // The first page starts at the top of the document, keeping the space a
+    // chapter opening leaves above its heading.
+    let mut top = 0.0_f32.min(spans[0].top);
+    while i < spans.len() {
+        let limit = top + height;
+        if spans[i].bottom > limit + EPSILON {
+            if spans[i].bottom - spans[i].top <= height + EPSILON {
+                // It fits on a page once part of the space kept above it after
+                // a forced break is dropped.
+                top = spans[i].bottom - height;
+                continue;
+            }
+            // Taller than a page: cut it (a huge table, a long `<pre>`).
+            let first_atom = (spans[i].top >= top - EPSILON).then_some(spans[i].first_atom);
+            pages.push(Page { top, bottom: limit, first_atom });
+            top = limit;
+            continue;
+        }
+        let mut j = i;
+        while j + 1 < spans.len() && !spans[j + 1].forced_before && spans[j + 1].bottom <= limit + EPSILON {
+            j += 1;
+        }
+        let natural_break = j + 1 < spans.len() && !spans[j + 1].forced_before;
+        if natural_break {
+            j = adjust_break(&spans, i, j, rules);
+        }
+        let first_atom = (spans[i].top >= top - EPSILON).then_some(spans[i].first_atom);
+        pages.push(Page { top, bottom: spans[j].bottom, first_atom });
+        i = j + 1;
+        if let Some(next) = spans.get(i) {
+            // After a forced break the space before the new content is kept
+            // (CSS keeps margins there); after a natural one it is dropped.
+            top = if next.forced_before { spans[j].bottom } else { next.top };
+        }
+    }
+    // Pages that continue a cut span start at the first atom starting on them.
+    for page in pages.iter_mut().filter(|p| p.first_atom.is_none()) {
+        page.first_atom = atoms
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.top >= page.top - EPSILON && a.top < page.bottom && a.bottom > a.top)
+            .min_by(|(_, a), (_, b)| a.top.total_cmp(&b.top))
+            .map(|(i, _)| i);
+    }
+    pages
+}
+
+/// Moves the break between spans `j` and `j + 1` earlier (never before span
+/// `first`, the first span of the page) to honor keep-with-next, orphans and widows.
+fn adjust_break(spans: &[Span], first: usize, mut j: usize, rules: &Rules) -> usize {
+    let original = j;
+    // Headings stay with what follows them.
+    while j > first && spans[j].keep_with_next {
+        j -= 1;
+    }
+    if spans[j].keep_with_next {
+        return original; // The page is all heading: nothing better to do.
+    }
+    // Inside a paragraph?
+    let owner = spans[j].last_owner;
+    if spans[j].first_owner == owner && spans[j + 1].first_owner == owner {
+        let start = (0..=j).rev().take_while(|&k| spans[k].first_owner == owner).last().unwrap_or(j);
+        let end = (j + 1..spans.len()).take_while(|&k| spans[k].last_owner == owner).last().unwrap_or(j + 1);
+        let page_start = start.max(first);
+        let mut before: usize = spans[page_start..=j].iter().map(|s| s.lines).sum();
+        let mut after: usize = spans[j + 1..=end].iter().map(|s| s.lines).sum();
+        let paragraph_starts_on_page = start > first;
+        if after < rules.widows {
+            // Carry lines over until `widows` lines go to the next page.
+            let mut k = j;
+            while k > page_start && after < rules.widows {
+                after += spans[k].lines;
+                before -= spans[k].lines;
+                k -= 1;
+            }
+            if after >= rules.widows && before >= rules.orphans {
+                return k;
+            }
+            if paragraph_starts_on_page {
+                return start - 1;
+            }
+        } else if before < rules.orphans && paragraph_starts_on_page {
+            return start - 1;
+        }
+    }
+    j
+}
+
+fn spans(atoms: &[Atom], forced: &[f32]) -> Vec<Span> {
+    let mut order: Vec<usize> = (0..atoms.len()).filter(|&i| atoms[i].bottom > atoms[i].top).collect();
+    order.sort_by(|&a, &b| {
+        atoms[a].top.total_cmp(&atoms[b].top).then(atoms[a].bottom.total_cmp(&atoms[b].bottom))
+    });
+
+    let mut spans: Vec<Span> = Vec::new();
+    for index in order {
+        let atom = atoms[index];
+        match spans.last_mut() {
+            Some(span) if atom.top < span.bottom - OVERLAP => {
+                span.bottom = span.bottom.max(atom.bottom);
+                span.last_owner = atom.owner;
+                span.keep_with_next &= atom.keep_with_next;
+                span.lines += 1;
+            }
+            _ => spans.push(Span {
+                top: atom.top,
+                bottom: atom.bottom,
+                first_atom: index,
+                first_owner: atom.owner,
+                last_owner: atom.owner,
+                keep_with_next: atom.keep_with_next,
+                forced_before: false,
+                lines: 1,
+            }),
+        }
+    }
+    // A break before the first span changes nothing, but it must still claim
+    // that span rather than move on to the next one.
+    for &y in forced {
+        if let Some(span) = spans.iter_mut().find(|s| s.top >= y - EPSILON) {
+            span.forced_before = true;
+        }
+    }
+    spans
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RULES: Rules = Rules { page_height: 100.0, orphans: 2, widows: 2 };
+
+    /// Paragraphs of `lines` 10px lines, separated by 5px margins.
+    fn paragraphs(lines: &[usize]) -> Vec<Atom> {
+        let mut atoms = Vec::new();
+        let mut y = 0.0;
+        for (owner, &count) in lines.iter().enumerate() {
+            for _ in 0..count {
+                atoms.push(Atom { top: y, bottom: y + 10.0, owner, keep_with_next: false });
+                y += 10.0;
+            }
+            y += 5.0;
+        }
+        atoms
+    }
+
+    fn bounds(pages: &[Page]) -> Vec<(f32, f32)> {
+        pages.iter().map(|p| (p.top, p.bottom)).collect()
+    }
+
+    #[test]
+    fn fills_pages_without_cutting_lines() {
+        // 25 lines of one paragraph: 10 + 10 + 5.
+        let pages = paginate(&paragraphs(&[25]), &[], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 100.0), (100.0, 200.0), (200.0, 250.0)]);
+        assert_eq!(pages[1].first_atom, Some(10));
+    }
+
+    #[test]
+    fn avoids_widows() {
+        // 11 lines: a full page would leave 1 line alone on the next one.
+        let pages = paginate(&paragraphs(&[11]), &[], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 90.0), (90.0, 110.0)]);
+    }
+
+    #[test]
+    fn avoids_orphans() {
+        // A 6-line paragraph, then one whose first line would end the page alone.
+        // Paragraph 2 starts at y=65; its first line fits (65–75), the second would too…
+        let atoms = paragraphs(&[6, 1, 6]);
+        // Lines: p0 0–60, p1 65–75, p2 80–140. Page 1 can hold p2's first two lines (80–100).
+        let pages = paginate(&atoms, &[], &RULES);
+        assert_eq!(pages[0].bottom, 100.0);
+        let atoms = paragraphs(&[8, 6]);
+        // p0 0–80, p1 85–145: only one line of p1 (85–95) fits: move it to the next page.
+        let pages = paginate(&atoms, &[], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 80.0), (85.0, 145.0)]);
+    }
+
+    #[test]
+    fn keeps_headings_with_the_next_paragraph() {
+        let mut atoms = paragraphs(&[8, 1, 3]);
+        atoms[8].keep_with_next = true; // p1 is a heading at 85–95.
+        let pages = paginate(&atoms, &[], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 80.0), (85.0, 130.0)]);
+    }
+
+    #[test]
+    fn honors_forced_breaks_and_keeps_their_space() {
+        let atoms = paragraphs(&[2, 2]); // p0 0–20, p1 25–45
+        let pages = paginate(&atoms, &[25.0], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 20.0), (20.0, 45.0)]);
+    }
+
+    #[test]
+    fn forced_break_at_the_start_changes_nothing() {
+        let atoms = paragraphs(&[3, 3]);
+        let pages = paginate(&atoms, &[atoms[0].top], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 65.0)]);
+    }
+
+    #[test]
+    fn drops_space_after_a_forced_break_when_short() {
+        // A 90px figure 20px below a forced break fits once 10px of that space go.
+        let atoms = vec![
+            Atom { top: 0.0, bottom: 10.0, owner: 0, keep_with_next: false },
+            Atom { top: 30.0, bottom: 120.0, owner: 1, keep_with_next: false },
+        ];
+        let pages = paginate(&atoms, &[10.0], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 10.0), (20.0, 120.0)]);
+        assert_eq!(pages[1].first_atom, Some(1));
+    }
+
+    #[test]
+    fn neighbors_overlapping_by_rounding_stay_apart() {
+        let atoms: Vec<Atom> = (0..20)
+            .map(|i| {
+                let top = 10.0 * i as f32;
+                Atom { top, bottom: top + 10.06, owner: i, keep_with_next: false }
+            })
+            .collect();
+        let pages = paginate(&atoms, &[], &RULES);
+        // Nine 10.06px lines per page (a tenth would end at 100.06), none cut.
+        assert_eq!(pages.iter().map(|p| p.first_atom).collect::<Vec<_>>(), vec![Some(0), Some(9), Some(18)]);
+    }
+
+    #[test]
+    fn cuts_atoms_taller_than_a_page() {
+        let atoms = vec![
+            Atom { top: 0.0, bottom: 10.0, owner: 0, keep_with_next: false },
+            Atom { top: 10.0, bottom: 260.0, owner: 1, keep_with_next: false },
+        ];
+        let pages = paginate(&atoms, &[], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 10.0), (10.0, 110.0), (110.0, 210.0), (210.0, 260.0)]);
+        assert_eq!(pages[2].first_atom, None);
+    }
+
+    #[test]
+    fn pages_inside_a_cut_span_start_at_their_first_line() {
+        // Two columns with staggered 12px lines: one span, cut at 100px.
+        let mut atoms = Vec::new();
+        for i in 0..15 {
+            let top = 12.0 * i as f32;
+            atoms.push(Atom { top, bottom: top + 12.0, owner: 0, keep_with_next: false });
+            atoms.push(Atom { top: top + 6.0, bottom: top + 18.0, owner: 1, keep_with_next: false });
+        }
+        let pages = paginate(&atoms, &[], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 100.0), (100.0, 186.0)]);
+        // The first line starting at or after 100px: column 2's at 102px.
+        assert_eq!(pages[1].first_atom.map(|i| atoms[i].top), Some(102.0));
+    }
+
+    #[test]
+    fn merges_overlapping_atoms() {
+        // A float (0–30) beside lines: no break inside the float.
+        let mut atoms = paragraphs(&[12]);
+        atoms.push(Atom { top: 85.0, bottom: 115.0, owner: 99, keep_with_next: false });
+        let pages = paginate(&atoms, &[], &RULES);
+        assert_eq!(pages[0].bottom, 80.0);
+    }
+
+    #[test]
+    fn empty_document_has_one_page() {
+        assert_eq!(paginate(&[], &[], &RULES).len(), 1);
+    }
+}
