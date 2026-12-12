@@ -1,0 +1,18 @@
+[package]
+name = "colophon-theme"
+description = "Material 3 color schemes, reading themes and colors from covers for Colophon"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+material-colors = { version = "0.5", default-features = false, features = ["std", "quantize"] }
+
+[dev-dependencies]
+# The example reads the covers of real books.
+colophon-epub = { path = "../colophon-epub" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+[lints]
+workspace = true
