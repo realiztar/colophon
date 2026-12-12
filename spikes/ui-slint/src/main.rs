@@ -35,8 +35,9 @@ fn main() -> Result<(), slint::PlatformError> {
 }
 
 fn init_log() {
-    let mut logger =
-        env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,xml5ever=error"));
+    let mut logger = env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info,xml5ever=error,i_slint_core=debug"),
+    );
     let to_file =
         cfg!(all(windows, not(debug_assertions))).then(|| device::log_file("colophon.log")).flatten();
     let path = to_file.map(|(path, file)| {
