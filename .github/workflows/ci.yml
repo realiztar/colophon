@@ -41,7 +41,8 @@ jobs:
     name: Bundled books
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      contains(github.event.head_commit.message, '[build]')
+      contains(github.event.head_commit.message, '[build]') ||
+      contains(github.event.head_commit.message, '[android]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -151,6 +152,10 @@ jobs:
   desktop:
     name: Desktop (${{ matrix.name }})
     needs: books
+    # [android] builds and tests only the APK.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[build]')
     strategy:
       fail-fast: false
       matrix:

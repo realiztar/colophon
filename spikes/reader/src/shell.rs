@@ -100,7 +100,12 @@ impl ApplicationHandler<BenchEvent> for Shell {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::Resized(size) => {
+                log::info!("resized to {}×{}", size.width, size.height);
+                self.fit();
+                self.redraw();
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
                 self.fit();
                 self.redraw();
             }

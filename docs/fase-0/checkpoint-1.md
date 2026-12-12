@@ -63,6 +63,22 @@ de 0,2 s. En un teléfono puede tardar de 3 a 10 veces más. Si fuera
 demasiado, se muestra la primera página mientras se maqueta el resto en
 segundo plano.
 
+### En un emulador de Android
+
+El emulador corre en la CI: x86_64, Android 14, pantalla de 1080 × 2400 a
+escala 2,625. Sus números no predicen los de un teléfono, pero dan el orden
+de magnitud.
+
+| Medida | Resultado |
+| --- | --- |
+| Primer cuadro de la app | 1,3 s recién instalada; 0,2 s las veces siguientes |
+| Primera página en frío | 23–243 ms según el libro; el *Quijote* es el más lento |
+| *Pride and Prejudice* entero | 1,4–2,6 s |
+| *Don Quijote* entero | 2,5 s; el documento más lento, 300 ms |
+| Dibujar una página con Vello en la CPU | 37–44 ms; percentil 95: 50–58 ms |
+| Dibujar una página con Skia en la CPU | 4–6 ms; percentil 95: 7–13 ms |
+| Vello en la GPU del emulador | 5,2 s por página. La GPU del emulador es de software, así que esto solo prueba que no se cierra |
+
 ### En tu teléfono
 
 Falta: es lo que mide el APK.

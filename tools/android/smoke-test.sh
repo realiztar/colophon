@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Smoke test of the spike reader on a running emulator (or a connected
 # phone): installs the APK, waits for the benchmark, reads a few pages,
-# rotates, leaves with back and opens the app again, then tries Vello on the
-# GPU. Saves screenshots and the log in OUT_DIR, and when it fails, the
-# stacks of the app's threads. Fails when the app crashes, panics or stops
-# answering; a GPU failure is only reported, since the emulator's GPU says
-# little about a phone's.
+# rotates, leaves with back and opens the app again, tries Vello on the GPU,
+# then starts the app cold a few more times. Saves screenshots and the log
+# in OUT_DIR, and when it fails, the stacks of the app's threads. Fails when
+# the app crashes, panics or stops answering; a GPU failure is only
+# reported, since the emulator's GPU says little about a phone's.
 #
 # Usage: tools/android/smoke-test.sh APK OUT_DIR
 set -euo pipefail
@@ -68,6 +68,17 @@ own_focus() {
 key() {
   adb shell input keyevent "$@"
   sleep 1
+}
+
+# Width and height of a PNG file.
+png_size() {
+  python3 -c 'import struct, sys; print(*struct.unpack(">II", open(sys.argv[1], "rb").read(24)[16:24]))' "$1"
+}
+
+# Locks the screen at a rotation: 0 is portrait, 1 a quarter turn.
+rotate() {
+  adb shell wm user-rotation lock "$1"
+  sleep 3
 }
 
 # Fails if the log holds a crash or a panic of the app.
@@ -141,8 +152,7 @@ finish() {
 }
 trap finish EXIT
 
-adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 0
+rotate 0
 adb install -r "$apk"
 adb logcat -c
 
@@ -170,11 +180,16 @@ key KEYCODE_B # the next book
 shot 07-otro-libro
 
 echo "== rotation"
-adb shell settings put system user_rotation 1
-sleep 3
+adb logcat -c
+rotate 1
 shot 08-horizontal
-adb shell settings put system user_rotation 0
-sleep 3
+read -r width height <<< "$(png_size "$out/08-horizontal.png")"
+if ((width <= height)); then
+  echo "the screen did not turn: the screenshot is ${width}×${height}" >&2
+  exit 1
+fi
+wait_log "resized to" 30
+rotate 0
 running || {
   echo "the app did not survive the rotation" >&2
   exit 1
@@ -210,4 +225,18 @@ if wait_log "measured: Vello GPU" 600; then
 else
   echo "the GPU test did not finish (see logcat.txt)" | tee "$out/gpu.txt"
 fi
+
+echo "== cold starts"
+# A start once drew nothing on the emulator: start it a few more times, so
+# that a rare hang shows up here, with the stacks of its threads.
+for i in 1 2 3 4 5 6 7 8; do
+  adb shell am force-stop "$package"
+  adb logcat -c
+  adb shell am start -W -n "$activity" > /dev/null
+  wait_log "first frame" 60
+  echo "start $i: $(adb logcat -d -s 'colophon:*' | grep -F "first frame" | sed 's/.*first frame/first frame/')"
+done
+adb shell am force-stop "$package"
+no_crash
+
 echo "== done"

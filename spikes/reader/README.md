@@ -109,17 +109,20 @@ conectado con `adb`:
 - lee unas páginas y gira la pantalla;
 - sale y vuelve a entrar;
 - prueba la GPU;
+- la arranca varias veces más, en frío;
 - guarda capturas y el registro;
 - si falla, guarda también la pila de cada hilo de la app.
 
 ## CI
 
-`.github/workflows/ci.yml` hace dos cosas:
+Qué hace `.github/workflows/ci.yml`:
 - En cada push revisa el formato, corre clippy y los tests.
 - Si el mensaje del commit dice `[build]`:
   - arma el APK y las versiones de Windows y Linux, y las deja como
     artefactos para descargar;
   - corre la prueba de Android en un emulador x86_64 (API 34, Pixel 6).
+- Si dice `[android]`, hace solo la parte de Android: ahorra los minutos de
+  Windows, que GitHub cobra el doble.
 
 La prueba de Android también escribe el registro de la app y las capturas en
 el log del job, por si no se pueden bajar los artefactos.
