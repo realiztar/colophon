@@ -12,6 +12,8 @@ export component Detail inherits Rectangle {
     in property <bool> pane;
     // While the hero flies to it.
     in property <bool> hide-cover;
+    // The status bar's height, when the page takes the whole window.
+    in property <length> inset-top;
     callback back();
     callback read();
 
@@ -33,6 +35,7 @@ export component Detail inherits Rectangle {
     }
 
     VerticalLayout {
+        padding-top: inset-top;
         padding-bottom: 24px;
         spacing: 16px;
 

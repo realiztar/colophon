@@ -79,12 +79,14 @@ export component Reader inherits Rectangle {
         height: inset-top + 56px;
         background: paper.with-alpha(0.94);
         HorizontalLayout {
-            padding-top: inset-top;
+            // A set y would place the button over the status bar: the
+            // padding centers it in the 56 px bar below it.
+            padding-top: inset-top + 4px;
+            padding-bottom: 4px;
             padding-left: 4px;
             padding-right: 16px;
             spacing: 4px;
             IconButton {
-                y: 4px;
                 icon: @image-url("icons/back.svg");
                 label: @tr("Back");
                 tint: ink;
