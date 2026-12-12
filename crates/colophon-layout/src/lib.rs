@@ -10,6 +10,7 @@
 pub mod breaks;
 mod chapter;
 mod dom;
+pub mod hyphenate;
 mod net;
 pub mod paginate;
 
@@ -72,6 +73,8 @@ pub struct Settings {
     /// Font family replacing the publisher's body font, if any.
     pub font_family: Option<String>,
     pub justify: bool,
+    /// Hyphenate Spanish and English text (see [`hyphenate`]).
+    pub hyphenate: bool,
     pub theme: Theme,
 }
 
@@ -90,6 +93,7 @@ impl Default for Settings {
             line_height: 1.5,
             font_family: None,
             justify: true,
+            hyphenate: true,
             theme: Theme::PAPER,
         }
     }

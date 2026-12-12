@@ -19,6 +19,8 @@ peniko = "0.6"
 parley = { version = "0.14", default-features = false, features = ["system"] }
 parley_web = "0.1"
 percent-encoding = "2"
+hypher.workspace = true
+skrifa = "0.50"
 thiserror.workspace = true
 log.workspace = true
 

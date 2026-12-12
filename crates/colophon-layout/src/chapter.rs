@@ -18,6 +18,8 @@ use parley_web::Affinity;
 use peniko::{Color, Fill};
 
 use crate::breaks::{self, BreakSide};
+use crate::dom::BlitzDom;
+use crate::hyphenate::{Hyphenation, Language, SHY};
 use crate::net::{EpubNetProvider, url_for};
 use crate::paginate::{self, Atom, Page, Rules};
 use crate::{Error, Settings};
@@ -34,6 +36,8 @@ struct AtomSource {
 pub struct Timings {
     /// XHTML parsing and DOM construction.
     pub parse: Duration,
+    /// Inserting soft hyphens.
+    pub hyphenate: Duration,
     /// Style resolution and layout.
     pub layout: Duration,
     /// Finding forced breaks and splitting into pages.
@@ -46,6 +50,7 @@ pub struct Chapter {
     pages: Vec<Page>,
     atoms: Vec<Atom>,
     sources: Vec<AtomSource>,
+    hyphenation: Hyphenation,
     settings: Settings,
     timings: Timings,
 }
@@ -90,6 +95,15 @@ impl Chapter {
         let parse = start.elapsed();
 
         let start = Instant::now();
+        let hyphenation = if settings.hyphenate {
+            let language = book.language().as_deref().and_then(Language::from_tag);
+            Hyphenation::apply(&mut doc, language)
+        } else {
+            Hyphenation::default()
+        };
+        let hyphenate = start.elapsed();
+
+        let start = Instant::now();
         // The first pass loads the stylesheets; the second the fonts and images
         // they reference (all delivered synchronously by the net provider).
         doc.resolve_at_frame_time();
@@ -111,8 +125,9 @@ impl Chapter {
             pages,
             atoms,
             sources,
+            hyphenation,
             settings: settings.clone(),
-            timings: Timings { parse, layout, paginate },
+            timings: Timings { parse, hyphenate, layout, paginate },
         })
     }
 
@@ -126,6 +141,12 @@ impl Chapter {
 
     pub fn document(&self) -> &BaseDocument {
         &self.doc
+    }
+
+    /// The document for EPUB CFIs: its text is the book's own, and offsets in
+    /// [`page_start`](Self::page_start) and [`page_of`](Self::page_of) refer to it.
+    pub fn cfi_dom(&self) -> BlitzDom<'_> {
+        BlitzDom::hyphenated(&self.doc, &self.hyphenation)
     }
 
     /// Size in device pixels of the images [`render_page`](Self::render_page) produces.
@@ -151,6 +172,16 @@ impl Chapter {
         let [r, g, b] = s.theme.background;
         let background = Color::from_rgb8(r, g, b);
 
+        // Lines on this page broken at a soft hyphen.
+        let lines: Vec<(NodeId, usize)> = self
+            .atoms
+            .iter()
+            .zip(&self.sources)
+            .filter(|(a, _)| a.top >= page.top - 0.5 && a.top < page.bottom)
+            .filter_map(|(_, s)| Some((s.node, s.line?)))
+            .filter(|&(node, line)| ends_with_soft_hyphen(&self.doc, node, line))
+            .collect();
+
         self.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: f64::from(page.top) });
         let doc: &mut BaseDocument = &mut self.doc;
         renderer.render_to_vec(
@@ -159,6 +190,8 @@ impl Chapter {
                 scene.fill(Fill::NonZero, Affine::IDENTITY, background, None, &full, Default::default());
                 scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
                 blitz_paint::paint_scene(scene, doc, scale, width, height, left as u32, top as u32);
+                let origin = Affine::translate((left, top - f64::from(page.top) * scale));
+                paint_hyphens(scene, doc, &lines, origin, scale);
                 scene.pop_layer();
             },
             buffer,
@@ -184,7 +217,9 @@ impl Chapter {
         // space, or with an inline element (`<span>`, `<a>`…), which has no box
         // of its own. Text positions are also the sturdiest CFIs.
         Some(match visible_text_from(&self.doc, source_node, offset) {
-            Some((node, offset)) => DomPoint::Text { node, offset },
+            Some((node, offset)) => {
+                DomPoint::Text { node, offset: self.hyphenation.to_original(node, offset) }
+            }
             None => DomPoint::Element(source_node),
         })
     }
@@ -202,6 +237,7 @@ impl Chapter {
     pub fn page_of(&self, point: DomPoint<NodeId>) -> Option<usize> {
         let y = match point {
             DomPoint::Text { node, offset } => {
+                let offset = self.hyphenation.to_dom(node, offset);
                 let root = inline_root_of(&self.doc, node)?;
                 let inline = self.doc.get_node(root)?.element_data()?.inline_layout_data.as_ref()?;
                 let layout_offset = inline.offset_map.layout_offset(node, offset).or_else(|| {
@@ -254,6 +290,94 @@ impl Chapter {
         let metrics = inline.layout.get(line)?.metrics();
         Some(inline_origin(node, inline) + metrics.block_min_coord / inline.layout.scale())
     }
+}
+
+/// Whether line `line` of the inline formatting context `node` ends at a soft
+/// hyphen (and is not the paragraph's last line).
+fn ends_with_soft_hyphen(doc: &BaseDocument, node: NodeId, line: usize) -> bool {
+    let Some(inline) = doc.get_node(node).and_then(|n| n.element_data()?.inline_layout_data.as_ref()) else {
+        return false;
+    };
+    line + 1 < inline.layout.len()
+        && inline.layout.get(line).is_some_and(|l| inline.text[l.text_range()].ends_with(SHY))
+}
+
+/// Paints a hyphen after each line of `lines` (inline formatting context and
+/// line index), which Parley broke at a soft hyphen without drawing one. The
+/// hyphen hangs in the margin: line breaking did not make room for it.
+/// `origin` maps document CSS px (times `scale`) to the page image.
+fn paint_hyphens(
+    scene: &mut impl PaintScene,
+    doc: &BaseDocument,
+    lines: &[(NodeId, usize)],
+    origin: Affine,
+    scale: f64,
+) {
+    for &(node_id, line) in lines {
+        let Some(node) = doc.get_node(node_id) else { continue };
+        let Some(inline) = node.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { continue };
+        let Some(line) = inline.layout.get(line) else { continue };
+        let Some(glyph_run) = line
+            .items()
+            .filter_map(|item| match item {
+                PositionedLayoutItem::GlyphRun(run) => Some(run),
+                PositionedLayoutItem::InlineBox(_) => None,
+            })
+            .last()
+        else {
+            continue;
+        };
+        let run = glyph_run.run();
+        let font = run.font();
+        let Some(glyph) = hyphen_glyph(font) else { continue };
+        let layout = node.final_layout();
+        let position = node.absolute_position(0.0, 0.0);
+        let x = position.x + layout.border.left + layout.padding.left + inline.content_box_subpixel_offset.x;
+        let y = inline_origin(node, inline);
+        let transform = origin * Affine::translate((f64::from(x) * scale, f64::from(y) * scale));
+        let coords: Vec<i16> = run.normalized_coords().iter().map(|c| c.to_bits()).collect();
+        let skew =
+            run.synthesis().skew().map(|angle| Affine::skew(-f64::from(angle).to_radians().tan(), 0.0));
+        let color = text_color(doc, glyph_run.style().brush.id);
+        scene.draw_glyphs(
+            font,
+            run.font_size(),
+            anyrender::GlyphPixelSnap::Hinted,
+            &coords,
+            kurbo::Vec2::ZERO,
+            Fill::NonZero,
+            &anyrender::Paint::from(color),
+            1.0,
+            transform,
+            skew,
+            std::iter::once(anyrender::Glyph {
+                id: glyph,
+                x: glyph_run.offset() + glyph_run.advance(),
+                y: glyph_run.baseline(),
+            }),
+            anyrender::AntiAliasing::Enabled,
+        );
+    }
+}
+
+/// The font's glyph for HYPHEN (U+2010), or HYPHEN-MINUS.
+fn hyphen_glyph(font: &peniko::FontData) -> Option<u32> {
+    let font = skrifa::FontRef::from_index(font.data.data(), font.index).ok()?;
+    let charmap = skrifa::MetadataProvider::charmap(&font);
+    charmap.map('\u{2010}').or_else(|| charmap.map('-')).map(|g| g.to_u32())
+}
+
+/// The computed `color` of an element, from its serialized value.
+fn text_color(doc: &BaseDocument, node: NodeId) -> Color {
+    let value = doc.resolved_style_value(node, "color");
+    let parse = || -> Option<Color> {
+        let inner = value.strip_prefix("rgba(").or_else(|| value.strip_prefix("rgb("))?.strip_suffix(')')?;
+        let mut parts = inner.split(',').map(|p| p.trim().parse::<f32>().ok());
+        let (r, g, b) = (parts.next()??, parts.next()??, parts.next()??);
+        let a = parts.next().flatten().unwrap_or(1.0);
+        Some(Color::new([r / 255.0, g / 255.0, b / 255.0, a]))
+    };
+    parse().unwrap_or(Color::BLACK)
 }
 
 /// Document position of the top of an inline formatting context's layout.
