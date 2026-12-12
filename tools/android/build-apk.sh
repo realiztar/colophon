@@ -10,6 +10,8 @@
 # arm64-v8a (phones, the default) and x86_64 (the emulator).
 # COLOPHON_PROFILE is the Cargo profile: dist (the default, with LTO) or
 # release (faster to compile, to iterate).
+# COLOPHON_STRIP=debug keeps the library's symbol table (a few MB more), so
+# that stack traces of the app name functions; the default strips it all.
 #
 # Needs the Android SDK (build-tools 35 or newer, any recent platform), the
 # NDK (r28 or newer), a JDK, cargo-ndk and the aarch64-linux-android Rust
@@ -32,12 +34,15 @@ package=colophon-spike-reader
 lib="libcolophon_spike_reader.so"
 read -r -a abis <<< "${COLOPHON_ABIS:-arm64-v8a}"
 profile="${COLOPHON_PROFILE:-dist}"
+strip="${COLOPHON_STRIP:-all}"
 min_sdk=28
 
 die() {
   echo "error: $*" >&2
   exit 1
 }
+
+[[ "$strip" == all || "$strip" == debug ]] || die "COLOPHON_STRIP is all or debug, not $strip"
 
 rust_target() {
   case "$1" in
@@ -99,7 +104,7 @@ for abi in "${abis[@]}"; do
   mkdir -p "$stage/lib/$abi" "$out/symbols/$abi"
   # The unstripped library turns addresses in a crash report into code lines.
   cp "$built" "$out/symbols/$abi/$lib"
-  "$llvm/llvm-strip" --strip-all -o "$stage/lib/$abi/$lib" "$built"
+  "$llvm/llvm-strip" "--strip-$strip" -o "$stage/lib/$abi/$lib" "$built"
   # Android 15 and newer can run with 16 KB memory pages: every loadable
   # segment must be aligned to them, or the app will not start there.
   while read -r align; do

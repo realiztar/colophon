@@ -52,6 +52,13 @@ Ebooks y Project Gutenberg). `tools/corpus/fetch.sh` los descarga en
 
 ## Escritorio
 
+En Linux, Skia necesita los paquetes de desarrollo de fontconfig y FreeType
+para compilar. En Debian y Ubuntu:
+
+```bash
+sudo apt-get install libfontconfig-dev libfreetype-dev
+```
+
 ```bash
 tools/corpus/fetch.sh
 ```
@@ -92,7 +99,9 @@ Necesita el SDK y el NDK de Android, un JDK, `cargo-ndk` y el target
 encuentra.
 
 Por defecto compila con el perfil `dist`. Para iterar más rápido, usá
-`COLOPHON_PROFILE=release`.
+`COLOPHON_PROFILE=release`. Con `COLOPHON_STRIP=debug`, la biblioteca
+conserva la tabla de símbolos: unos MB más, pero las pilas de una app trabada
+muestran nombres de funciones.
 
 `tools/android/smoke-test.sh` prueba un APK en un emulador o en un teléfono
 conectado con `adb`:
@@ -100,7 +109,8 @@ conectado con `adb`:
 - lee unas páginas y gira la pantalla;
 - sale y vuelve a entrar;
 - prueba la GPU;
-- guarda capturas y el registro.
+- guarda capturas y el registro;
+- si falla, guarda también la pila de cada hilo de la app.
 
 ## CI
 

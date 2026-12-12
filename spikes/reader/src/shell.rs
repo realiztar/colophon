@@ -80,6 +80,7 @@ impl ApplicationHandler<BenchEvent> for Shell {
             }
         }
         let size = window.inner_size();
+        log::info!("window {}×{} at {}", size.width, size.height, window.scale_factor());
         self.app.resize(size.width, size.height, window.scale_factor() as f32);
         window.request_redraw();
         self.window = Some(window);

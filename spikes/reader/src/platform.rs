@@ -101,6 +101,7 @@ pub mod android {
         let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
             match EventLoop::with_user_event().with_android_app(app).build() {
                 Ok(event_loop) => {
+                    log::info!("event loop ready");
                     if let Err(e) = crate::shell::run(event_loop, books, device_info(), started) {
                         log::error!("event loop: {e}");
                     }

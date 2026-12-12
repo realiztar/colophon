@@ -2,9 +2,10 @@
 # Smoke test of the spike reader on a running emulator (or a connected
 # phone): installs the APK, waits for the benchmark, reads a few pages,
 # rotates, leaves with back and opens the app again, then tries Vello on the
-# GPU. Saves screenshots and the log in OUT_DIR. Fails when the app crashes,
-# panics or stops answering; a GPU failure is only reported, since the
-# emulator's GPU says little about a phone's.
+# GPU. Saves screenshots and the log in OUT_DIR, and when it fails, the
+# stacks of the app's threads. Fails when the app crashes, panics or stops
+# answering; a GPU failure is only reported, since the emulator's GPU says
+# little about a phone's.
 #
 # Usage: tools/android/smoke-test.sh APK OUT_DIR
 set -euo pipefail
@@ -86,6 +87,20 @@ save_logs() {
   adb logcat -d -s 'colophon:*' > "$out/colophon.txt" 2>&1 || true
 }
 
+# What the app was doing when the test failed: the stack of each of its
+# threads, read as root (the emulator's google_apis images allow it), and
+# everything its process logged.
+diagnose() {
+  local pid
+  pid="$(adb shell pidof "$package" 2> /dev/null || true)"
+  [[ -n "$pid" ]] || return 0
+  if ! adb shell su 0 debuggerd -b "$pid" > "$out/threads.txt" 2>&1; then
+    adb root > /dev/null 2>&1 && adb wait-for-device
+    adb shell debuggerd -b "$pid" > "$out/threads.txt" 2>&1 || true
+  fi
+  adb logcat -d --pid="$pid" > "$out/process.txt" 2>&1 || true
+}
+
 # In CI, also writes the app's log and the screenshots (halved, base64) into
 # the job's log, for readers who cannot download the run's artifacts.
 publish() {
@@ -93,6 +108,13 @@ publish() {
   echo "BEGIN-APP-LOG"
   cat "$out/colophon.txt"
   echo "END-APP-LOG"
+  local file
+  for file in threads process; do
+    [[ -s "$out/$file.txt" ]] || continue
+    echo "::group::$file.txt"
+    cat "$out/$file.txt"
+    echo "::endgroup::"
+  done
   local png name
   for png in "$out"/*.png; do
     [[ -e "$png" ]] || continue
@@ -112,6 +134,7 @@ finish() {
   if ((status != 0)); then
     adb exec-out screencap -p > "$out/99-al-fallar.png" 2> /dev/null || true
     state
+    diagnose
   fi
   save_logs
   publish
@@ -125,6 +148,7 @@ adb logcat -c
 
 echo "== first start"
 adb shell am start -W -n "$activity"
+wait_log "first frame" 120
 shot 00-midiendo
 wait_log "benchmark done" 900
 shot 01-resultados
@@ -172,6 +196,7 @@ echo "== second start"
 adb logcat -c
 adb shell am start -W -n "$activity"
 wait_log "bundled books" 60
+wait_log "first frame" 120
 wait_log "benchmark done" 900
 shot 10-de-nuevo
 no_crash
