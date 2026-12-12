@@ -322,6 +322,7 @@ dependencies = [
  "percent-encoding",
  "png",
  "skrifa",
+ "stylo",
  "thiserror",
 ]
 

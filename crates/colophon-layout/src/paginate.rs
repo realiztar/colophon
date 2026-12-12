@@ -16,6 +16,18 @@ pub struct Atom {
     pub owner: usize,
     /// Line of a heading: it should not end a page.
     pub keep_with_next: bool,
+    /// Top of the boxes the atom opens (their borders and padding): where a
+    /// page starting with it begins. At most `top`.
+    pub lead: f32,
+    /// Bottom of the boxes the atom closes: how far a page ending with it
+    /// shows. At least `bottom`.
+    pub trail: f32,
+}
+
+impl Atom {
+    pub fn new(top: f32, bottom: f32, owner: usize, keep_with_next: bool) -> Self {
+        Self { top, bottom, owner, keep_with_next, lead: top, trail: bottom }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +61,8 @@ const OVERLAP: f32 = 0.5;
 struct Span {
     top: f32,
     bottom: f32,
+    lead: f32,
+    trail: f32,
     first_atom: usize,
     first_owner: usize,
     last_owner: usize,
@@ -70,7 +84,7 @@ pub fn paginate(atoms: &[Atom], forced: &[f32], rules: &Rules) -> Vec<Page> {
     let mut i = 0;
     // The first page starts at the top of the document, keeping the space a
     // chapter opening leaves above its heading.
-    let mut top = 0.0_f32.min(spans[0].top);
+    let mut top = 0.0_f32.min(spans[0].lead);
     while i < spans.len() {
         let limit = top + height;
         if spans[i].bottom > limit + EPSILON {
@@ -95,12 +109,23 @@ pub fn paginate(atoms: &[Atom], forced: &[f32], rules: &Rules) -> Vec<Page> {
             j = adjust_break(&spans, i, j, rules);
         }
         let first_atom = (spans[i].top >= top - EPSILON).then_some(spans[i].first_atom);
-        pages.push(Page { top, bottom: spans[j].bottom, first_atom });
+        let next = spans.get(j + 1);
+        // The page shows the padding and borders closed by its last span, up
+        // to where the next page starts showing the boxes the next span opens.
+        let bottom =
+            spans[j].trail.min(limit).min(next.map_or(f32::INFINITY, |n| n.lead)).max(spans[j].bottom);
+        pages.push(Page { top, bottom, first_atom });
         i = j + 1;
-        if let Some(next) = spans.get(i) {
+        if let Some(next) = next {
             // After a forced break the space before the new content is kept
-            // (CSS keeps margins there); after a natural one it is dropped.
-            top = if next.forced_before { spans[j].bottom } else { next.top };
+            // (CSS keeps margins there); after a natural one it is dropped down
+            // to the borders of the boxes it opens. Never below the next span's
+            // top: neighbors can overlap by rounding.
+            top = if next.forced_before {
+                bottom.min(next.lead)
+            } else {
+                next.lead.max(spans[j].bottom.min(next.top))
+            };
         }
     }
     // Pages that continue a cut span start at the first atom starting on them.
@@ -168,6 +193,8 @@ fn spans(atoms: &[Atom], forced: &[f32]) -> Vec<Span> {
         match spans.last_mut() {
             Some(span) if atom.top < span.bottom - OVERLAP => {
                 span.bottom = span.bottom.max(atom.bottom);
+                span.lead = span.lead.min(atom.lead);
+                span.trail = span.trail.max(atom.trail);
                 span.last_owner = atom.owner;
                 span.keep_with_next &= atom.keep_with_next;
                 span.lines += 1;
@@ -175,6 +202,8 @@ fn spans(atoms: &[Atom], forced: &[f32]) -> Vec<Span> {
             _ => spans.push(Span {
                 top: atom.top,
                 bottom: atom.bottom,
+                lead: atom.lead,
+                trail: atom.trail,
                 first_atom: index,
                 first_owner: atom.owner,
                 last_owner: atom.owner,
@@ -206,7 +235,7 @@ mod tests {
         let mut y = 0.0;
         for (owner, &count) in lines.iter().enumerate() {
             for _ in 0..count {
-                atoms.push(Atom { top: y, bottom: y + 10.0, owner, keep_with_next: false });
+                atoms.push(Atom::new(y, y + 10.0, owner, false));
                 y += 10.0;
             }
             y += 5.0;
@@ -272,10 +301,7 @@ mod tests {
     #[test]
     fn drops_space_after_a_forced_break_when_short() {
         // A 90px figure 20px below a forced break fits once 10px of that space go.
-        let atoms = vec![
-            Atom { top: 0.0, bottom: 10.0, owner: 0, keep_with_next: false },
-            Atom { top: 30.0, bottom: 120.0, owner: 1, keep_with_next: false },
-        ];
+        let atoms = vec![Atom::new(0.0, 10.0, 0, false), Atom::new(30.0, 120.0, 1, false)];
         let pages = paginate(&atoms, &[10.0], &RULES);
         assert_eq!(bounds(&pages), vec![(0.0, 10.0), (20.0, 120.0)]);
         assert_eq!(pages[1].first_atom, Some(1));
@@ -286,7 +312,7 @@ mod tests {
         let atoms: Vec<Atom> = (0..20)
             .map(|i| {
                 let top = 10.0 * i as f32;
-                Atom { top, bottom: top + 10.06, owner: i, keep_with_next: false }
+                Atom::new(top, top + 10.06, i, false)
             })
             .collect();
         let pages = paginate(&atoms, &[], &RULES);
@@ -296,10 +322,7 @@ mod tests {
 
     #[test]
     fn cuts_atoms_taller_than_a_page() {
-        let atoms = vec![
-            Atom { top: 0.0, bottom: 10.0, owner: 0, keep_with_next: false },
-            Atom { top: 10.0, bottom: 260.0, owner: 1, keep_with_next: false },
-        ];
+        let atoms = vec![Atom::new(0.0, 10.0, 0, false), Atom::new(10.0, 260.0, 1, false)];
         let pages = paginate(&atoms, &[], &RULES);
         assert_eq!(bounds(&pages), vec![(0.0, 10.0), (10.0, 110.0), (110.0, 210.0), (210.0, 260.0)]);
         assert_eq!(pages[2].first_atom, None);
@@ -311,8 +334,8 @@ mod tests {
         let mut atoms = Vec::new();
         for i in 0..15 {
             let top = 12.0 * i as f32;
-            atoms.push(Atom { top, bottom: top + 12.0, owner: 0, keep_with_next: false });
-            atoms.push(Atom { top: top + 6.0, bottom: top + 18.0, owner: 1, keep_with_next: false });
+            atoms.push(Atom::new(top, top + 12.0, 0, false));
+            atoms.push(Atom::new(top + 6.0, top + 18.0, 1, false));
         }
         let pages = paginate(&atoms, &[], &RULES);
         assert_eq!(bounds(&pages), vec![(0.0, 100.0), (100.0, 186.0)]);
@@ -324,9 +347,36 @@ mod tests {
     fn merges_overlapping_atoms() {
         // A float (0–30) beside lines: no break inside the float.
         let mut atoms = paragraphs(&[12]);
-        atoms.push(Atom { top: 85.0, bottom: 115.0, owner: 99, keep_with_next: false });
+        atoms.push(Atom::new(85.0, 115.0, 99, false));
         let pages = paginate(&atoms, &[], &RULES);
         assert_eq!(pages[0].bottom, 80.0);
+    }
+
+    #[test]
+    fn pages_show_the_borders_of_the_boxes_they_close_and_open() {
+        // Two boxes (0–68 and 78–146), each with 6 lines inside 4px of border
+        // and padding. The second box would leave an orphan: it moves whole.
+        let mut atoms = Vec::new();
+        for owner in 0..2 {
+            let y = owner as f32 * 78.0 + 4.0;
+            for line in 0..6 {
+                let top = y + line as f32 * 10.0;
+                atoms.push(Atom::new(top, top + 10.0, owner, false));
+            }
+            atoms[owner * 6].lead = y - 4.0;
+            atoms[owner * 6 + 5].trail = y + 64.0;
+        }
+        let pages = paginate(&atoms, &[], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 68.0), (78.0, 146.0)]);
+    }
+
+    #[test]
+    fn box_borders_past_the_page_are_cut() {
+        let mut atoms = paragraphs(&[10]);
+        atoms[9].trail = 104.0;
+        atoms.push(Atom::new(110.0, 120.0, 1, false));
+        let pages = paginate(&atoms, &[], &RULES);
+        assert_eq!(bounds(&pages), vec![(0.0, 100.0), (110.0, 120.0)]);
     }
 
     #[test]
