@@ -93,7 +93,8 @@ en Linux sale en la terminal. Si algo falla, mandame ese archivo."
 - 3D (prueba D): los primeros 12, 30 o 100 libros como libros de tapa dura.
   Pasá el puntero por encima: se inclinan y el de abajo del puntero se
   levanta. Hacé clic en uno para abrirlo; los que tienen texto siguen al
-  lector. Arriba a la derecha: cuadros por segundo y memoria de video.
+  lector, que crece desde el libro y al volver se achica hasta él. Arriba
+  a la derecha: cuadros por segundo y memoria de video.
   Necesita una placa de video con Direct3D 12 (Windows) o Vulkan (Linux).
   Si el 3D va lento, o con «Reducir movimiento» o el ahorro de batería,
   los libros quedan planos, con sombras; el subtítulo dice por qué. En
