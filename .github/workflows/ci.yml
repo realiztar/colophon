@@ -57,9 +57,12 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL
           df -h /
-      # Skia links them on Linux.
-      - name: Fontconfig and FreeType
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev
+      # Skia links Fontconfig and FreeType on Linux. Mesa's Vulkan on the
+      # CPU (lavapipe) lets the 3D books' tests draw without a GPU.
+      - name: Fontconfig, FreeType and a software GPU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libvulkan1 mesa-vulkan-drivers
       - name: Rust (the release rust-toolchain.toml names)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
