@@ -1228,6 +1228,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "colophon-spike-books3d"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "image",
+ "log",
+ "pollster 0.4.0",
+ "wgpu 30.0.2",
+]
+
+[[package]]
 name = "colophon-spike-dioxus"
 version = "0.1.0"
 dependencies = [
