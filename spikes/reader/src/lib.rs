@@ -2,9 +2,9 @@
 //! on desktop (a winit window) and on Android (NativeActivity, no Java).
 //!
 //! On start it measures the engine on the bundled books in a background
-//! thread (first page, whole book, memory, and page painting with Vello on
-//! the CPU, and with Skia when built in) and shows the results; Vello on the
-//! GPU is measured when asked. Then it is a minimal reader to check the
+//! thread (first page, whole book, memory, and page painting on the CPU with
+//! Vello and Skia) and shows the results; Vello on the GPU is measured when
+//! asked. Then it is a minimal reader to check the
 //! rendering by hand. Its own screens are HTML
 //! pages laid out and painted by Blitz too, so the spike needs no UI toolkit.
 

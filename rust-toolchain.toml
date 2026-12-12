@@ -1,0 +1,5 @@
+# The Rust release for development and CI, so a new compiler or lint never
+# breaks the build by surprise. Update it on purpose, fixing what it flags.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

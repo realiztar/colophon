@@ -13,7 +13,6 @@ blitz-html = "=0.3.0-beta.7"
 blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg"] }
 blitz-traits = "=0.3.0-beta.7"
 anyrender = "0.16"
-anyrender_vello_cpu = "0.20"
 kurbo = "0.13"
 peniko = "0.6"
 parley = { version = "0.14", default-features = false, features = ["system"] }
@@ -30,6 +29,8 @@ thiserror.workspace = true
 log.workspace = true
 
 [dev-dependencies]
+# The examples paint pages with Vello on the CPU.
+anyrender_vello_cpu = "0.20"
 png = "0.18"
 
 [lints]

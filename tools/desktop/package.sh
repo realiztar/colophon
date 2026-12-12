@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Puts the desktop build of the spike reader and its books in one folder:
 # the program reads the EPUB files in books/ beside it. Build it first with
-# `cargo build --release -p colophon-spike-reader`.
+# `cargo build --profile dist -p colophon-spike-reader` (or another profile,
+# named in COLOPHON_PROFILE).
 #
 # Usage: tools/desktop/package.sh OUT_DIR
 set -euo pipefail
@@ -15,9 +16,10 @@ die() {
   exit 1
 }
 
-exe=target/release/colophon-spike-reader
+profile="${COLOPHON_PROFILE:-dist}"
+exe="target/$profile/colophon-spike-reader"
 [[ -f "$exe.exe" ]] && exe="$exe.exe"
-[[ -f "$exe" ]] || die "no $exe: cargo build --release -p colophon-spike-reader"
+[[ -f "$exe" ]] || die "no $exe: cargo build --profile $profile -p colophon-spike-reader"
 
 rm -rf "$out"
 mkdir -p "$out/books"

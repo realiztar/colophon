@@ -8,6 +8,8 @@
 #
 # COLOPHON_ABIS lists the processors to build for, separated by spaces:
 # arm64-v8a (phones, the default) and x86_64 (the emulator).
+# COLOPHON_PROFILE is the Cargo profile: dist (the default, with LTO) or
+# release (faster to compile, to iterate).
 #
 # Needs the Android SDK (build-tools 35 or newer, any recent platform), the
 # NDK (r28 or newer), a JDK, cargo-ndk and the aarch64-linux-android Rust
@@ -29,6 +31,7 @@ spike=spikes/reader
 package=colophon-spike-reader
 lib="libcolophon_spike_reader.so"
 read -r -a abis <<< "${COLOPHON_ABIS:-arm64-v8a}"
+profile="${COLOPHON_PROFILE:-dist}"
 min_sdk=28
 
 die() {
@@ -84,15 +87,15 @@ mkdir -p "$stage/assets/books"
 
 # Shown on the app's results screen, to tell builds apart.
 export COLOPHON_BUILD="${COLOPHON_BUILD:-$(git describe --always --dirty 2> /dev/null || echo unknown)}"
-echo "== library ($COLOPHON_BUILD) for ${abis[*]}"
+echo "== library ($COLOPHON_BUILD, $profile) for ${abis[*]}"
 ndk_targets=()
 for abi in "${abis[@]}"; do
   rust_target "$abi" > /dev/null
   ndk_targets+=(-t "$abi")
 done
-cargo ndk "${ndk_targets[@]}" -P "$min_sdk" build --release -p "$package" --lib
+cargo ndk "${ndk_targets[@]}" -P "$min_sdk" build --profile "$profile" -p "$package" --lib
 for abi in "${abis[@]}"; do
-  built="target/$(rust_target "$abi")/release/$lib"
+  built="target/$(rust_target "$abi")/$profile/$lib"
   mkdir -p "$stage/lib/$abi" "$out/symbols/$abi"
   # The unstripped library turns addresses in a crash report into code lines.
   cp "$built" "$out/symbols/$abi/$lib"

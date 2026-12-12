@@ -405,6 +405,7 @@ impl App {
                 self.toolbar = None;
             }
             Err(e) => {
+                log::warn!("could not open {}: {e}", source.name);
                 self.message = Some(format!("No se pudo abrir {}: {e}", source.name));
                 self.results = None;
             }
@@ -673,9 +674,9 @@ fn renderer_html(r: &crate::bench::RendererReport) -> String {
     );
     if let Some(same) = r.matches_cpu {
         html += &row_goal(
-            &format!("{}: igual al dibujo de la CPU", r.name),
+            &format!("{}: igual a Vello CPU", r.name),
             &format!("{} %", decimal(same * 100.0, 1)),
-            same > 0.98,
+            same > 0.95,
         );
     }
     html

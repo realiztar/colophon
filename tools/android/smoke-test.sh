@@ -27,12 +27,15 @@ running() {
 
 # Waits up to $2 seconds for the app's log to say $1.
 wait_log() {
-  local text="$1" seconds="$2"
+  local text="$1" seconds="$2" log
   for _ in $(seq "$seconds"); do
-    # Not grep -q: stopping at the first match can kill adb with SIGPIPE,
-    # and pipefail would count that as a miss.
-    if adb logcat -d -s 'colophon:*' | grep -F "$text" > /dev/null; then
+    log="$(adb logcat -d -s 'colophon:*')"
+    if grep -F "$text" <<< "$log" > /dev/null; then
       return 0
+    fi
+    if grep -F "panicked at" <<< "$log" >&2; then
+      echo "the app panicked while waiting for: $text" >&2
+      return 1
     fi
     running || {
       echo "the app stopped while waiting for: $text" >&2
@@ -42,6 +45,23 @@ wait_log() {
   done
   echo "timed out after $seconds s waiting for: $text" >&2
   return 1
+}
+
+# The focused window and app, which get the keys.
+state() {
+  adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+}
+
+# Keys go to the focused window: a system dialog in front of the app (an
+# emulator's launcher "isn't responding", say) would take them. Closes one.
+own_focus() {
+  if ! state | grep -F "$package" > /dev/null; then
+    state
+    echo "the app does not have the focus: closing system dialogs"
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
+    sleep 2
+    state
+  fi
 }
 
 key() {
@@ -65,7 +85,38 @@ save_logs() {
   adb logcat -d > "$out/logcat.txt" 2>&1 || true
   adb logcat -d -s 'colophon:*' > "$out/colophon.txt" 2>&1 || true
 }
-trap save_logs EXIT
+
+# In CI, also writes the app's log and the screenshots (halved, base64) into
+# the job's log, for readers who cannot download the run's artifacts.
+publish() {
+  [[ -n "${CI:-}" ]] || return 0
+  echo "BEGIN-APP-LOG"
+  cat "$out/colophon.txt"
+  echo "END-APP-LOG"
+  local png name
+  for png in "$out"/*.png; do
+    [[ -e "$png" ]] || continue
+    name="$(basename "$png" .png)"
+    echo "BEGIN-SCREENSHOT $name"
+    if command -v convert > /dev/null; then
+      convert "$png" -resize 50% -quality 80 jpg:- | base64 -w 76
+    else
+      base64 -w 76 "$png"
+    fi
+    echo "END-SCREENSHOT $name"
+  done
+}
+
+finish() {
+  local status=$?
+  if ((status != 0)); then
+    adb exec-out screencap -p > "$out/99-al-fallar.png" 2> /dev/null || true
+    state
+  fi
+  save_logs
+  publish
+}
+trap finish EXIT
 
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
@@ -79,6 +130,7 @@ wait_log "benchmark done" 900
 shot 01-resultados
 
 echo "== reading"
+own_focus
 key KEYCODE_L # the first book
 wait_log "opened" 60
 shot 02-libro
@@ -125,6 +177,7 @@ shot 10-de-nuevo
 no_crash
 
 echo "== Vello on the GPU"
+own_focus
 key KEYCODE_G
 if wait_log "measured: Vello GPU" 600; then
   shot 11-gpu

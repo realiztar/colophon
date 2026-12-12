@@ -25,9 +25,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Rust (the release rust-toolchain.toml names)
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -77,9 +76,10 @@ jobs:
         with:
           name: books
           path: .
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android, x86_64-linux-android
+      - name: Rust (the release rust-toolchain.toml names)
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-ndk --locked --version ^4
       - name: Newest NDK
@@ -95,8 +95,9 @@ jobs:
           key: colophon-debug-keystore-v1
       - name: APK for phones (arm64-v8a)
         run: tools/android/build-apk.sh out/android
+      # Only for the smoke test: the release profile compiles faster than dist.
       - name: APK for the emulator (x86_64)
-        run: COLOPHON_ABIS=x86_64 tools/android/build-apk.sh out/android-x86_64
+        run: COLOPHON_ABIS=x86_64 COLOPHON_PROFILE=release tools/android/build-apk.sh out/android-x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: colophon-spike-reader-android
@@ -167,12 +168,13 @@ jobs:
         with:
           name: books
           path: .
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust (the release rust-toolchain.toml names)
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: |
           export COLOPHON_BUILD="$(git describe --always --dirty)"
-          cargo build --release -p colophon-spike-reader
+          cargo build --profile dist -p colophon-spike-reader
       - run: tools/desktop/package.sh "out/${{ matrix.artifact }}"
       # The scripted session with no window: screenshots of every screen.
       - name: Headless run

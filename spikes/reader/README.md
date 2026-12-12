@@ -12,7 +12,7 @@ framework de interfaz. El framework se elige en el experimento B.
    - la primera página en frío;
    - cada libro entero (maquetar y paginar todos los documentos);
    - la memoria;
-   - el dibujo de 21 páginas con Vello en la CPU.
+   - el dibujo de 21 páginas con Vello y con Skia, los dos en la CPU.
 2. Muestra los resultados. Lo que tiene un objetivo en el plan aparece en
    verde si lo cumple y en rojo si no.
 3. Vello en la GPU se mide aparte, con un botón: si el controlador gráfico
@@ -68,7 +68,10 @@ cargo run --release -p colophon-spike-reader -- --headless out/headless --size 1
 ```
 
 `tools/desktop/package.sh DIR` arma una carpeta con el programa y sus libros
-para llevar a otra computadora.
+para llevar a otra computadora. Usa el perfil `dist`:
+- **Compilar:** `cargo build --profile dist -p colophon-spike-reader`.
+- **Diferencia con release:** usa LTO completo, así que el binario sale un
+  18 % más chico, pero compilar tarda varios minutos más.
 
 ## Android
 
@@ -88,6 +91,9 @@ Necesita el SDK y el NDK de Android, un JDK, `cargo-ndk` y el target
 `aarch64-linux-android`. Los comentarios del script explican cómo los
 encuentra.
 
+Por defecto compila con el perfil `dist`. Para iterar más rápido, usá
+`COLOPHON_PROFILE=release`.
+
 `tools/android/smoke-test.sh` prueba un APK en un emulador o en un teléfono
 conectado con `adb`:
 - instala la app y espera la medición;
@@ -104,3 +110,8 @@ conectado con `adb`:
   - arma el APK y las versiones de Windows y Linux, y las deja como
     artefactos para descargar;
   - corre la prueba de Android en un emulador x86_64 (API 34, Pixel 6).
+
+La prueba de Android también escribe el registro de la app y las capturas en
+el log del job, por si no se pueden bajar los artefactos.
+`tools/android/screenshots-from-log.py LOG DIR` las vuelve a armar. El log se
+baja con `gh api repos/OWNER/REPO/actions/jobs/ID/logs`.

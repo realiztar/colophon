@@ -75,6 +75,7 @@ pub fn ms(start: Instant) -> f64 {
 #[cfg(target_os = "android")]
 pub mod android {
     use std::ffi::{CStr, CString};
+    use std::panic::AssertUnwindSafe;
     use std::time::Instant;
 
     use winit::event_loop::EventLoop;
@@ -97,13 +98,22 @@ pub mod android {
 
         let books = bundled_books(&app);
         log::info!("{} bundled books", books.len());
-        match EventLoop::with_user_event().with_android_app(app).build() {
-            Ok(event_loop) => {
-                if let Err(e) = crate::shell::run(event_loop, books, device_info(), started) {
-                    log::error!("event loop: {e}");
+        let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            match EventLoop::with_user_event().with_android_app(app).build() {
+                Ok(event_loop) => {
+                    if let Err(e) = crate::shell::run(event_loop, books, device_info(), started) {
+                        log::error!("event loop: {e}");
+                    }
                 }
+                Err(e) => log::error!("no event loop: {e}"),
             }
-            Err(e) => log::error!("no event loop: {e}"),
+        }));
+        if ran.is_err() {
+            // Unwinding out of here would finish the activity and leave the
+            // process without a window: crash instead, so the system reports
+            // it and the next start gets a new process.
+            log::error!("the event loop panicked");
+            std::process::abort();
         }
         // Returning would finish the activity but keep the process, and
         // winit cannot make a second event loop in it when the app opens

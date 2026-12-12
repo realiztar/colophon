@@ -2,13 +2,11 @@
 //! window, saving every screen as a PNG. To check the app where there is no
 //! display (CI, this repository's development container).
 
-use std::fs::File;
-use std::io::BufWriter;
 use std::path::Path;
 use std::time::Instant;
 
 use crate::app::{App, Command, Input};
-use crate::bench::{BookSource, run_benchmark};
+use crate::bench::{BookSource, run_benchmark, save_png};
 use crate::platform::DeviceInfo;
 
 /// Runs the benchmark on `books` for a `width × height` screen at `scale`
@@ -69,10 +67,7 @@ pub fn headless(
 fn save(out: &Path, name: &str, app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let (width, height) = app.size();
     let path = out.join(format!("{name}.png"));
-    let mut encoder = png::Encoder::new(BufWriter::new(File::create(&path)?), width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(app.draw())?;
+    save_png(&path, width, height, app.draw())?;
     eprintln!("→ {}", path.display());
     Ok(())
 }
