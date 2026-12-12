@@ -37,6 +37,23 @@ cp "$exe" "$out/"
 if [[ "$exe" != *.exe ]] && command -v strip > /dev/null; then
   strip --strip-debug "$out/$(basename "$exe")"
 fi
+# A program built with Microsoft's toolset needs its C runtime, and Skia
+# (C++) its C++ one too: a Windows install lacks them unless another
+# program brought them. Microsoft allows shipping the DLLs beside the
+# program; take them from the newest toolset there is, the one that built
+# it.
+if [[ "$exe" == *.exe ]]; then
+  crt="$(compgen -G "/c/Program Files/Microsoft Visual Studio/*/*/VC/Redist/MSVC/14.*/x64/Microsoft.VC14*.CRT" |
+    awk -F/ '{ print $(NF - 2) "\t" $0 }' | sort -V | tail -1 | cut -f2- || true)"
+  if [[ -n "$crt" ]]; then
+    for dll in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+      cp "$crt/$dll" "$out/"
+    done
+    echo "runtime: $crt"
+  else
+    echo "warning: no Visual C++ runtime to ship; people will need to install it" >&2
+  fi
+fi
 mapfile -t books < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$spike/books.txt")
 n=0
 for book in "${books[@]}"; do
@@ -70,8 +87,12 @@ TEXT
   ui-slint | ui-dioxus)
     if [[ "$name" == ui-slint ]]; then
       framework="Slint" other="Dioxus Native" other_exe="colophon-spike-dioxus"
+      log="En Windows el registro queda en colophon.log, al lado del programa;
+en Linux sale en la terminal. Si algo falla, mandame ese archivo."
     else
       framework="Dioxus Native" other="Slint" other_exe="colophon-spike-slint"
+      log="La ventana de consola muestra el registro: si algo falla, copiá lo
+que dice."
     fi
     cat > "$out/LEEME.txt" << TEXT
 Colophon · prueba B (Fase 0): la app de prueba hecha con $framework.
@@ -96,8 +117,17 @@ Abrí $package (en Windows, $package.exe):
   La variable COLOPHON_WINDOW=412x892 abre la ventana con ese tamaño.
 
 Los libros incluidos son de dominio público (Standard Ebooks y Project
-Gutenberg). La ventana de consola muestra el registro: si algo falla,
-copiá lo que dice.
+Gutenberg).
+
+$log
+
+En Windows:
+
+- La primera vez puede aparecer "Windows protegió su PC", porque el
+  programa todavía no está firmado. Tocá "Más información" y después
+  "Ejecutar de todas formas".
+- vcruntime140.dll, vcruntime140_1.dll y msvcp140.dll son de Microsoft (el
+  runtime de Visual C++): el programa los necesita al lado.
 TEXT
     ;;
   *) die "no LEEME.txt for $name" ;;

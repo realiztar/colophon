@@ -126,14 +126,18 @@ conectado con `adb`:
 
 Qué hace `.github/workflows/ci.yml`:
 - En cada push revisa el formato, corre clippy y los tests.
-- Si el mensaje del commit dice `[build]`:
-  - arma el APK y las versiones de Windows y Linux, y las deja como
-    artefactos para descargar;
-  - corre la prueba de Android en un emulador x86_64 (API 34, Pixel 6).
-- Si dice `[android]`, hace solo la parte de Android: ahorra los minutos de
-  Windows, que GitHub cobra el doble.
+- Si la primera línea del mensaje del commit dice `[build]`:
+  - arma el APK y las versiones de Windows y Linux de la app de prueba de
+    Slint, y las deja como artefactos para descargar;
+  - corre la prueba de Android en un emulador x86_64 (API 34, Pixel 6) y la
+    de Windows en el escritorio de la máquina de GitHub.
+- `[android]` hace solo la parte de Android; `[desktop]`, solo Windows y
+  Linux; `[windows]`, solo Windows. GitHub cobra el doble los minutos de
+  Windows.
+- `[dioxus]` suma la app de prueba de Dioxus Native, y `[reader]`, este
+  lector.
 
-La prueba de Android también escribe el registro de la app y las capturas en
-el log del job, por si no se pueden bajar los artefactos.
+Las pruebas de Android y de Windows también escriben el registro de la app y
+las capturas en el log del job, por si no se pueden bajar los artefactos.
 `tools/android/screenshots-from-log.py LOG DIR` las vuelve a armar. El log se
 baja con `gh api repos/OWNER/REPO/actions/jobs/ID/logs`.

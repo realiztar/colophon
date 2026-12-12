@@ -1,15 +1,17 @@
 # Checks every push on Linux (format, lints, tests). The builds people can
-# try (Android APK, Windows and Linux) and the Android emulator smoke tests
-# run only when asked: by hand (workflow_dispatch, once this file is on the
-# default branch) or with a tag in the first line of the pushed commit's
-# message. "[build]" asks for all of them; "[android]" for the Android jobs
-# alone, which saves the Windows minutes GitHub bills twice; "[desktop]" for
-# the Windows and Linux ones. A tag elsewhere in the message, say in its
-# explanation, asks for nothing.
+# try (Android APK, Windows and Linux) and their smoke tests (the Android
+# emulator, the Windows desktop) run only when asked: by hand
+# (workflow_dispatch, once this file is on the default branch) or with a
+# tag in the first line of the pushed commit's message. "[build]" asks for
+# all of them; "[android]" for the Android jobs alone, which saves the
+# Windows minutes GitHub bills twice; "[desktop]" for the Windows and Linux
+# ones; "[windows]" for Windows alone. A tag elsewhere in the message, say in
+# its explanation, asks for nothing.
 #
-# They build experiment B's two test apps (spikes/ui-slint, spikes/ui-dioxus);
-# experiment A's reader (spikes/reader) too when run by hand or with
-# "[reader]" in the first line.
+# They build experiment B's Slint test app (spikes/ui-slint). Run by hand,
+# they also build the Dioxus Native one (spikes/ui-dioxus) and experiment
+# A's reader (spikes/reader); with a tag, "[dioxus]" and "[reader]" in the
+# first line ask for them.
 name: CI
 
 on:
@@ -24,14 +26,16 @@ permissions:
 
 # A push cancels the checks still running for the previous one on the same
 # branch: they are stale. Runs that build something ([build], [android],
-# [desktop] or by hand) each get a group of their own and always finish.
+# [desktop], [windows] or by hand) each get a group of their own and always
+# finish.
 concurrency:
   group: >-
     ci-${{ github.ref }}-${{
       (github.event_name == 'workflow_dispatch' ||
        contains(github.event.head_commit.message, '[build]') ||
        contains(github.event.head_commit.message, '[android]') ||
-       contains(github.event.head_commit.message, '[desktop]'))
+       contains(github.event.head_commit.message, '[desktop]') ||
+       contains(github.event.head_commit.message, '[windows]'))
       && github.sha || 'checks' }}
   cancel-in-progress: true
 
@@ -71,7 +75,8 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.head_commit.message, '[build]') ||
       contains(github.event.head_commit.message, '[android]') ||
-      contains(github.event.head_commit.message, '[desktop]')
+      contains(github.event.head_commit.message, '[desktop]') ||
+      contains(github.event.head_commit.message, '[windows]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -88,15 +93,20 @@ jobs:
         run: |
           subject="${MESSAGE%%$'\n'*}"
           asked() { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$subject" == *"[$1]"* ]]; }
-          android=false desktop=false
+          android=false desktop=false systems=()
           if asked build || asked android; then android=true; fi
-          if asked build || asked desktop; then desktop=true; fi
+          if asked build || asked desktop || asked windows; then
+            systems+=('{"os": "windows-latest", "system": "Windows"}')
+          fi
+          if asked build || asked desktop; then
+            systems+=('{"os": "ubuntu-latest", "system": "Linux"}')
+          fi
+          if ((${#systems[@]})); then desktop=true; fi
           echo "build-android=$android" >> "$GITHUB_OUTPUT"
           echo "build-desktop=$desktop" >> "$GITHUB_OUTPUT"
-          spikes=(ui-slint ui-dioxus)
-          if asked reader; then
-            spikes=(reader "${spikes[@]}")
-          fi
+          spikes=(ui-slint)
+          if asked dioxus; then spikes+=(ui-dioxus); fi
+          if asked reader; then spikes=(reader "${spikes[@]}"); fi
           printf '%s\n' "${spikes[@]}" > spikes.txt
           # One entry per spike for the Android jobs, one per spike and
           # system for the desktop ones.
@@ -104,8 +114,8 @@ jobs:
             package="$(sed -n 's/^name = "\(.*\)"$/\1/p' "spikes/$spike/Cargo.toml" | head -1)"
             jq -nc --arg spike "$spike" --arg package "$package" '{spike: $spike, package: $package}'
           done | jq -sc .)"
-          desktop="$(jq -c '[.[] as $spike
-            | ({os: "windows-latest", system: "Windows"}, {os: "ubuntu-latest", system: "Linux"})
+          desktop="$(jq -c --argjson systems "$(printf '%s\n' "${systems[@]}" | jq -sc .)" '[.[] as $spike
+            | $systems[]
             | $spike + . + {artifact: "\($spike.package)-\(.system | ascii_downcase)"}]' <<< "$android")"
           echo "android=$android" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
@@ -327,3 +337,10 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ runner.os == 'Linux' && format('out/{0}.tar.gz', matrix.artifact) || format('out/{0}', matrix.artifact) }}
           if-no-files-found: error
+      # The Slint app on the runner's desktop, opened as a person would: it
+      # measures itself and quits. Its log and screenshots go in this
+      # step's output.
+      - name: Smoke test on the desktop
+        if: runner.os == 'Windows' && matrix.spike == 'ui-slint'
+        timeout-minutes: 25
+        run: tools/desktop/smoke-test-windows.sh "out/${{ matrix.artifact }}" out/smoke
