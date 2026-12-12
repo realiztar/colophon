@@ -1,7 +1,22 @@
 # Colophon — Plan de la Fase 0 (prueba técnica)
 
-> **Estado:** propuesta para revisar, todavía no empecé a implementar.
-> **Fecha:** 12/12/2026 · **Rama:** `claude/peaceful-cerf-inytmm` · **Brief:** [`docs/brief.md`](../brief.md)
+> **Estado:** aprobado el 12/12/2026, en ejecución (ver [decisiones](#decisiones-tomadas)).
+> **Rama:** `claude/peaceful-cerf-inytmm` · **Brief:** [`docs/brief.md`](../brief.md)
+
+## Decisiones tomadas
+
+Respuesta al plan (12/12/2026): **OK para todo**, más un cambio de criterio:
+
+> "No me importa si no es solo Rust, mientras esté optimizado y el consumo no sea excesivo."
+
+Qué cambia:
+- El módulo de Android puede ser Java o Kotlin sin restricciones. Sigo con Java porque no suma otra toolchain.
+- El plan B se amplía: si ninguna interfaz en Rust funciona bien en Android, se puede considerar una UI nativa de Android (Jetpack Compose) o Flutter, con el núcleo en Rust. Como último recurso, también un WebView solo para el contenido del libro. Siempre midiendo memoria, batería y fluidez antes de proponerlo.
+- La preferencia sigue siendo Rust donde rinda igual o mejor: la Fase 0 no agrega candidatos nuevos.
+
+Aprobado: los hosts `dl.google.com`, `standardebooks.org` y `www.gutenberg.org` (ya habilitados en el entorno "colophon"), los workflows de GitHub Actions, el módulo Java y las decisiones por defecto de la sección 10.
+
+Pendiente: modelo del teléfono de prueba y licencia del proyecto (preguntas 1 y 5). No bloquean el arranque.
 
 ## 0. Resumen
 

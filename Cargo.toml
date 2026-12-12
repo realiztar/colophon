@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[workspace.dependencies]
+# EPUB container and XML
+rbook = { version = "0.7.13", default-features = false, features = ["threadsafe"] }
+roxmltree = "0.21"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+sha1 = "0.10"
+
+# Language and text
+whatlang = "0.18"
+hypher = { version = "0.1.8", default-features = false, features = ["english", "spanish"] }
+unicode-normalization = "0.1"
+
+# Errors and logging
+thiserror = "2"
+anyhow = "1"
+log = "0.4"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies (Stylo, Parley, Vello...) are far too slow unoptimized.
+opt-level = 2
