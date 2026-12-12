@@ -125,3 +125,6 @@ msgstr "Inclinar todos"
 
 msgid "Move the pointer over the books, and click one to open it."
 msgstr "Pasá el puntero sobre los libros y hacé clic en uno para abrirlo."
+
+msgid "Curl"
+msgstr "Curvar"

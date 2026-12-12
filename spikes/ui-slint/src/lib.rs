@@ -6,6 +6,8 @@
 
 mod bench;
 #[cfg(not(target_os = "android"))]
+mod curl;
+#[cfg(not(target_os = "android"))]
 mod shelf;
 
 mod ui {
@@ -251,6 +253,7 @@ fn connect(app: &App) {
         // A book opened from the 3D shelf closes there.
         #[cfg(not(target_os = "android"))]
         if let Some(app) = weak.upgrade() {
+            curl::reader_closed(&app);
             shelf::reader_closed(&app);
         }
     });
@@ -504,6 +507,8 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     if !reading {
         return;
     }
+    #[cfg(not(target_os = "android"))]
+    curl::page_arrived(app, &buffer, event.forward);
     let image = Image::from_rgba8_premultiplied(buffer);
     app.set_old_page(app.get_page());
     app.set_page(image);
@@ -545,6 +550,7 @@ fn watch_frames(app: &App) {
                 slint::GraphicsAPI::NativeOpenGL { .. } => "OpenGL".to_string(),
                 #[cfg(not(target_os = "android"))]
                 slint::GraphicsAPI::WGPU30 { device, queue, .. } => {
+                    curl::setup(device.clone(), queue.clone());
                     shelf::setup(device.clone(), queue.clone())
                 }
                 _ if cfg!(windows) => "wgpu, Direct3D 12".to_string(),
@@ -555,6 +561,7 @@ fn watch_frames(app: &App) {
             #[cfg(not(target_os = "android"))]
             if let Some(app) = weak.upgrade() {
                 shelf::update_texts(&app);
+                app.set_curl_available(curl::available());
             }
         }
         RenderingState::BeforeRendering => {
@@ -562,11 +569,15 @@ fn watch_frames(app: &App) {
             #[cfg(not(target_os = "android"))]
             if let Some(app) = weak.upgrade() {
                 shelf::before_rendering(&app);
+                curl::before_rendering(&app);
             }
         }
         RenderingState::RenderingTeardown => {
             #[cfg(not(target_os = "android"))]
-            shelf::teardown();
+            {
+                shelf::teardown();
+                curl::teardown();
+            }
         }
         RenderingState::AfterRendering => {
             let now = Instant::now();

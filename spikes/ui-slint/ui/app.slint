@@ -44,6 +44,11 @@ export component App inherits Window {
     in property <float> reader-progress;
     in property <color> paper: #ffffff;
     in property <color> ink: #1a1a1a;
+    // A page turning with a curl (experiment D, desktop only): Rust draws
+    // it into `reader-curl`, shown over the page while `reader-curling`.
+    in property <bool> curl-available;
+    in property <image> reader-curl;
+    in property <bool> reader-curling;
     callback reader-closed();
     callback turn-page(int);
     callback page-area(length, length);
@@ -277,6 +282,7 @@ export component App inherits Window {
                 cover-colors <=> root.cover-colors;
                 reading-theme <=> root.reading-theme;
                 page-turn <=> root.page-turn;
+                curl-available: root.curl-available;
                 font-size <=> root.font-size;
                 language-changed(index) => { root.language-changed(index); }
                 system-color-changed(on) => { root.system-color-changed(on); }
@@ -432,6 +438,8 @@ export component App inherits Window {
             visible: reading;
             page: root.page;
             old-page: root.old-page;
+            curl: root.reader-curl;
+            curling: root.reader-curling;
             turn: root.turn;
             direction: root.direction;
             title: root.reader-title;

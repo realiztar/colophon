@@ -1,6 +1,7 @@
 //! The measurements: a script that scrolls the library, opens and closes a
 //! book's page with the cover transition, and turns pages, recording every
-//! frame. The Dioxus app runs the same script.
+//! frame. The Dioxus app runs the same script. On the desktop the Slint app
+//! goes on with experiment D: pages turning with a curl, and the 3D books.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -21,6 +22,9 @@ const SCROLL_DOWN: Duration = Duration::from_secs(5);
 const SCROLL_UP: Duration = Duration::from_secs(2);
 const HERO_ROUNDS: usize = 3;
 const TURNS: usize = 20;
+/// Between two turns with a curl: the turn, and the next page's painting.
+#[cfg(not(target_os = "android"))]
+const CURL_TURN_GAP: Duration = Duration::from_millis(900);
 /// The pointer's sweep over each number of 3D books.
 #[cfg(not(target_os = "android"))]
 const BOOKS_3D_SWEEP: Duration = Duration::from_secs(4);
@@ -120,6 +124,27 @@ async fn run(weak: slint::Weak<App>) {
         sleep(Duration::from_millis(450)).await;
     }
     let turn_frames = record(false);
+
+    // The same with a curl, where the app can draw it.
+    #[cfg(not(target_os = "android"))]
+    let curl_frames = if crate::curl::available() {
+        say("Pasando páginas con curva…", "Turning pages with a curl…");
+        if let Some(app) = weak.upgrade() {
+            app.set_page_turn(crate::curl::PAGE_TURN_CURL);
+        }
+        sleep(Duration::from_millis(300)).await;
+        record(true);
+        for _ in 0..TURNS {
+            pause_frames();
+            if let Some(app) = weak.upgrade() {
+                app.invoke_turn_page(1);
+            }
+            sleep(CURL_TURN_GAP).await;
+        }
+        Some(record(false))
+    } else {
+        None
+    };
     if let Some(app) = weak.upgrade() {
         app.set_reading(false);
         app.invoke_reader_closed();
@@ -136,6 +161,10 @@ async fn run(weak: slint::Weak<App>) {
         s.report.scroll = Some(scroll_frames);
         s.report.hero = Some(hero_frames);
         s.report.turns = Some(turn_frames);
+        #[cfg(not(target_os = "android"))]
+        {
+            s.report.curl_turns = curl_frames;
+        }
         #[cfg(not(target_os = "android"))]
         if let Some(b) = books3d {
             s.report.books3d = b.runs;

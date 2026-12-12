@@ -1,5 +1,5 @@
 // The reader: pages painted by the engine of experiment A, turned with a
-// slide or without animation.
+// slide, a curl or without animation.
 
 import { Theme } from "theme.slint";
 import { IconButton } from "widgets.slint";
@@ -12,6 +12,10 @@ export component Reader inherits Rectangle {
     in property <float> turn: 1;
     // 1 forward, -1 back.
     in property <int> direction: 1;
+    // A page turning with a curl, drawn by Rust on the GPU: over both
+    // pages while it turns.
+    in property <image> curl;
+    in property <bool> curling;
     in property <string> title;
     in property <string> location;
     in property <float> progress;
@@ -51,6 +55,13 @@ export component Reader inherits Rectangle {
             image-fit: fill;
             accessible-role: text;
             accessible-label: location;
+        }
+
+        if curling: Image {
+            width: parent.width;
+            height: parent.height;
+            source: curl;
+            image-fit: fill;
         }
 
         SwipeGestureHandler {
