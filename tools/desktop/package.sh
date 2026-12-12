@@ -89,10 +89,17 @@ TEXT
       framework="Slint" other="Dioxus Native" other_exe="colophon-spike-dioxus"
       log="En Windows el registro queda en colophon.log, al lado del programa;
 en Linux sale en la terminal. Si algo falla, mandame ese archivo."
+      shelf="
+- 3D (prueba D): los primeros 12, 30 o 100 libros como libros de tapa dura.
+  Pasá el puntero por encima: se inclinan y el de abajo del puntero se
+  levanta. Hacé clic en uno para abrirlo; los que tienen texto siguen al
+  lector. Arriba a la derecha: cuadros por segundo y memoria de video.
+  Necesita una placa de video con Direct3D 12 (Windows) o Vulkan (Linux)."
     else
       framework="Dioxus Native" other="Slint" other_exe="colophon-spike-slint"
       log="La ventana de consola muestra el registro: si algo falla, copiá lo
 que dice."
+      shelf=""
     fi
     cat > "$out/LEEME.txt" << TEXT
 Colophon · prueba B (Fase 0): la app de prueba hecha con $framework.
@@ -106,12 +113,13 @@ Abrí $package (en Windows, $package.exe):
   abrirla.
 - Lector: clic a la derecha o a la izquierda (o flechas y barra
   espaciadora) para pasar páginas, en el centro para mostrar u ocultar las
-  barras. Escape: volver.
+  barras. Escape: volver.$shelf
 - Ajustes: nombre, idioma, modo claro u oscuro, colores del sistema o de la
   portada, reducir movimiento, tema de lectura, animación de página y
   tamaño de letra.
 - Resultados: "Medir rendimiento" (o F5) recorre la biblioteca, abre fichas
-  y pasa páginas, y muestra fps, tiempos de cuadro y memoria.
+  y pasa páginas (y en la app de Slint, también mide los libros 3D), y
+  muestra fps, tiempos de cuadro y memoria. Mientras mide, no toques nada.
 - Cambiá el ancho de la ventana para ver las tres disposiciones de
   Material 3: compacta (barra abajo), media y expandida (riel al costado).
   La variable COLOPHON_WINDOW=412x892 abre la ventana con ese tamaño.

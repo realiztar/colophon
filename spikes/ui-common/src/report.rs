@@ -26,6 +26,14 @@ pub struct Report {
     pub cover_theme: Vec<f64>,
     pub memory_mb: Option<f64>,
     pub peak_memory_mb: Option<f64>,
+    /// The 3D books (experiment D): frames with the pointer moving over
+    /// each number of books.
+    pub books3d: Vec<(usize, FrameSummary)>,
+    /// A 3D book opening and closing.
+    pub books3d_open: Option<FrameSummary>,
+    /// Video memory the 3D books take, in MB, and the card that draws them.
+    pub books3d_gpu_mb: Option<f64>,
+    pub books3d_gpu: Option<String>,
 }
 
 impl Report {
@@ -116,6 +124,29 @@ impl Report {
                     t("máx.", "max"),
                     decimal(percentile(&self.cover_theme, 100.0), 1, spanish)
                 ),
+            ));
+        }
+        for (count, s) in &self.books3d {
+            lines.push((
+                if spanish {
+                    format!("Libros 3D: {count}, con el puntero encima")
+                } else {
+                    format!("3D books: {count}, the pointer over them")
+                },
+                s.line(spanish),
+            ));
+        }
+        if let Some(s) = self.books3d_open {
+            lines.push((
+                t("Libro 3D que se abre y se cierra", "A 3D book opening and closing"),
+                s.line(spanish),
+            ));
+        }
+        if let Some(mb) = self.books3d_gpu_mb {
+            let card = self.books3d_gpu.as_ref().map_or(String::new(), |gpu| format!(" · {gpu}"));
+            lines.push((
+                t("Memoria de video de los libros 3D", "Video memory of the 3D books"),
+                format!("{} MB{card}", decimal(mb, 0, spanish)),
             ));
         }
         if self.memory_mb.is_some() || self.peak_memory_mb.is_some() {

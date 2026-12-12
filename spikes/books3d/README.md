@@ -39,3 +39,33 @@ Los tests (`cargo test -p colophon-spike-books3d`) dibujan libros y
 revisan píxeles: la portada sin cambios en reposo, el lomo al girar hacia
 un lado, las hojas hacia el otro, la primera página con el libro abierto y
 la sombra del lado opuesto a la luz. Sin ninguna GPU, se saltean.
+
+## En la app
+
+La app de Slint tiene una pestaña **3D** en Windows y Linux (Android
+queda para más adelante). Slint dibuja la interfaz con wgpu y le presta a
+la app su misma placa de video: antes de cada cuadro, los libros se dibujan
+en una textura que la pantalla muestra como una imagen (dos texturas que se
+turnan: una en pantalla mientras se dibuja la otra). Si Slint no consiguió
+wgpu (sin placa de video, por ejemplo), la pestaña lo explica.
+
+- Los primeros 12, 30 o 100 libros de la biblioteca, en una cuadrícula que
+  ocupa el lugar disponible. Las portadas salen de las miniaturas de la app
+  y caen en cascada.
+- El libro bajo el puntero se levanta y se inclina hacia él; con "Inclinar
+  todos", los demás también lo siguen un poco.
+- Un clic abre el libro: viene al centro, crece y la tapa se abre. Si tiene
+  texto, sigue al lector; al volver, el libro se cierra y vuelve a su lugar.
+- Todo se mueve con resortes (un poco de rebote) y solo se dibuja mientras
+  algo se mueve. Con "Reducir movimiento" no hay animaciones ni inclinación
+  general.
+- Arriba a la derecha: cuadros por segundo, el p95 del tiempo entre
+  cuadros, lo que tarda en dibujar los libros y la memoria de video.
+
+"Medir rendimiento" también mide los libros 3D: con 12, 30 y 100, mueve el
+puntero sobre ellos 4 segundos, y después abre y cierra un libro dos veces.
+
+En una máquina sin placa de video (Linux con lavapipe, que dibuja con el
+procesador, 4 núcleos, ventana de 1100×760) da unos 35 fps con 12, 30 o 100
+libros y 51 MB de memoria de video con 100. Son números de una GPU por
+software: los de una placa de video de verdad faltan.
