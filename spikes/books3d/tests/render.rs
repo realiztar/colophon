@@ -1,6 +1,7 @@
 //! Draws books on whatever GPU there is (a software one on a server: Mesa's
 //! lavapipe, WARP) and checks pixels. Without any GPU the tests say so and
-//! pass: CI installs lavapipe for them.
+//! pass: CI runs them on lavapipe (Vulkan) on Linux and on WARP (Direct3D
+//! 12) on Windows.
 
 use colophon_spike_books3d::offscreen::Gpu;
 use colophon_spike_books3d::{Book, Renderer, Scene, wgpu};
@@ -35,6 +36,12 @@ fn draw(books: &[Book], scene: &Scene, samples: u32) -> Option<Shot> {
         eprintln!("no GPU adapter: skipped");
         return None;
     };
+    // Which GPU drew them, once: CI looks for this line.
+    static NAMED: std::sync::Once = std::sync::Once::new();
+    NAMED.call_once(|| {
+        let info = &gpu.adapter;
+        eprintln!("adapter: {} · {:?} ({:?})", info.name, info.backend, info.device_type);
+    });
     let mut renderer =
         Renderer::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, samples, [64, 96], 2);
     renderer.set_cover(0, &cover([200, 20, 20], [20, 40, 200]), 64, 96);
