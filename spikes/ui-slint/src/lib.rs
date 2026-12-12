@@ -658,7 +658,9 @@ fn android_main(android: slint::android::AndroidApp) {
         android_logger::Config::default()
             .with_max_level(log::LevelFilter::Info)
             .with_tag("colophon")
-            .with_filter(android_logger::FilterBuilder::new().parse("info,xml5ever=error").build()),
+            .with_filter(
+                android_logger::FilterBuilder::new().parse("info,xml5ever=error,i_slint_core=debug").build(),
+            ),
     );
     std::panic::set_hook(Box::new(|info| log::error!("{info}")));
 
