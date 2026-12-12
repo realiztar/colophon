@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Builds the Phase 0 reader spike as an Android APK, without Gradle: the app
-# is a NativeActivity with no Java code, so the APK holds only the manifest,
-# the icon, the Rust library and the bundled public-domain books
-# (spikes/reader/books.txt, downloaded by tools/corpus/fetch.sh).
+# Builds a Phase 0 spike as an Android APK, without Gradle: each app is a
+# NativeActivity with no Java code of its own, so the APK holds only the
+# manifest, the icon, the Rust library and the bundled public-domain books
+# (spikes/NAME/books.txt, downloaded by tools/corpus/fetch.sh).
 #
 # Usage: tools/android/build-apk.sh [OUT_DIR]        (default: out/android)
 #
+# COLOPHON_SPIKE names the spike, a folder of spikes/: reader (experiment A,
+# the default), ui-slint or ui-dioxus (experiment B).
 # COLOPHON_ABIS lists the processors to build for, separated by spaces:
 # arm64-v8a (phones, the default) and x86_64 (the emulator).
 # COLOPHON_PROFILE is the Cargo profile: dist (the default, with LTO) or
@@ -29,9 +31,11 @@ cd "$root"
 mkdir -p "${1:-out/android}"
 out="$(cd "${1:-out/android}" && pwd)"
 
-spike=spikes/reader
-package=colophon-spike-reader
-lib="libcolophon_spike_reader.so"
+spike="spikes/${COLOPHON_SPIKE:-reader}"
+[[ -f "$spike/Cargo.toml" && -f "$spike/android/AndroidManifest.xml" ]] ||
+  { echo "error: $spike is not a spike with an Android manifest" >&2; exit 1; }
+package="$(sed -n 's/^name = "\(.*\)"$/\1/p' "$spike/Cargo.toml" | head -1)"
+lib="lib${package//-/_}.so"
 read -r -a abis <<< "${COLOPHON_ABIS:-arm64-v8a}"
 profile="${COLOPHON_PROFILE:-dist}"
 strip="${COLOPHON_STRIP:-all}"
@@ -78,6 +82,10 @@ ndk="${ANDROID_NDK_HOME:-}"
 [[ -d "$ndk" ]] || ndk="$(newest "$sdk/ndk" '^[0-9.]+$' source.properties)"
 [[ -d "$ndk" ]] || die "no Android NDK: install one or set ANDROID_NDK_HOME"
 export ANDROID_HOME="$sdk" ANDROID_NDK_HOME="$ndk"
+# Slint compiles a Java helper against android.jar. cargo-ndk sets
+# ANDROID_PLATFORM to the minimum API level, whose platform is rarely
+# installed, so point the build at the platform found here.
+export ANDROID_JAR="$platform/android.jar"
 llvm="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
 command -v cargo-ndk > /dev/null || die "cargo-ndk is missing: cargo install cargo-ndk"
 command -v keytool > /dev/null || die "keytool is missing: install a JDK"
