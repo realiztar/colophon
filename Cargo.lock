@@ -313,6 +313,7 @@ dependencies = [
  "blitz-paint",
  "blitz-traits",
  "colophon-epub",
+ "hypher",
  "kurbo",
  "log",
  "parley",
@@ -320,6 +321,7 @@ dependencies = [
  "peniko",
  "percent-encoding",
  "png",
+ "skrifa",
  "thiserror",
 ]
 
@@ -847,6 +849,12 @@ dependencies = [
  "bytes",
  "itoa",
 ]
+
+[[package]]
+name = "hypher"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "45f2b4f6b5da34d400d4c112eadcc14512cc5d04307a8eee182586d9bebd7ce6"
 
 [[package]]
 name = "icu_casemap"

@@ -1,7 +1,7 @@
 //! Paginates books and renders pages to PNG, with timings and CFI checks.
 //!
 //! cargo run --release -p colophon-layout --example paginate -- [--out DIR] [--render N] [--all-pages]
-//!     [--pages DOC:FROM-TO] BOOK.epub...
+//!     [--pages DOC:FROM-TO] [--no-hyphens] [--theme paper|sepia|night] BOOK.epub...
 //!
 //! For every content document: layout and pagination times, page count, and a
 //! check that the CFI of each page start resolves back to that page, both on
@@ -22,7 +22,7 @@ use blitz_dom::FontContext;
 use colophon_epub::Book;
 use colophon_epub::cfi::dom::{CfiDom, DomPoint, generate, resolve};
 use colophon_epub::cfi::{Cfi, CfiPath, roxml};
-use colophon_layout::{BlitzDom, Chapter, Settings};
+use colophon_layout::{Chapter, Settings, Theme};
 
 struct Options {
     out: PathBuf,
@@ -30,6 +30,8 @@ struct Options {
     all_pages: bool,
     /// Spine index and inclusive page range to render instead of the first pages.
     only: Option<(usize, usize, usize)>,
+    hyphenate: bool,
+    theme: Theme,
     books: Vec<String>,
 }
 
@@ -40,6 +42,8 @@ fn options() -> Options {
         render: 6,
         all_pages: false,
         only: None,
+        hyphenate: true,
+        theme: Theme::PAPER,
         books: Vec::new(),
     };
     while let Some(arg) = args.next() {
@@ -47,6 +51,15 @@ fn options() -> Options {
             "--out" => o.out = PathBuf::from(args.next().expect("--out DIR")),
             "--render" => o.render = args.next().and_then(|n| n.parse().ok()).expect("--render N"),
             "--all-pages" => o.all_pages = true,
+            "--no-hyphens" => o.hyphenate = false,
+            "--theme" => {
+                o.theme = match args.next().as_deref() {
+                    Some("paper") => Theme::PAPER,
+                    Some("sepia") => Theme::SEPIA,
+                    Some("night") => Theme::NIGHT,
+                    _ => panic!("--theme paper|sepia|night"),
+                }
+            }
             "--pages" => {
                 let spec = args.next().expect("--pages DOC:FROM-TO");
                 let parse = || -> Option<(usize, usize, usize)> {
@@ -79,7 +92,7 @@ fn main() {
 
 fn run(path: &str, o: &Options, fonts: &FontContext) -> Result<(), Box<dyn std::error::Error>> {
     let book = Arc::new(Book::open(path)?);
-    let settings = Settings::default();
+    let settings = Settings { hyphenate: o.hyphenate, theme: o.theme, ..Settings::default() };
     let name = Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let out_dir = o.out.join(&name);
     std::fs::create_dir_all(&out_dir)?;
@@ -103,8 +116,8 @@ fn run(path: &str, o: &Options, fonts: &FontContext) -> Result<(), Box<dyn std::
         let t = chapter.timings();
         let pages = chapter.pages().len();
         println!(
-            "   doc {index:>3}: {pages:>4} pages  parse {:>7.1?}  style+layout {:>8.1?}  paginate {:>7.1?}",
-            t.parse, t.layout, t.paginate
+            "   doc {index:>3}: {pages:>4} pages  parse {:>7.1?}  hyphenate {:>7.1?}  style+layout {:>8.1?}  paginate {:>7.1?}",
+            t.parse, t.hyphenate, t.layout, t.paginate
         );
 
         // CFI of each page start → back to the same page.
@@ -118,7 +131,7 @@ fn run(path: &str, o: &Options, fonts: &FontContext) -> Result<(), Box<dyn std::
                 }
                 continue;
             };
-            let dom = BlitzDom(chapter.document());
+            let dom = chapter.cfi_dom();
             let ok = (|| {
                 let (steps, offset) = generate(&dom, point).ok()?;
                 let cfi = Cfi::position(CfiPath::new(vec![book.cfi_spine_steps(index), steps], offset));
@@ -144,7 +157,7 @@ fn run(path: &str, o: &Options, fonts: &FontContext) -> Result<(), Box<dyn std::
                 None => {
                     cfi_fail += 1;
                     if cfi_fail <= 5 {
-                        let dom = BlitzDom(chapter.document());
+                        let dom = chapter.cfi_dom();
                         let cfi = generate(&dom, point).ok().map(|(steps, offset)| {
                             CfiPath::new(vec![book.cfi_spine_steps(index), steps], offset).to_string()
                         });
