@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Colophon: a page with its corner turning and a ribbon to keep your
+       place, on Colophon's blue. -->
+  <rect width="256" height="256" rx="56" fill="#2C4A78"/>
+  <path d="M76 44H158L194 80V200a12 12 0 0 1-12 12H76a12 12 0 0 1-12-12V56a12 12 0 0 1 12-12Z" fill="#F4EEDF"/>
+  <path d="M158 44V70a10 10 0 0 0 10 10H194Z" fill="#CFC3A6"/>
+  <path d="M96 32H124V156L110 142L96 156Z" fill="#E5533A"/>
+</svg>

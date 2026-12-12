@@ -9,6 +9,8 @@ mod bench;
 mod curl;
 #[cfg(not(target_os = "android"))]
 mod shelf;
+#[cfg(windows)]
+mod update;
 
 mod ui {
     #![allow(missing_debug_implementations, unused_qualifications, clippy::all, clippy::pedantic)]
@@ -321,6 +323,8 @@ fn connect(app: &App) {
 
     #[cfg(not(target_os = "android"))]
     shelf::connect(app);
+    #[cfg(windows)]
+    update::connect(app);
 }
 
 fn select_language(lang: Lang) {

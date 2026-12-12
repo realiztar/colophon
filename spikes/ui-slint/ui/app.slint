@@ -14,6 +14,7 @@ export { Theme, Scheme, BookItem, Swatch, ResultLine }
 
 export component App inherits Window {
     title: "Colophon · Slint";
+    icon: @image-url("../../../assets/icon/colophon-256.png");
     preferred-width: 960px;
     preferred-height: 720px;
     min-width: 320px;
@@ -95,6 +96,10 @@ export component App inherits Window {
     callback shelf-flat-clicked(int);
     // The style, reduce motion or battery saver changed.
     callback shelf-mode-changed();
+    in property <bool> updates-shown;
+    in property <bool> updating;
+    in property <string> update-status;
+    callback check-updates();
     property <bool> shelf-on: tab == 3 && !reading;
     changed shelf-on => { shelf-shown(shelf-on); }
     property <bool> shelf-calm: Theme.reduce-motion || battery-saver;
@@ -365,6 +370,10 @@ export component App inherits Window {
                 shelf-enabled: root.shelf-enabled;
                 shelf-style <=> root.shelf-style;
                 font-size <=> root.font-size;
+                updates-shown: root.updates-shown;
+                updating: root.updating;
+                update-status: root.update-status;
+                check-updates => { root.check-updates(); }
                 language-changed(index) => { root.language-changed(index); }
                 system-color-changed(on) => { root.system-color-changed(on); }
                 reading-changed => { root.reading-changed(); }
