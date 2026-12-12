@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Purple for the Slint app, to tell it from the Dioxus one. -->
+    <color name="launcher_background">#4A3E8E</color>
+</resources>

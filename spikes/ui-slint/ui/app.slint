@@ -1,0 +1,393 @@
+// Colophon, spike B in Slint: the library, a book's detail with a hero
+// transition from its cover, the reader and the settings.
+
+import { Theme, Scheme, BookItem } from "theme.slint";
+import { NavItem } from "widgets.slint";
+import { Library } from "library.slint";
+import { Detail } from "detail.slint";
+import { Reader } from "reader.slint";
+import { Settings, Swatch } from "settings.slint";
+import { Results, ResultLine } from "results.slint";
+
+export { Theme, Scheme, BookItem, Swatch, ResultLine }
+
+export component App inherits Window {
+    title: "Colophon · Slint";
+    preferred-width: 960px;
+    preferred-height: 720px;
+    min-width: 320px;
+    min-height: 480px;
+    background: Theme.s.surface;
+    default-font-size: 16px;
+    forward-focus: keys;
+
+    // Library.
+    in property <[BookItem]> books;
+    in property <string> library-subtitle;
+    callback visible-books(int, int);
+
+    // Detail. The cover's schemes arrive from Rust a few ms after opening.
+    in-out property <int> selected: -1;
+    in property <Scheme> cover-light;
+    in property <Scheme> cover-dark;
+    in property <int> cover-scheme-of: -1;
+    callback book-opened(int);
+    callback read(int);
+
+    // Reader.
+    in-out property <bool> reading;
+    in property <image> page;
+    in property <image> old-page;
+    in property <string> reader-title;
+    in property <string> reader-location;
+    in property <float> reader-progress;
+    in property <color> paper: #ffffff;
+    in property <color> ink: #1a1a1a;
+    callback reader-closed();
+    callback turn-page(int);
+    callback page-area(length, length);
+
+    // Settings.
+    in-out property <string> name;
+    in-out property <int> language;
+    in-out property <bool> system-color: true;
+    in-out property <bool> cover-colors: true;
+    in-out property <int> reading-theme;
+    in-out property <int> page-turn;
+    in-out property <float> font-size: 18;
+    in property <[Swatch]> swatches;
+    callback language-changed(int);
+    callback system-color-changed(bool);
+    callback reading-changed();
+    callback name-edited(string);
+
+    // Results.
+    in-out property <int> tab;
+    in property <[ResultLine]> results;
+    in property <bool> measuring;
+    in property <string> measure-status;
+    callback measure();
+
+    // The window's layout, after Material 3's width classes.
+    property <bool> compact: root.width < 600px;
+    property <bool> expanded: root.width >= 840px;
+    property <length> pane-width: min(400px, root.width * 0.4);
+    property <length> rail-width: 80px;
+    property <length> bar-height: 80px;
+    property <length> inset-top: root.safe-area-insets.top;
+    property <length> inset-bottom: root.safe-area-insets.bottom;
+    property <length> inset-left: root.safe-area-insets.left;
+    property <length> inset-right: root.safe-area-insets.right;
+
+    // The hero: the cover flies from the grid to the detail and back.
+    property <float> hero: 0;
+    animate hero { duration: Theme.medium; easing: ease-in-out; }
+    property <bool> flying;
+    property <bool> closing;
+    property <int> hero-book: -1;
+    property <length> from-x;
+    property <length> from-y;
+    property <length> from-width;
+    property <length> from-height;
+    changed hero => {
+        if hero == 1 {
+            flying = false;
+        } else if hero == 0 && closing {
+            closing = false;
+            flying = false;
+            selected = -1;
+        }
+    }
+
+    // A page turn: 0 to 1, a slide or nothing.
+    property <float> turn: 1;
+    property <duration> turn-duration: 0ms;
+    animate turn { duration: turn-duration; easing: ease-out; }
+    property <int> direction: 1;
+
+    out property <length> page-width: reader.page-width;
+    out property <length> page-height: reader.page-height;
+    changed page-width => { page-area(page-width, page-height); }
+    changed page-height => { page-area(page-width, page-height); }
+
+    out property <int> first-visible: library.first-visible;
+    out property <int> last-visible: library.last-visible;
+    changed first-visible => { visible-books(first-visible, last-visible); }
+    changed last-visible => { visible-books(first-visible, last-visible); }
+
+    property <Scheme> detail-scheme: cover-colors && cover-scheme-of == selected ? (Theme.dark ? cover-dark : cover-light) : Theme.s;
+
+    public function open-detail(index: int, x: length, y: length, width: length, height: length) {
+        selected = index;
+        hero-book = index;
+        book-opened(index);
+        keys.focus();
+        if expanded {
+            return;
+        }
+        from-x = x;
+        from-y = y;
+        from-width = width;
+        from-height = height;
+        closing = false;
+        flying = true;
+        hero = 1;
+    }
+
+    // Opens a book of the grid as a tap would (for the measurements).
+    public function open-book(index: int) {
+        library.open-index(index);
+    }
+
+    public function close-detail() {
+        if expanded || hero == 0 {
+            selected = -1;
+            hero = 0;
+            return;
+        }
+        closing = true;
+        flying = true;
+        hero = 0;
+    }
+
+    // Called by Rust once the new page is set, `page` and `old-page`.
+    public function start-turn(forward: bool) {
+        direction = forward ? 1 : -1;
+        turn-duration = 0ms;
+        turn = 0;
+        turn-duration = page-turn == 0 && !Theme.reduce-motion ? 250ms : 0ms;
+        turn = 1;
+    }
+
+    public function scroll-library(y: length) {
+        library.scroll = -min(y, library.max-scroll);
+    }
+
+    // The keyboard test: the settings, with the name field focused.
+    public function focus-name() {
+        tab = 1;
+        settings.focus-name();
+    }
+
+    public function library-max-scroll() -> length {
+        library.max-scroll
+    }
+
+    // Back (Android) or Escape: closes what is open; false when nothing is.
+    public function go-back() -> bool {
+        if reading {
+            reading = false;
+            reader-closed();
+        } else if selected >= 0 {
+            close-detail();
+        } else if tab != 0 {
+            tab = 0;
+        } else {
+            return false;
+        }
+        keys.focus();
+        true
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Back || event.text == Key.Escape {
+                return go-back() ? EventResult.accept : EventResult.reject;
+            }
+            if reading {
+                if event.text == Key.RightArrow || event.text == Key.PageDown || event.text == " " {
+                    turn-page(1);
+                    return accept;
+                }
+                if event.text == Key.LeftArrow || event.text == Key.PageUp {
+                    turn-page(-1);
+                    return accept;
+                }
+            }
+            if event.text == Key.F5 {
+                measure();
+                return accept;
+            }
+            reject
+        }
+
+        content := Rectangle {
+            x: compact ? inset-left : rail-width + inset-left;
+            y: inset-top;
+            width: root.width - self.x - inset-right;
+            height: root.height - inset-top - (compact ? bar-height : 0) - inset-bottom;
+
+            library := Library {
+                // Elements with a size are centered unless placed.
+                x: 0;
+                width: expanded ? parent.width - pane-width : parent.width;
+                visible: tab == 0;
+                books: root.books;
+                subtitle: root.library-subtitle;
+                selected: root.selected;
+                lifted: flying ? hero-book : -1;
+                open(index, x, y, w, h) => { open-detail(index, x, y, w, h); }
+            }
+
+            if expanded && tab == 0: Rectangle {
+                x: parent.width - pane-width;
+                width: pane-width;
+                background: Theme.s.surface-container-low;
+                Text {
+                    text: @tr("Choose a book to see it here");
+                    color: Theme.s.on-surface-variant;
+                    font-size: 16px;
+                    width: parent.width - 48px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+
+            settings := Settings {
+                visible: tab == 1;
+                swatches: root.swatches;
+                inset-bottom: compact ? 0 : inset-bottom;
+                name <=> root.name;
+                language <=> root.language;
+                system-color <=> root.system-color;
+                cover-colors <=> root.cover-colors;
+                reading-theme <=> root.reading-theme;
+                page-turn <=> root.page-turn;
+                font-size <=> root.font-size;
+                language-changed(index) => { root.language-changed(index); }
+                system-color-changed(on) => { root.system-color-changed(on); }
+                reading-changed => { root.reading-changed(); }
+                name-edited(text) => { root.name-edited(text); }
+            }
+
+            Results {
+                visible: tab == 2;
+                lines: root.results;
+                measuring: root.measuring;
+                status: root.measure-status;
+                inset-bottom: compact ? 0 : inset-bottom;
+                measure => { root.measure(); }
+            }
+        }
+
+        // Navigation: a bar at the bottom on phones, a rail at the side on
+        // wider windows.
+        if compact: Rectangle {
+            y: root.height - self.height;
+            height: bar-height + inset-bottom;
+            background: Theme.s.surface-container;
+            accessible-role: tab-list;
+            HorizontalLayout {
+                padding-left: inset-left;
+                padding-right: inset-right;
+                padding-bottom: inset-bottom;
+                NavItem {
+                    icon: @image-url("icons/library.svg");
+                    label: @tr("Library");
+                    selected: tab == 0;
+                    clicked => { tab = 0; }
+                }
+                NavItem {
+                    icon: @image-url("icons/settings.svg");
+                    label: @tr("Settings");
+                    selected: tab == 1;
+                    clicked => { tab = 1; }
+                }
+                NavItem {
+                    icon: @image-url("icons/results.svg");
+                    label: @tr("Results");
+                    selected: tab == 2;
+                    clicked => { tab = 2; }
+                }
+            }
+        }
+
+        if !compact: Rectangle {
+            x: 0;
+            width: rail-width + inset-left;
+            background: Theme.s.surface;
+            accessible-role: tab-list;
+            VerticalLayout {
+                padding-top: inset-top + 24px;
+                padding-left: inset-left;
+                spacing: 12px;
+                alignment: start;
+                NavItem {
+                    height: 64px;
+                    icon: @image-url("icons/library.svg");
+                    label: @tr("Library");
+                    selected: tab == 0;
+                    clicked => { tab = 0; }
+                }
+                NavItem {
+                    height: 64px;
+                    icon: @image-url("icons/settings.svg");
+                    label: @tr("Settings");
+                    selected: tab == 1;
+                    clicked => { tab = 1; }
+                }
+                NavItem {
+                    height: 64px;
+                    icon: @image-url("icons/results.svg");
+                    label: @tr("Results");
+                    selected: tab == 2;
+                    clicked => { tab = 2; }
+                }
+            }
+        }
+
+        // The detail: the side pane on wide windows, a page of its own
+        // otherwise, which fades in as the cover flies to it.
+        detail := Detail {
+            x: expanded ? content.x + content.width - pane-width : 0;
+            y: expanded ? content.y : 0;
+            width: expanded ? pane-width : root.width;
+            height: expanded ? content.height : root.height;
+            visible: selected >= 0 && (expanded ? tab == 0 : true);
+            opacity: expanded ? 1 : hero;
+            pane: expanded;
+            book: root.books[max(0, selected)];
+            s: detail-scheme;
+            hide-cover: flying;
+            back => { close-detail(); }
+            read => {
+                reading = true;
+                root.read(selected);
+                keys.focus();
+            }
+        }
+
+        if flying: Rectangle {
+            x: from-x + (detail.cover-x - from-x) * hero;
+            y: from-y + (detail.cover-y - from-y) * hero;
+            width: from-width + (detail.cover-width - from-width) * hero;
+            height: from-height + (detail.cover-height - from-height) * hero;
+            border-radius: 8px + 4px * hero;
+            clip: true;
+            background: root.books[max(0, hero-book)].placeholder;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.books[max(0, hero-book)].cover;
+                image-fit: cover;
+            }
+        }
+
+        reader := Reader {
+            visible: reading;
+            page: root.page;
+            old-page: root.old-page;
+            turn: root.turn;
+            direction: root.direction;
+            title: root.reader-title;
+            location: root.reader-location;
+            progress: root.reader-progress;
+            paper: root.paper;
+            ink: root.ink;
+            inset-top: inset-top;
+            inset-bottom: inset-bottom;
+            back => { go-back(); }
+            turn-page(step) => { root.turn-page(step); }
+        }
+    }
+}

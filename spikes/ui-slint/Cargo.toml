@@ -1,0 +1,32 @@
+[package]
+name = "colophon-spike-slint"
+description = "Phase 0, spike B: the test app in Slint, for desktop and Android"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-skia", "backend-android-activity-06"] }
+colophon-spike-ui = { path = "../ui-common" }
+log.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# colophon-layout loads fontconfig at run time (dlopen). Slint's older
+# fontique shares the fontconfig bindings, so it must load it the same way.
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[lints]
+workspace = true

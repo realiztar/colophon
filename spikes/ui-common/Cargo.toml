@@ -1,0 +1,40 @@
+[package]
+name = "colophon-spike-ui"
+description = "Phase 0, spike B: what the Slint and Dioxus test apps share (books, covers, pages, measurements)"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+colophon-epub = { path = "../../crates/colophon-epub" }
+colophon-layout = { path = "../../crates/colophon-layout" }
+colophon-theme = { path = "../../crates/colophon-theme" }
+blitz-dom = { version = "=0.3.0-beta.7", default-features = false }
+# Pages are painted with Skia on the CPU: 3 to 13 times faster than Vello
+# on the CPU in experiment A, and Slint already links Skia on Android.
+anyrender = "0.16"
+anyrender_skia = "0.14"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+# Standard Ebooks covers are SVG. The version Slint uses.
+resvg = "0.49"
+log.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The version Slint and Dioxus Native use; they choose its activity kind.
+android-activity = { version = "0.6", default-features = false }
+jni = "0.22"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already there for the screen reader (AccessKit); the blocking API is enough
+# for the portal's colors.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "UI_ViewManagement"] }
+
+[lints]
+workspace = true

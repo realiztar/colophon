@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase 0, experiment B: the test app in Dioxus Native. A NativeActivity
+     with no Java code: winit's android-activity glue is all there is.
+     tools/android/build-apk.sh builds the APK and sets its version. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.colophon.spike.dioxus">
+
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+
+    <!-- No permissions: the books travel inside the APK and nothing goes
+         to the network. -->
+
+    <application
+        android:label="Colophon Dioxus"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="false"
+        android:extractNativeLibs="false"
+        android:allowBackup="false"
+        android:theme="@style/App">
+
+        <!-- Lets simpleperf profile this release build without making it
+             debuggable. -->
+        <profileable android:shell="true" />
+
+        <!-- One instance that takes every configuration change itself, as the
+             reader of experiment A: rotation, dark mode, font size or a new
+             wallpaper palette (assetsPaths) reach the running app, which
+             reads what winit does not pass on (night mode, insets, the
+             accent color). winit does not report the activity's destruction,
+             so a watchman thread ends the process then (src/lib.rs). -->
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|grammaticalGender|fontWeightAdjustment|assetsPaths">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="colophon_spike_dioxus" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

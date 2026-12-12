@@ -1,0 +1,709 @@
+/* Colophon, spike B in Dioxus Native. The colors come from the root's
+   inline style, as custom properties of the Material 3 scheme in use; the
+   positions of the big blocks come from Rust, as in the Slint app. */
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: sans-serif;
+    font-size: 16px;
+}
+
+button {
+    border: none;
+    background: none;
+    padding: 0;
+    margin: 0;
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    text-align: inherit;
+}
+
+.app {
+    position: absolute;
+    left: 0;
+    top: 0;
+    overflow: hidden;
+    background: var(--surface);
+    color: var(--on-surface);
+}
+
+.block {
+    position: absolute;
+    overflow: hidden;
+}
+
+.scroll {
+    overflow-y: auto;
+}
+
+.headline {
+    font-size: 28px;
+    line-height: 34px;
+}
+
+.muted {
+    color: var(--on-surface-variant);
+}
+
+/* Library. */
+
+.library-header {
+    height: 84px;
+    padding-top: 16px;
+}
+
+.library-header .subtitle {
+    font-size: 14px;
+    line-height: 18px;
+    margin-top: 2px;
+    color: var(--on-surface-variant);
+}
+
+.grid {
+    position: absolute;
+    left: 0;
+    overflow-y: scroll;
+}
+
+.grid-content {
+    position: relative;
+}
+
+.cell {
+    position: absolute;
+    display: block;
+}
+
+.cover {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.cover img {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.cover .placeholder-title {
+    position: absolute;
+    left: 10px;
+    top: 12px;
+    right: 10px;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.cover .read-bar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 4px;
+    background: var(--primary);
+}
+
+.cell.selected .cover {
+    box-shadow: 0 0 0 3px var(--primary);
+}
+
+.cell.lifted img {
+    opacity: 0;
+}
+
+.cell-title {
+    margin-top: 6px;
+    height: 19px;
+    line-height: 19px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cell-author {
+    height: 17px;
+    line-height: 17px;
+    font-size: 12px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.empty-pane {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+    background: var(--surface-container-low);
+    color: var(--on-surface-variant);
+}
+
+/* Navigation. */
+
+.nav-bar {
+    position: absolute;
+    left: 0;
+    display: flex;
+    flex-direction: row;
+    background: var(--surface-container);
+}
+
+.nav-rail {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    background: var(--surface);
+}
+
+.nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
+.nav-rail .nav-item {
+    flex-grow: 0;
+    width: 80px;
+    height: 64px;
+    margin-bottom: 12px;
+}
+
+.nav-pill {
+    width: 56px;
+    height: 32px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 150ms;
+}
+
+.nav-item.on .nav-pill {
+    background: var(--secondary-container);
+}
+
+.nav-pill svg {
+    width: 24px;
+    height: 24px;
+}
+
+.nav-label {
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--on-surface-variant);
+}
+
+.nav-item.on .nav-label {
+    font-weight: 700;
+    color: var(--on-surface);
+}
+
+/* Book page. */
+
+.detail {
+    position: absolute;
+    overflow: hidden;
+    background: var(--surface);
+    color: var(--on-surface);
+}
+
+.detail-glow {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: linear-gradient(180deg, var(--primary-container) 0%, var(--surface) 100%);
+}
+
+.detail-body {
+    position: relative;
+}
+
+.detail-bar {
+    height: 64px;
+    padding-left: 4px;
+    display: flex;
+    align-items: center;
+}
+
+.icon-button {
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.icon-button svg {
+    width: 24px;
+    height: 24px;
+}
+
+.detail-header {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    margin-top: 16px;
+    padding-left: 24px;
+    padding-right: 24px;
+}
+
+.detail-cover {
+    position: relative;
+    flex-shrink: 0;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.detail-cover img {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.detail-text {
+    margin-left: 20px;
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
+.detail-title {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 600;
+}
+
+.detail-author {
+    margin-top: 8px;
+    font-size: 16px;
+    color: var(--on-surface-variant);
+}
+
+.detail-year {
+    margin-top: 8px;
+    font-size: 14px;
+    color: var(--on-surface-variant);
+}
+
+.detail-progress {
+    margin-top: 16px;
+    padding-left: 24px;
+    padding-right: 24px;
+    font-size: 14px;
+    color: var(--on-surface-variant);
+}
+
+.track {
+    margin-top: 8px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--surface-container-highest);
+    overflow: hidden;
+}
+
+.track .fill {
+    height: 4px;
+    background: var(--primary);
+}
+
+.detail-actions {
+    margin-top: 16px;
+    padding-left: 24px;
+    padding-right: 24px;
+}
+
+.filled-button {
+    display: inline-block;
+    height: 40px;
+    line-height: 40px;
+    padding-left: 24px;
+    padding-right: 24px;
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: 600;
+    background: var(--primary);
+    color: var(--on-primary);
+}
+
+.filled-button.disabled {
+    background: var(--surface-container-highest);
+    color: var(--on-surface-variant);
+}
+
+.hero {
+    position: absolute;
+    overflow: hidden;
+    border-radius: 12px;
+    transform-origin: 0 0;
+}
+
+.hero img {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* Reader. */
+
+.reader {
+    position: absolute;
+    left: 0;
+    top: 0;
+    overflow: hidden;
+}
+
+.page-area {
+    position: absolute;
+    left: 0;
+    overflow: hidden;
+}
+
+.page {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.page object {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.page.in-next {
+    animation: in-next 250ms ease-out both;
+}
+
+.page.out-next {
+    animation: out-next 250ms ease-out both;
+}
+
+.page.in-previous {
+    animation: in-previous 250ms ease-out both;
+}
+
+.page.out-previous {
+    animation: out-previous 250ms ease-out both;
+}
+
+@keyframes in-next {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+}
+
+@keyframes out-next {
+    from { transform: translateX(0); }
+    to { transform: translateX(-100%); }
+}
+
+@keyframes in-previous {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(0); }
+}
+
+@keyframes out-previous {
+    from { transform: translateX(0); }
+    to { transform: translateX(100%); }
+}
+
+.reader-top {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding-left: 4px;
+    padding-right: 16px;
+}
+
+.reader-title {
+    margin-left: 4px;
+    font-size: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.reader-bottom {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-top: 8px;
+}
+
+.reader-location {
+    font-size: 13px;
+    text-align: center;
+}
+
+.reader-track {
+    margin-top: 6px;
+    height: 3px;
+    border-radius: 1.5px;
+    overflow: hidden;
+}
+
+/* Settings and results. */
+
+.page-pad {
+    padding-top: 16px;
+}
+
+.section-title {
+    margin-top: 20px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--primary);
+}
+
+.field-label {
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--on-surface-variant);
+}
+
+.text-field {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    height: 48px;
+    padding-left: 12px;
+    padding-right: 12px;
+    font-size: 16px;
+    border: 1px solid var(--outline);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--on-surface);
+}
+
+.text-field:focus {
+    border: 2px solid var(--primary);
+}
+
+.greeting {
+    margin-top: 12px;
+    min-height: 24px;
+    font-size: 18px;
+}
+
+.segmented {
+    display: flex;
+    flex-direction: row;
+    margin-top: 12px;
+    border: 1px solid var(--outline);
+    border-radius: 20px;
+    overflow: hidden;
+}
+
+.segment {
+    flex-grow: 1;
+    flex-basis: 0;
+    height: 40px;
+    line-height: 40px;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 500;
+    border-left: 1px solid var(--outline);
+}
+
+.segment.first {
+    border-left: none;
+}
+
+.segment.on {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+}
+
+.setting-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 12px;
+    width: 100%;
+    min-height: 56px;
+}
+
+.setting-text {
+    flex-grow: 1;
+    flex-basis: 0;
+    padding-right: 16px;
+}
+
+.setting-title {
+    font-size: 16px;
+}
+
+.setting-hint {
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--on-surface-variant);
+}
+
+.switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    border: 2px solid var(--outline);
+    background: var(--surface-container-highest);
+    transition: background-color 150ms;
+}
+
+.switch.on {
+    border: 2px solid var(--primary);
+    background: var(--primary);
+}
+
+.switch .knob {
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background: var(--outline);
+    transition: transform 150ms, background-color 150ms;
+}
+
+.switch.on .knob {
+    transform: translateX(20px);
+    background: var(--on-primary);
+}
+
+.swatches {
+    display: flex;
+    flex-direction: row;
+    margin-top: 12px;
+}
+
+.swatch {
+    width: 56px;
+    height: 76px;
+    margin-right: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.swatch-dot {
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    border: 1px solid var(--outline-variant);
+}
+
+.swatch.on .swatch-dot {
+    border: 3px solid var(--primary);
+}
+
+.swatch-label {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--on-surface-variant);
+}
+
+.slider-head {
+    display: flex;
+    flex-direction: row;
+    margin-top: 16px;
+}
+
+.slider-head .grow {
+    flex-grow: 1;
+}
+
+.slider {
+    position: relative;
+    height: 44px;
+    margin-top: 4px;
+}
+
+.slider-rail {
+    position: absolute;
+    left: 0;
+    top: 20px;
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--surface-container-highest);
+}
+
+.slider-fill {
+    position: absolute;
+    left: 0;
+    top: 20px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--primary);
+}
+
+.slider-thumb {
+    position: absolute;
+    top: 12px;
+    width: 20px;
+    height: 20px;
+    margin-left: -10px;
+    border-radius: 10px;
+    background: var(--primary);
+}
+
+.result {
+    margin-top: 12px;
+}
+
+.result-label {
+    font-size: 13px;
+    color: var(--on-surface-variant);
+}
+
+.result-value {
+    margin-top: 2px;
+    font-size: 15px;
+}
+
+.status {
+    margin-top: 12px;
+    font-size: 14px;
+    color: var(--on-surface-variant);
+}

@@ -1,0 +1,189 @@
+// Settings: text with accents from the system keyboard, switches, a slider,
+// the language and the appearance, all applied without restarting.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Segmented, SettingRow, SectionTitle, Slider, Switch, TextField } from "widgets.slint";
+
+export struct Swatch {
+    paper: color,
+    ink: color,
+}
+
+export component Settings inherits Rectangle {
+    in property <[Swatch]> swatches;
+    in property <length> inset-bottom;
+    in-out property <string> name;
+    in-out property <int> language;
+    in-out property <bool> system-color;
+    in-out property <bool> cover-colors;
+    in-out property <int> reading-theme;
+    in-out property <int> page-turn;
+    in-out property <float> font-size;
+    callback language-changed(int);
+    callback system-color-changed(bool);
+    callback reading-changed();
+    callback name-edited(string);
+
+    // For the keyboard test: focus the name field, which asks for the keyboard.
+    public function focus-name() {
+        name-field.focus-input();
+    }
+
+    property <length> pad: root.width < 600px ? 16px : 24px;
+
+    ScrollView {
+        VerticalLayout {
+            padding-left: pad;
+            padding-right: pad;
+            padding-top: 16px;
+            padding-bottom: inset-bottom + 24px;
+            spacing: 12px;
+
+            Text {
+                text: @tr("Settings");
+                font-size: 28px;
+                color: Theme.s.on-surface;
+            }
+
+            SectionTitle { text: @tr("Profile"); }
+            name-field := TextField {
+                label: @tr("Your name");
+                placeholder: @tr("Try accents, ñ, ¿ and ¡");
+                text <=> root.name;
+                edited(text) => { root.name-edited(text); }
+            }
+            Text {
+                text: name == "" ? " " : @tr("Hello, {}!", name);
+                font-size: 18px;
+                color: Theme.s.on-surface;
+                wrap: word-wrap;
+            }
+
+            SectionTitle { text: @tr("Language"); }
+            Segmented {
+                options: ["Español", "English"];
+                current <=> root.language;
+                selected(index) => { language-changed(index); }
+            }
+
+            SectionTitle { text: @tr("Appearance"); }
+            Segmented {
+                // Theme.mode: 0 automatic, 1 light, 2 dark.
+                options: [@tr("Light"), @tr("Dark"), @tr("Automatic")];
+                current: Theme.mode == 0 ? 2 : Theme.mode - 1;
+                selected(index) => { Theme.mode = index == 2 ? 0 : index + 1; }
+            }
+            SettingRow {
+                title: @tr("System color");
+                hint: @tr("The system's accent color; otherwise Colophon's blue");
+                Switch {
+                    y: 8px;
+                    label: @tr("System color");
+                    checked <=> root.system-color;
+                    toggled(on) => { system-color-changed(on); }
+                }
+            }
+            SettingRow {
+                title: @tr("Cover colors");
+                hint: @tr("Each book's page takes the colors of its cover");
+                Switch {
+                    y: 8px;
+                    label: @tr("Cover colors");
+                    checked <=> root.cover-colors;
+                }
+            }
+            SettingRow {
+                title: @tr("Reduce motion");
+                hint: @tr("Without animations; the system can ask for it too");
+                Switch {
+                    y: 8px;
+                    label: @tr("Reduce motion");
+                    checked <=> Theme.reduce-motion;
+                }
+            }
+
+            SectionTitle { text: @tr("Reading"); }
+            Text {
+                text: @tr("Reading theme");
+                font-size: 16px;
+                color: Theme.s.on-surface;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                for swatch[index] in swatches: Rectangle {
+                    property <string> label: index == 0 ? @tr("White") : index == 1 ? @tr("Sepia") : index == 2 ? @tr("Gray") : index == 3 ? @tr("Dark") : @tr("Black");
+                    width: 56px;
+                    height: 76px;
+                    accessible-role: radio-button;
+                    accessible-label: label;
+                    accessible-checkable: true;
+                    accessible-checked: index == reading-theme;
+                    accessible-action-default => {
+                        reading-theme = index;
+                        reading-changed();
+                    }
+                    Rectangle {
+                        y: 0;
+                        width: 48px;
+                        height: 48px;
+                        border-radius: 24px;
+                        background: swatch.paper;
+                        border-width: index == reading-theme ? 3px : 1px;
+                        border-color: index == reading-theme ? Theme.s.primary : Theme.s.outline-variant;
+                        Text {
+                            text: "Aa";
+                            color: swatch.ink;
+                            font-size: 16px;
+                        }
+                    }
+                    Text {
+                        y: 54px;
+                        text: label;
+                        font-size: 12px;
+                        color: Theme.s.on-surface-variant;
+                        horizontal-alignment: center;
+                        width: parent.width;
+                    }
+                    TouchArea {
+                        clicked => {
+                            reading-theme = index;
+                            reading-changed();
+                        }
+                    }
+                }
+            }
+            Text {
+                text: @tr("Page turn");
+                font-size: 16px;
+                color: Theme.s.on-surface;
+            }
+            Segmented {
+                options: [@tr("Slide"), @tr("No animation")];
+                current <=> root.page-turn;
+            }
+            HorizontalLayout {
+                Text {
+                    text: @tr("Font size");
+                    font-size: 16px;
+                    color: Theme.s.on-surface;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: round(font-size) + " px";
+                    font-size: 14px;
+                    color: Theme.s.on-surface-variant;
+                }
+            }
+            Slider {
+                label: @tr("Font size");
+                minimum: 14;
+                maximum: 28;
+                step: 1;
+                value <=> root.font-size;
+                released => { reading-changed(); }
+            }
+        }
+    }
+}

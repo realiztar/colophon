@@ -1,0 +1,68 @@
+// The measurements, for the report: device, start, frames per phase, memory.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FilledButton } from "widgets.slint";
+
+export struct ResultLine {
+    label: string,
+    value: string,
+}
+
+export component Results inherits Rectangle {
+    in property <[ResultLine]> lines;
+    in property <bool> measuring;
+    in property <string> status;
+    in property <length> inset-bottom;
+    callback measure();
+
+    property <length> pad: root.width < 600px ? 16px : 24px;
+
+    ScrollView {
+        VerticalLayout {
+            padding-left: pad;
+            padding-right: pad;
+            padding-top: 16px;
+            padding-bottom: inset-bottom + 24px;
+            spacing: 12px;
+
+            Text {
+                text: @tr("Results");
+                font-size: 28px;
+                color: Theme.s.on-surface;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 16px;
+                FilledButton {
+                    text: measuring ? @tr("Measuring…") : @tr("Measure performance");
+                    enabled: !measuring;
+                    clicked => { measure(); }
+                }
+            }
+            Text {
+                text: status;
+                font-size: 14px;
+                color: Theme.s.on-surface-variant;
+                wrap: word-wrap;
+            }
+            for line in lines: VerticalLayout {
+                spacing: 2px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                Text {
+                    text: line.label;
+                    font-size: 13px;
+                    color: Theme.s.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: line.value;
+                    font-size: 15px;
+                    color: Theme.s.on-surface;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
