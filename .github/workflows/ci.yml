@@ -1,0 +1,196 @@
+# Checks every push on Linux (format, lints, tests). The builds people can
+# try (Android APK, Windows and Linux) and the Android emulator smoke test
+# run only when asked: by hand (workflow_dispatch, once this file is on the
+# default branch) or with "[build]" in the pushed commit's message.
+name: CI
+
+on:
+  push:
+    paths-ignore: ["docs/**", "**/*.md"]
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check:
+    name: Format, lints and tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Shell scripts
+        run: shellcheck tools/*/*.sh
+
+  books:
+    name: Bundled books
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[build]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Public-domain books from Standard Ebooks and Project Gutenberg: fetch
+      # them once, not on every run.
+      - uses: actions/cache@v4
+        with:
+          path: corpus
+          key: corpus-${{ hashFiles('tools/corpus/fetch.sh') }}
+      - run: tools/corpus/fetch.sh corpus
+      - name: Collect the books the spike bundles
+        run: |
+          mkdir -p out/books
+          sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' spikes/reader/books.txt |
+            while read -r book; do cp --parents "$book" out/books/; done
+          find out/books -type f
+      - uses: actions/upload-artifact@v4
+        with:
+          name: books
+          path: out/books
+          retention-days: 3
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    needs: books
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version code counts commits
+      - uses: actions/download-artifact@v4
+        with:
+          name: books
+          path: .
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-ndk --locked --version ^4
+      - name: Newest NDK
+        run: |
+          if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+            echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          fi
+      # The same development key on every run, so a new APK installs over
+      # the previous one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/colophon-debug.keystore
+          key: colophon-debug-keystore-v1
+      - name: APK for phones (arm64-v8a)
+        run: tools/android/build-apk.sh out/android
+      - name: APK for the emulator (x86_64)
+        run: COLOPHON_ABIS=x86_64 tools/android/build-apk.sh out/android-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: colophon-spike-reader-android
+          path: out/android/colophon-spike-reader.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-apk
+          path: out/android-x86_64/colophon-spike-reader.apk
+          retention-days: 3
+          if-no-files-found: error
+
+  android-smoke:
+    name: Android emulator smoke test
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-apk
+          path: out/emulator
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: tools/android/smoke-test.sh out/emulator/colophon-spike-reader.apk out/smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-smoke-test
+          path: out/smoke
+
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    needs: books
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            artifact: colophon-spike-reader-windows
+          - name: Linux
+            os: ubuntu-latest
+            artifact: colophon-spike-reader-linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: books
+          path: .
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: |
+          export COLOPHON_BUILD="$(git describe --always --dirty)"
+          cargo build --release -p colophon-spike-reader
+      - run: tools/desktop/package.sh "out/${{ matrix.artifact }}"
+      # The scripted session with no window: screenshots of every screen.
+      - name: Headless run
+        if: runner.os == 'Linux'
+        run: |
+          "out/${{ matrix.artifact }}/colophon-spike-reader" --headless out/headless 2>&1 |
+            grep -v "documento" | tail -20
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: headless-screens
+          path: out/headless
+      # Zip files keep no file modes: a tarball keeps the program runnable.
+      - name: Tarball
+        if: runner.os == 'Linux'
+        run: tar czf "out/${{ matrix.artifact }}.tar.gz" -C out "${{ matrix.artifact }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.os == 'Linux' && format('out/{0}.tar.gz', matrix.artifact) || format('out/{0}', matrix.artifact) }}
+          if-no-files-found: error
