@@ -9,6 +9,7 @@
 
 pub mod breaks;
 mod chapter;
+mod compat;
 mod dom;
 pub mod hyphenate;
 mod net;
@@ -118,7 +119,9 @@ impl Settings {
             bg = rgb(self.theme.background),
             fg = rgb(self.theme.text),
             lh = self.line_height,
-            height = self.page_height,
+            // Leaves room for a caption line, or for text beside an image
+            // in the same line, as Readium CSS does.
+            height = (self.page_height * 0.95).floor(),
         );
         if self.justify {
             css.push_str("body { text-align: justify !important; }");

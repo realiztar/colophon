@@ -18,6 +18,7 @@ use parley_web::Affinity;
 use peniko::{Color, Fill};
 
 use crate::breaks::{self, BreakSide};
+use crate::compat;
 use crate::dom::BlitzDom;
 use crate::hyphenate::{Hyphenation, Language, SHY};
 use crate::net::{EpubNetProvider, url_for};
@@ -50,6 +51,10 @@ pub struct Chapter {
     pages: Vec<Page>,
     atoms: Vec<Atom>,
     sources: Vec<AtomSource>,
+    /// Atom of each line (inline formatting context, line index) that has one.
+    line_atoms: HashMap<(NodeId, usize), usize>,
+    /// Atom of each element drawn as one box (images, rules).
+    box_atoms: HashMap<NodeId, usize>,
     hyphenation: Hyphenation,
     settings: Settings,
     timings: Timings,
@@ -108,6 +113,15 @@ impl Chapter {
         // they reference (all delivered synchronously by the net provider).
         doc.resolve_at_frame_time();
         doc.resolve_at_frame_time();
+        let fixed = compat::fix_pseudo_tables(&mut doc) + compat::fix_list_markers(&mut doc);
+        if fixed > 0 {
+            // Incremental layout would keep the boxes it already built (none,
+            // for the children a table dropped): rebuild everything once.
+            doc.set_incremental_layout(false);
+            doc.resolve_at_frame_time();
+            doc.set_incremental_layout(true);
+        }
+        compat::keep_thin_borders(&mut doc);
         let layout = start.elapsed();
 
         let start = Instant::now();
@@ -118,6 +132,10 @@ impl Chapter {
         let forced = forced_break_positions(&doc, book, &path);
         let rules = Rules { page_height: settings.page_height, orphans: 2, widows: 2 };
         let pages = paginate::paginate(&atoms, &forced, &rules);
+        let line_atoms =
+            sources.iter().enumerate().filter_map(|(i, s)| Some(((s.node, s.line?), i))).collect();
+        let box_atoms =
+            sources.iter().enumerate().filter(|(_, s)| s.line.is_none()).map(|(i, s)| (s.node, i)).collect();
         let paginate = start.elapsed();
 
         Ok(Self {
@@ -125,6 +143,8 @@ impl Chapter {
             pages,
             atoms,
             sources,
+            line_atoms,
+            box_atoms,
             hyphenation,
             settings: settings.clone(),
             timings: Timings { parse, hyphenate, layout, paginate },
@@ -198,6 +218,37 @@ impl Chapter {
         );
     }
 
+    /// Height of the whole laid-out document, in CSS px.
+    pub fn document_height(&self) -> f32 {
+        self.doc.root_element().final_layout().size.height
+    }
+
+    /// Paints the document from `top` (CSS px) down, with no margins and no
+    /// pages, filling `renderer`, whose size is `size` in pixels: to compare
+    /// the layout with other engines.
+    pub fn render_region<R: ImageRenderer>(
+        &mut self,
+        top: f32,
+        size: (u32, u32),
+        renderer: &mut R,
+        buffer: &mut Vec<u8>,
+    ) {
+        let scale = f64::from(self.settings.scale);
+        let [r, g, b] = self.settings.theme.background;
+        let background = Color::from_rgb8(r, g, b);
+        self.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: f64::from(top) });
+        let doc: &mut BaseDocument = &mut self.doc;
+        let (width, height) = size;
+        renderer.render_to_vec(
+            |scene| {
+                let full = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
+                scene.fill(Fill::NonZero, Affine::IDENTITY, background, None, &full, Default::default());
+                blitz_paint::paint_scene(scene, doc, scale, width, height, 0, 0);
+            },
+            buffer,
+        );
+    }
+
     /// The DOM position where page `index` starts: the first character of the
     /// first line starting on it, or the first image. `None` when nothing starts
     /// on the page (the middle of an image taller than a page).
@@ -235,7 +286,19 @@ impl Chapter {
 
     /// The page showing a DOM position.
     pub fn page_of(&self, point: DomPoint<NodeId>) -> Option<usize> {
-        let y = match point {
+        let (top, _) = self.extent_of(point)?;
+        let index = self.pages.partition_point(|p| p.top <= top + 0.01).saturating_sub(1);
+        // A position in the gap a natural break leaves between two pages (an
+        // empty element in the dropped margins) belongs to the page after it,
+        // where what follows it is.
+        let in_gap = self.pages.get(index).is_some_and(|p| top >= p.bottom) && index + 1 < self.pages.len();
+        Some(index + usize::from(in_gap))
+    }
+
+    /// Vertical extent, in document CSS px, of what shows a DOM position (in
+    /// the book's text): its line, or the top of a block element.
+    pub fn extent_of(&self, point: DomPoint<NodeId>) -> Option<(f32, f32)> {
+        match point {
             DomPoint::Text { node, offset } => {
                 let offset = self.hyphenation.to_dom(node, offset);
                 let root = inline_root_of(&self.doc, node)?;
@@ -249,21 +312,32 @@ impl Chapter {
                     .lines()
                     .position(|l| l.text_range().contains(&layout_offset))
                     .unwrap_or_else(|| inline.layout.len().saturating_sub(1));
-                self.line_top(root, line)?
+                self.line_extent(root, line)
             }
-            DomPoint::Element(node) => match self.inline_element_top(node) {
-                Some(y) => y,
-                None => self.doc.get_node(node)?.absolute_position(0.0, 0.0).y,
+            DomPoint::Element(node) if self.box_atoms.contains_key(&node) => {
+                let atom = self.atoms[self.box_atoms[&node]];
+                Some((atom.top, atom.bottom))
+            }
+            DomPoint::Element(node) => match self.inline_element_line(node) {
+                Some((root, line)) => self.line_extent(root, line),
+                None => {
+                    let y = self.doc.get_node(node)?.absolute_position(0.0, 0.0).y;
+                    Some((y, y))
+                }
             },
-        };
-        let index = self.pages.partition_point(|p| p.top <= y + 0.01);
-        Some(index.saturating_sub(1))
+        }
+    }
+
+    /// The atoms the pages were cut from (line boxes and whole boxes).
+    pub fn atoms(&self) -> &[Atom] {
+        &self.atoms
     }
 }
 
 impl Chapter {
-    /// Top of the line where an inline element (or the text inside it) starts.
-    fn inline_element_top(&self, node: NodeId) -> Option<f32> {
+    /// The line where an inline element (or the text inside it) starts: its
+    /// inline formatting context and line index. `None` for blocks.
+    fn inline_element_line(&self, node: NodeId) -> Option<(NodeId, usize)> {
         let n = self.doc.get_node(node)?;
         let root = n.inline_root_ancestor()?.id;
         if root == node {
@@ -275,20 +349,22 @@ impl Chapter {
             None => inline.offset_map.layout_offset(first_text_in(&self.doc, node)?, 0)?,
         };
         let line = inline.layout.lines().position(|l| l.text_range().end > start)?;
-        self.line_top(root, line)
+        Some((root, line))
     }
 
-    /// Top of line `line` of the inline formatting context `root`: that of its
-    /// atom, or of the line box for lines without one (blank lines, white space
-    /// around an inline-block).
-    fn line_top(&self, root: NodeId, line: usize) -> Option<f32> {
-        if let Some(atom) = self.sources.iter().position(|s| s.node == root && s.line == Some(line)) {
-            return Some(self.atoms[atom].top);
+    /// Extent of line `line` of the inline formatting context `root`: that of
+    /// its atom, or of the line box for lines without one (blank lines, white
+    /// space around an inline-block).
+    fn line_extent(&self, root: NodeId, line: usize) -> Option<(f32, f32)> {
+        if let Some(&atom) = self.line_atoms.get(&(root, line)) {
+            return Some((self.atoms[atom].top, self.atoms[atom].bottom));
         }
         let node = self.doc.get_node(root)?;
         let inline = node.element_data()?.inline_layout_data.as_ref()?;
         let metrics = inline.layout.get(line)?.metrics();
-        Some(inline_origin(node, inline) + metrics.block_min_coord / inline.layout.scale())
+        let origin = inline_origin(node, inline);
+        let scale = inline.layout.scale();
+        Some((origin + metrics.block_min_coord / scale, origin + metrics.block_max_coord / scale))
     }
 }
 
@@ -393,8 +469,13 @@ fn inline_origin(node: &Node, inline: &blitz_dom::node::TextLayout) -> f32 {
 /// The first non-white-space character at or after `offset` in `node`, in
 /// document order (looking a few nodes ahead at most).
 fn visible_text_from(doc: &BaseDocument, node: NodeId, offset: usize) -> Option<(NodeId, usize)> {
-    let mut current = Some(node);
-    let mut start = offset;
+    let (mut current, mut start) = match compat::generated_content_owner(doc, node) {
+        // Generated text (`::before`, `::after`) is not in the book: start
+        // right after it, in the owner's content or past the owner.
+        Some((owner, true)) => (next_in_document_order(doc, owner), 0),
+        Some((owner, false)) => (next_after_subtree(doc, owner), 0),
+        None => (Some(node), offset),
+    };
     for _ in 0..64 {
         let id = current?;
         let n = doc.get_node(id)?;
@@ -415,7 +496,12 @@ fn next_in_document_order(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
     if let Some(&first) = node.children.first() {
         return Some(first);
     }
-    let mut current = node;
+    next_after_subtree(doc, id)
+}
+
+/// The node that follows `id` and its descendants in document order.
+fn next_after_subtree(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
+    let mut current = doc.get_node(id)?;
     loop {
         let parent = doc.get_node(current.parent?)?;
         let index = parent.children.iter().position(|&c| c == current.id)?;
@@ -447,8 +533,9 @@ fn owner(id: NodeId) -> usize {
 }
 
 const HEADINGS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
-/// Elements drawn as one unbreakable box.
-const REPLACED: &[&str] = &["img", "svg", "video", "canvas", "iframe", "object", "embed", "audio"];
+/// Elements drawn as one unbreakable box: replaced elements, and rules (a
+/// scene break must show on one of the pages it falls between).
+const WHOLE: &[&str] = &["img", "svg", "video", "canvas", "iframe", "object", "embed", "audio", "hr"];
 
 fn local_name(node: &Node) -> Option<&str> {
     node.element_data().map(|e| &*e.name.local)
@@ -467,19 +554,15 @@ fn collect_atoms(
     let heading = in_heading || name.is_some_and(|n| HEADINGS.contains(&n));
     let layout = node.final_layout();
 
-    if name.is_some_and(|n| REPLACED.contains(&n)) {
+    if name.is_some_and(|n| WHOLE.contains(&n)) {
         if layout.size.height > 0.0 {
             let top = node.absolute_position(0.0, 0.0).y;
-            atoms.push(Atom {
-                top,
-                bottom: top + layout.size.height,
-                owner: owner(id),
-                keep_with_next: heading,
-            });
+            atoms.push(Atom::new(top, top + layout.size.height, owner(id), heading));
             sources.push(AtomSource { node: id, line: None });
         }
         return;
     }
+    let first = atoms.len();
 
     if node.flags.is_inline_root()
         && let Some(inline) = node.element_data().and_then(|e| e.inline_layout_data.as_ref())
@@ -519,12 +602,7 @@ fn collect_atoms(
                 // block) or the line after a trailing `<br>`.
                 continue;
             };
-            atoms.push(Atom {
-                top: origin + min / scale,
-                bottom: origin + max / scale,
-                owner: owner(id),
-                keep_with_next: heading,
-            });
+            atoms.push(Atom::new(origin + min / scale, origin + max / scale, owner(id), heading));
             sources.push(AtomSource { node: id, line: Some(index) });
         }
     }
@@ -532,6 +610,21 @@ fn collect_atoms(
     let children = node.layout_children.borrow();
     for &child in children.iter().flat_map(|c| c.iter()) {
         collect_atoms(doc, child, heading, atoms, sources);
+    }
+    drop(children);
+
+    // The box's border and padding go with its first and last atoms, so a
+    // page shows them (a page starting inside a margin skips the margin).
+    let inside = first..atoms.len();
+    if !inside.is_empty() && layout.size.height > 0.0 {
+        let top = node.absolute_position(0.0, 0.0).y;
+        let bottom = top + layout.size.height;
+        let opening = inside.clone().min_by(|&a, &b| atoms[a].top.total_cmp(&atoms[b].top));
+        let closing = inside.max_by(|&a, &b| atoms[a].bottom.total_cmp(&atoms[b].bottom));
+        if let (Some(a), Some(z)) = (opening, closing) {
+            atoms[a].lead = atoms[a].lead.min(top);
+            atoms[z].trail = atoms[z].trail.max(bottom);
+        }
     }
 }
 
