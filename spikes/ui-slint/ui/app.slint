@@ -141,7 +141,8 @@ export component App inherits Window {
 
     // The reader grows out of a book on the shelf: a sheet of paper from
     // the open 3D book (or a flat cover, which turns into paper) to the
-    // whole window, and the reader shows over it at the end.
+    // whole window, and the reader shows over it at the end. Back, the
+    // same the other way.
     property <float> grow: 1;
     property <duration> grow-duration: 0ms;
     animate grow { duration: grow-duration; easing: ease-in-out; }
@@ -150,6 +151,26 @@ export component App inherits Window {
     property <length> grow-width;
     property <length> grow-height;
     property <image> grow-cover;
+    // Back on the shelf the reader shrinks into the same book, unless the
+    // window or the shelf changed meanwhile.
+    property <bool> grow-back;
+    property <bool> grow-flat;
+    property <length> grow-window-width;
+    property <length> grow-window-height;
+    property <bool> shrinking;
+    changed grow => {
+        if shrinking && grow == 0 {
+            close-reader();
+        }
+    }
+    changed reading => {
+        if reading {
+            // Escape and the arrows, whatever had the keyboard before.
+            keys.focus();
+        } else {
+            grow-back = false;
+        }
+    }
 
     // From a rect of the window, once the reader opened.
     public function grow-reader(x: length, y: length, width: length, height: length, cover: image) {
@@ -162,6 +183,18 @@ export component App inherits Window {
         grow = 0;
         grow-duration = Theme.reduce-motion ? 0ms : 420ms;
         grow = 1;
+        grow-back = true;
+        grow-flat = shelf-flat;
+        grow-window-width = root.width;
+        grow-window-height = root.height;
+    }
+
+    function close-reader() {
+        shrinking = false;
+        grow-duration = 0ms;
+        grow = 1;
+        reading = false;
+        reader-closed();
     }
 
     // A page turn: 0 to 1, a slide or nothing.
@@ -240,9 +273,17 @@ export component App inherits Window {
 
     // Back (Android) or Escape: closes what is open; false when nothing is.
     public function go-back() -> bool {
-        if reading {
-            reading = false;
-            reader-closed();
+        if shrinking {
+            // On its way back to the shelf already.
+        } else if reading {
+            if grow-back && !Theme.reduce-motion && shelf-flat == grow-flat && root.width == grow-window-width
+                && root.height == grow-window-height {
+                shrinking = true;
+                grow-duration = 360ms;
+                grow = 0;
+            } else {
+                close-reader();
+            }
         } else if selected >= 0 {
             close-detail();
         } else if tab == 3 && shelf-hero-open {
