@@ -92,6 +92,17 @@ impl ApplicationHandler<BenchEvent> for Shell {
         self.window = None;
     }
 
+    /// Leaves when the system destroys the activity, which comes after its
+    /// window: winit says nothing of it, and Android waits for the app.
+    #[cfg(target_os = "android")]
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        use winit::platform::android::ActiveEventLoopExtAndroid;
+        if self.window.is_none() && crate::platform::android::activity_destroyed(event_loop.android_app()) {
+            log::info!("activity destroyed");
+            event_loop.exit();
+        }
+    }
+
     fn user_event(&mut self, _: &ActiveEventLoop, event: BenchEvent) {
         self.app.bench_event(event);
         self.redraw();

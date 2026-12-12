@@ -78,6 +78,8 @@ pub mod android {
     use std::panic::AssertUnwindSafe;
     use std::time::Instant;
 
+    use jni::objects::JObject;
+    use jni::{jni_sig, jni_str};
     use winit::event_loop::EventLoop;
     use winit::platform::android::EventLoopBuilderExtAndroid;
     use winit::platform::android::activity::AndroidApp;
@@ -121,6 +123,29 @@ pub mod android {
         // again: end the process instead, as if the system had reclaimed it.
         log::info!("leaving");
         exit()
+    }
+
+    /// Whether the system destroyed the activity: to recreate it (after a
+    /// configuration change the manifest does not take), or to reclaim it
+    /// ("Don't keep activities"). winit 0.30 ignores it, and the activity's
+    /// `onDestroy` waits until `android_main` returns: the app must leave,
+    /// or it hangs on a blank screen.
+    #[allow(unsafe_code)] // JNI, with the references android-activity holds.
+    pub fn activity_destroyed(app: &AndroidApp) -> bool {
+        // SAFETY: android-activity made this pointer from the process's Java
+        // VM, which lives as long as the process.
+        let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+        let activity = app.activity_as_ptr() as jni::sys::jobject;
+        let destroyed = vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
+            // SAFETY: a global reference that android-activity owns and keeps
+            // valid while `app` lives; a `Cast` never deletes it.
+            let activity = unsafe { env.as_cast_raw::<JObject>(&activity)? };
+            env.call_method(&activity, jni_str!("isDestroyed"), jni_sig!(() -> boolean), &[])?.z()
+        });
+        destroyed.unwrap_or_else(|e| {
+            log::error!("Activity.isDestroyed: {e}");
+            false
+        })
     }
 
     #[allow(unsafe_code)] // FFI to bionic.
