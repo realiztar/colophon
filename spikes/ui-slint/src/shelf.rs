@@ -6,9 +6,15 @@
 //! toward it, and with "tilt them all" the others lean toward it too. A
 //! click opens a book: it comes to the middle, its cover swings open, and
 //! a book the reader can open goes on to the reader.
+//!
+//! When 3D will not do, the same books lie flat in the same grid, with
+//! shadows, and Slint draws them: without a wgpu device, with reduce
+//! motion or battery saver, when the setting says so, or, on automatic,
+//! when the 3D books run slow.
 
 use std::cell::RefCell;
 use std::f32::consts::PI;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -17,9 +23,9 @@ use colophon_spike_books3d::wgpu;
 use colophon_spike_books3d::{Book, CoverImage, Renderer, Scene};
 use colophon_spike_ui::device;
 use colophon_spike_ui::frames::{FrameLog, decimal};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
-use crate::ui::{App, Theme};
+use crate::ui::{App, FlatBook, Theme};
 use crate::with_state;
 
 /// How many books the screen offers.
@@ -36,6 +42,97 @@ fn cover_size(count: usize) -> [u32; 2] {
 
 /// The covers being loaded: a new load stops the old one.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// How the books show: the setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// In 3D, flat once 3D runs slow.
+    #[default]
+    Automatic,
+    ThreeD,
+    Flat,
+}
+
+impl Style {
+    fn from_index(index: i32) -> Style {
+        match index {
+            1 => Style::ThreeD,
+            2 => Style::Flat,
+            _ => Style::Automatic,
+        }
+    }
+}
+
+/// Why the books lie flat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Flat {
+    /// Slint lent no wgpu device.
+    NoGpu,
+    ReduceMotion,
+    BatterySaver,
+    /// The setting.
+    Chosen,
+    /// On automatic, the 3D books ran this many frames a second.
+    Slow(f32),
+    /// The measurements chose.
+    Measured,
+}
+
+/// Watches how fast the 3D books move, for the automatic style: a stretch
+/// of frames that mostly came late lays them flat.
+#[derive(Debug, Default)]
+struct Pace {
+    intervals: Vec<f32>,
+}
+
+impl Pace {
+    /// Frames of moving books judged at once: a second or two.
+    const FRAMES: usize = 60;
+
+    /// One more interval between frames of moving books, in ms. Some(fps)
+    /// once a stretch came out too slow.
+    fn push(&mut self, ms: f32) -> Option<f32> {
+        self.intervals.push(ms);
+        if self.intervals.len() < Self::FRAMES {
+            return None;
+        }
+        let mut sorted = std::mem::take(&mut self.intervals);
+        sorted.sort_by(f32::total_cmp);
+        let middle = sorted[sorted.len() / 2];
+        too_slow(f64::from(middle)).then(|| 1000.0 / middle)
+    }
+
+    fn reset(&mut self) {
+        self.intervals.clear();
+    }
+}
+
+/// Why the books lie flat, if they do: the first reason that holds.
+fn flat_reason(gpu: bool, reduce_motion: bool, saver: bool, style: Style, slow: Option<f32>) -> Option<Flat> {
+    if !gpu {
+        Some(Flat::NoGpu)
+    } else if reduce_motion {
+        Some(Flat::ReduceMotion)
+    } else if saver {
+        Some(Flat::BatterySaver)
+    } else {
+        match style {
+            Style::Flat => Some(Flat::Chosen),
+            Style::ThreeD => None,
+            Style::Automatic => slow.map(Flat::Slow),
+        }
+    }
+}
+
+/// The slowest middle frame interval that still counts as smooth, in ms:
+/// 40 fps.
+pub const SLOW_INTERVAL_MS: f64 = 25.0;
+
+/// Whether 3D books whose middle frame interval is this, in ms, lie flat
+/// on automatic.
+pub fn too_slow(interval_p50: f64) -> bool {
+    interval_p50 > SLOW_INTERVAL_MS
+}
 
 thread_local! {
     static SHELF: RefCell<Shelf> = RefCell::new(Shelf::default());
@@ -78,6 +175,17 @@ struct Shelf {
     /// books took to draw (CPU side).
     live: FrameLog,
     live_since: Option<Instant>,
+    style: Style,
+    /// Why the books lie flat; `None` in 3D.
+    flat: Option<Flat>,
+    /// On automatic, the 3D books ran slow: frames a second.
+    slow: Option<f32>,
+    pace: Pace,
+    /// The books lying flat: where each is, and its cover.
+    flat_books: Rc<VecModel<FlatBook>>,
+    /// The measurements show the books flat (`Some(true)`) or in 3D,
+    /// whatever the setting, reduce motion or battery saver say.
+    forced: Option<bool>,
 }
 
 /// The book that opens: it comes to the middle and its cover swings open.
@@ -225,6 +333,8 @@ struct Frame {
     stats: Option<String>,
     again: bool,
     read: Option<usize>,
+    /// On automatic, the books just turned out too slow in 3D.
+    slow: bool,
 }
 
 impl Shelf {
@@ -238,6 +348,48 @@ impl Shelf {
             .collect();
         self.layout = layout(count, self.area);
         self.dirty = true;
+        self.covers_wanted = true;
+        self.pace.reset();
+        let placeholders: Vec<slint::Color> = with_state(|s| {
+            (0..count)
+                .map(|i| {
+                    let (r, g, b) = s.books.get(i).map_or((90, 90, 90), |b| b.placeholder());
+                    slint::Color::from_rgb_u8(r, g, b)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+        let rows: Vec<FlatBook> = (0..count)
+            .map(|i| FlatBook {
+                placeholder: placeholders.get(i).copied().unwrap_or_default(),
+                ..FlatBook::default()
+            })
+            .collect();
+        self.flat_books.set_vec(rows);
+        self.place_flat_books();
+    }
+
+    /// The flat books where the layout puts the covers.
+    fn place_flat_books(&self) {
+        let w = self.layout.width;
+        for (i, c) in self.layout.centers.iter().enumerate() {
+            if let Some(mut row) = self.flat_books.row_data(i) {
+                row.x = c[0] - w / 2.0;
+                row.y = c[1] - w * 0.75;
+                row.width = w;
+                row.height = w * 1.5;
+                self.flat_books.set_row_data(i, row);
+            }
+        }
+    }
+
+    /// Why the books lie flat now, if they do.
+    fn flat_reason(&self, reduce_motion: bool, saver: bool) -> Option<Flat> {
+        match self.forced {
+            Some(true) => Some(Flat::Measured),
+            Some(false) if self.gpu.is_some() => None,
+            _ => flat_reason(self.gpu.is_some(), reduce_motion, saver, self.style, self.slow),
+        }
     }
 
     /// Sets each spring's target from the pointer and the hero.
@@ -364,9 +516,17 @@ impl Shelf {
         spanish: bool,
     ) -> Frame {
         let mut out = Frame::default();
-        if !self.shown || self.gpu.is_none() || self.area[0] < 1.0 || self.area[1] < 1.0 {
+        if !self.shown
+            || self.gpu.is_none()
+            || self.flat.is_some()
+            || self.area[0] < 1.0
+            || self.area[1] < 1.0
+        {
             return out;
         }
+        // Since the last frame while the books moved: what the automatic
+        // style judges.
+        let gap = self.last_frame.map(|t| now - t).filter(|gap| *gap < Duration::from_millis(100));
         let dt = self.last_frame.map_or(1.0 / 60.0, |t| (now - t).as_secs_f32()).clamp(0.0, 0.05);
         if self.last_frame.is_none_or(|t| now - t > Duration::from_millis(100)) {
             // Nothing moved since: the wait is not a frame interval.
@@ -427,6 +587,17 @@ impl Shelf {
         }
         self.live.record(now, started.elapsed());
         out.again = true;
+        // Judged once every cover is in: loading them is not the pace.
+        if self.style == Style::Automatic
+            && self.forced.is_none()
+            && self.covers_arrived >= self.count
+            && let Some(gap) = gap
+            && let Some(fps) = self.pace.push(gap.as_secs_f32() * 1000.0)
+        {
+            log::info!("3D books: {fps:.0} fps, too slow; on automatic they lie flat");
+            self.slow = Some(fps);
+            out.slow = true;
+        }
 
         let since = *self.live_since.get_or_insert(now);
         if now - since >= Duration::from_millis(500) && self.live.len() > 2 {
@@ -503,9 +674,7 @@ pub fn before_rendering(app: &App) {
     let reduce_motion = theme.get_reduce_motion();
     let spanish = with_state(|s| s.lang.is_spanish()).unwrap_or(true);
     let scale = app.window().scale_factor();
-    if SHELF.with(|shelf| shelf.borrow().covers_wanted) {
-        load_covers(app);
-    }
+    load_covers(app);
     let frame = SHELF.with(|shelf| shelf.borrow_mut().frame(now, scale, clear, reduce_motion, spanish));
     if let Some(image) = frame.image {
         app.set_shelf_image(image);
@@ -525,6 +694,42 @@ pub fn before_rendering(app: &App) {
     if frame.again {
         app.window().request_redraw();
     }
+    if frame.slow {
+        update_style(app);
+    }
+}
+
+/// Decides between 3D and flat, from the setting, reduce motion, battery
+/// saver, the device and the pace, and shows the one that wins.
+pub fn update_style(app: &App) {
+    let reduce_motion = app.global::<Theme>().get_reduce_motion();
+    let saver = app.get_battery_saver();
+    let style = Style::from_index(app.get_shelf_style());
+    let (flat, changed) = SHELF.with(|shelf| {
+        let mut shelf = shelf.borrow_mut();
+        if shelf.style != style {
+            // A new choice: automatic judges the pace afresh.
+            shelf.style = style;
+            shelf.slow = None;
+            shelf.pace.reset();
+        }
+        let flat = shelf.flat_reason(reduce_motion, saver);
+        let changed = flat != shelf.flat;
+        shelf.flat = flat;
+        if changed && flat.is_none() {
+            shelf.dirty = true;
+            shelf.last_frame = None;
+            shelf.pace.reset();
+        }
+        (flat, changed)
+    });
+    app.set_shelf_flat(flat.is_some());
+    if changed {
+        log::info!("shelf: {}", flat.map_or("in 3D".to_string(), |f| format!("flat, {f:?}")));
+        app.set_shelf_stats("".into());
+        update_texts(app);
+        app.window().request_redraw();
+    }
 }
 
 pub fn connect(app: &App) {
@@ -534,8 +739,23 @@ pub fn connect(app: &App) {
         shelf.parallax = app.get_shelf_parallax();
         let index = app.get_shelf_count().clamp(0, COUNTS.len() as i32 - 1) as usize;
         shelf.set_count(COUNTS[index]);
+        app.set_shelf_flat_books(ModelRc::from(shelf.flat_books.clone()));
     });
+    update_style(app);
     update_texts(app);
+
+    let weak = app.as_weak();
+    app.on_shelf_mode_changed(move || {
+        if let Some(app) = weak.upgrade() {
+            update_style(&app);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_shelf_flat_clicked(move |index| {
+        if let Some(app) = weak.upgrade() {
+            flat_clicked(&app, index.max(0) as usize);
+        }
+    });
 
     let weak = app.as_weak();
     app.on_shelf_count_changed(move |index| {
@@ -568,6 +788,7 @@ pub fn connect(app: &App) {
         changed(&weak, |shelf| {
             shelf.area = [width, height];
             shelf.layout = layout(shelf.count, shelf.area);
+            shelf.place_flat_books();
         });
     });
     let weak = app.as_weak();
@@ -576,6 +797,11 @@ pub fn connect(app: &App) {
             shelf.shown = shown;
             shelf.last_frame = None;
         });
+        // Flat books load their covers here: Slint may draw them on the
+        // CPU, with no frame notices.
+        if let Some(app) = weak.upgrade() {
+            load_covers(&app);
+        }
     });
     let weak = app.as_weak();
     app.on_shelf_close(move || {
@@ -609,6 +835,22 @@ fn click(shelf: &mut Shelf, book: Option<usize>) {
     }
 }
 
+/// A click on a flat book: it rises, and one the reader can open opens.
+fn flat_clicked(app: &App, index: usize) {
+    let real = with_state(|s| s.books.get(index).is_some_and(|b| b.is_real())).unwrap_or(false);
+    app.set_shelf_flat_opening(index as i32);
+    let weak = app.as_weak();
+    let wait = if app.global::<Theme>().get_reduce_motion() { 0 } else { 180 };
+    slint::Timer::single_shot(Duration::from_millis(wait), move || {
+        let Some(app) = weak.upgrade() else { return };
+        if real {
+            crate::open_reader(&app, index);
+        } else {
+            app.set_shelf_flat_opening(-1);
+        }
+    });
+}
+
 /// Tells the screen whether a book is open, for Escape.
 fn sync_hero(weak: &slint::Weak<App>) {
     let open = SHELF.with(|shelf| shelf.borrow().hero.is_some_and(|h| !h.closing));
@@ -619,6 +861,7 @@ fn sync_hero(weak: &slint::Weak<App>) {
 
 /// The reader closed: the book it came from closes too.
 pub fn reader_closed(app: &App) {
+    app.set_shelf_flat_opening(-1);
     changed(&app.as_weak(), |shelf| {
         if let Some(h) = &mut shelf.hero
             && h.reading
@@ -631,20 +874,18 @@ pub fn reader_closed(app: &App) {
 
 pub fn set_count(app: &App, index: usize) {
     app.set_shelf_count(index as i32);
-    SHELF.with(|shelf| {
-        let mut shelf = shelf.borrow_mut();
-        shelf.set_count(COUNTS[index]);
-        shelf.covers_wanted = true;
-    });
+    SHELF.with(|shelf| shelf.borrow_mut().set_count(COUNTS[index]));
     app.set_shelf_hero_open(false);
+    app.set_shelf_flat_hover(-1);
+    app.set_shelf_flat_opening(-1);
+    load_covers(app);
     app.window().request_redraw();
 }
 
 /// The thumbnails are there: covers asked for before can load.
 pub fn thumbnails_ready(app: &App) {
-    if SHELF.with(|shelf| shelf.borrow().covers_wanted) {
-        app.window().request_redraw();
-    }
+    load_covers(app);
+    app.window().request_redraw();
 }
 
 /// Starts loading the covers of the books on the shelf, a few threads
@@ -662,10 +903,20 @@ fn load_covers(app: &App) {
     let started = Instant::now();
     let Some((count, size, generation)) = SHELF.with(|shelf| {
         let mut shelf = shelf.borrow_mut();
+        if !shelf.covers_wanted || !shelf.shown {
+            return None;
+        }
         let count = shelf.count;
         let size = cover_size(count);
-        let gpu = shelf.gpu.as_mut()?;
-        gpu.renderer.resize_covers(size, count as u32);
+        if let Some(gpu) = shelf.gpu.as_mut() {
+            gpu.renderer.resize_covers(size, count as u32);
+        }
+        for i in 0..shelf.flat_books.row_count() {
+            if let Some(mut row) = shelf.flat_books.row_data(i) {
+                row.has_cover = false;
+                shelf.flat_books.set_row_data(i, row);
+            }
+        }
         shelf.covers_wanted = false;
         shelf.covers_started = Some(started);
         shelf.covers_arrived = 0;
@@ -706,14 +957,19 @@ fn load_covers(app: &App) {
 fn cover_arrived(app: &App, generation: u64, index: usize, cover: CoverImage) {
     let done = SHELF.with(|shelf| {
         let mut shelf = shelf.borrow_mut();
-        if shelf.generation != generation {
+        if shelf.generation != generation || index >= shelf.count {
             return None;
         }
-        let gpu = shelf.gpu.as_mut()?;
-        if index as u32 >= gpu.renderer.cover_layers() {
-            return None;
+        if let Some(gpu) = shelf.gpu.as_mut()
+            && (index as u32) < gpu.renderer.cover_layers()
+        {
+            gpu.renderer.upload_cover(index as u32, &cover);
         }
-        gpu.renderer.upload_cover(index as u32, &cover);
+        if let Some(mut row) = shelf.flat_books.row_data(index) {
+            row.cover = flat_cover(&cover);
+            row.has_cover = true;
+            shelf.flat_books.set_row_data(index, row);
+        }
         // A cascade over half a second, whatever the number of books.
         let started = shelf.covers_started.unwrap_or_else(Instant::now);
         let count = shelf.count.max(1) as u64;
@@ -733,34 +989,73 @@ fn cover_arrived(app: &App, generation: u64, index: usize, cover: CoverImage) {
     }
 }
 
+/// A cover to lie flat, with the hinge by the spine painted in, as on a
+/// hardcover: dark at the spine, a light ridge, then the cover.
+fn flat_cover(cover: &CoverImage) -> slint::Image {
+    let [w, h] = cover.size();
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(cover.pixels(), w, h);
+    let hinge = (w as f32 * 0.08).round().max(1.0) as usize;
+    let pixels = buffer.make_mut_slice();
+    for x in 0..hinge.min(w as usize) {
+        let (light, alpha) = hinge_shade(x as f32 / hinge as f32);
+        for p in pixels.iter_mut().skip(x).step_by(w as usize) {
+            let over = |c: u8| (f32::from(c) * (1.0 - alpha) + light).round().clamp(0.0, 255.0) as u8;
+            (p.r, p.g, p.b) = (over(p.r), over(p.g), over(p.b));
+        }
+    }
+    slint::Image::from_rgba8_premultiplied(buffer)
+}
+
+/// The hinge's shade `t` of the way from the spine: white to add
+/// (premultiplied, 0 to 255) and how much of the cover it covers.
+fn hinge_shade(t: f32) -> (f32, f32) {
+    // Black at 22 %, white at 13 % by 45 % of the way, then nothing.
+    let (dark, ridge, at) = (0.22, 0.13, 0.45);
+    if t < at {
+        let k = t / at;
+        (255.0 * ridge * k, dark + (ridge - dark) * k)
+    } else {
+        let k = (t - at) / (1.0 - at);
+        (255.0 * ridge * (1.0 - k), ridge * (1.0 - k))
+    }
+}
+
 /// The texts of the screen, in the current language.
 pub fn update_texts(app: &App) {
     let spanish = with_state(|s| s.lang.is_spanish()).unwrap_or(true);
-    let (gpu, adapter, on_cpu) = SHELF.with(|shelf| {
+    let (adapter, on_cpu, flat) = SHELF.with(|shelf| {
         let shelf = shelf.borrow();
-        (shelf.gpu.is_some(), shelf.adapter.clone(), shelf.on_cpu)
+        (shelf.adapter.clone(), shelf.on_cpu, shelf.flat)
     });
     let t = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
-    let subtitle = match (gpu, on_cpu) {
-        (true, false) => adapter,
-        (true, true) => format!(
+    let subtitle = match flat {
+        None if on_cpu => format!(
             "{adapter} · {}",
             t("sin placa de video: dibuja el procesador", "no graphics card: the processor draws")
         ),
-        (false, _) => String::new(),
+        None => adapter,
+        Some(Flat::NoGpu) => t(
+            "Planos: esta computadora no le da a la app una placa de video con Vulkan o Direct3D 12",
+            "Flat: this computer gives the app no graphics card with Vulkan or Direct3D 12",
+        ),
+        Some(Flat::ReduceMotion) => {
+            t("Planos: «Reducir movimiento» está activado", "Flat: reduce motion is on")
+        }
+        Some(Flat::BatterySaver) => {
+            t("Planos: la computadora está ahorrando batería", "Flat: the computer is saving battery")
+        }
+        Some(Flat::Chosen) => t("Planos, como pediste en Ajustes", "Flat, as chosen in Settings"),
+        Some(Flat::Measured) => t("Planos, para medirlos", "Flat, to measure them"),
+        Some(Flat::Slow(fps)) => {
+            let fps = decimal(f64::from(fps), 0, spanish);
+            if spanish {
+                format!("Planos: en 3D iban lentos ({fps} fps). En Ajustes podés elegir 3D.")
+            } else {
+                format!("Flat: in 3D they ran slow ({fps} fps). Settings can choose 3D.")
+            }
+        }
     };
     app.set_shelf_subtitle(subtitle.into());
-    app.set_shelf_unavailable(
-        if gpu {
-            String::new()
-        } else {
-            t(
-                "Esta computadora no le da a la app una placa de video con Vulkan o Direct3D 12, así que los libros 3D no se pueden dibujar. Más adelante se van a ver planos, con sombra.",
-                "This computer gives the app no graphics card with Vulkan or Direct3D 12, so the 3D books can't be drawn. Later on they will show flat, with a shadow.",
-            )
-        }
-        .into(),
-    );
 }
 
 // For the measurements.
@@ -789,9 +1084,31 @@ pub fn gpu_memory_mb() -> Option<f64> {
     SHELF.with(|shelf| shelf.borrow().gpu_memory_mb())
 }
 
-/// Moves the pointer to `(x, y)`, as parts of the area: 0 to 1.
+/// Moves the pointer to `(x, y)`, as parts of the area: 0 to 1. Over flat
+/// books, the one under it rises.
 pub fn point_at(app: &App, x: f32, y: f32) {
     changed(&app.as_weak(), |shelf| shelf.pointer = Some([x * shelf.area[0], y * shelf.area[1]]));
+    let hovered = SHELF.with(|shelf| {
+        let shelf = shelf.borrow();
+        shelf.flat.and(shelf.pointer).and_then(|p| book_at(&shelf.layout, p))
+    });
+    app.set_shelf_flat_hover(hovered.map_or(-1, |i| i as i32));
+}
+
+/// The measurements show the books flat (`Some(true)`) or in 3D
+/// (`Some(false)`); `None` gives the choice back to the settings.
+pub fn measure_as(app: &App, flat: Option<bool>) {
+    SHELF.with(|shelf| {
+        let mut shelf = shelf.borrow_mut();
+        shelf.forced = flat;
+        shelf.pace.reset();
+    });
+    update_style(app);
+}
+
+/// The flat book the measurements point at.
+pub fn hover_flat(app: &App, index: Option<usize>) {
+    app.set_shelf_flat_hover(index.map_or(-1, |i| i as i32));
 }
 
 pub fn set_parallax(app: &App, on: bool) {
@@ -801,6 +1118,7 @@ pub fn set_parallax(app: &App, on: bool) {
 
 pub fn pointer_away(app: &App) {
     changed(&app.as_weak(), |shelf| shelf.pointer = None);
+    app.set_shelf_flat_hover(-1);
 }
 
 /// Opens book `index` as a click would, or closes the open one.
@@ -840,6 +1158,57 @@ mod tests {
         let l = layout(12, [900.0, 600.0]);
         assert_eq!(book_at(&l, l.centers[5]), Some(5));
         assert_eq!(book_at(&l, [1.0, 1.0]), None);
+    }
+
+    #[test]
+    fn slow_frames_lay_the_books_flat() {
+        let mut pace = Pace::default();
+        // Smooth, with a few hitches: still 3D.
+        for i in 0..Pace::FRAMES {
+            let ms = if i % 10 == 0 { 50.0 } else { 16.7 };
+            assert_eq!(pace.push(ms), None);
+        }
+        assert_eq!(pace.intervals.len(), 0, "judged and started over");
+        // Mostly late: flat, with the rate it ran at.
+        let mut verdict = None;
+        for i in 0..Pace::FRAMES {
+            verdict = pace.push(if i % 4 == 0 { 16.7 } else { 33.3 });
+        }
+        let fps = verdict.expect("too slow");
+        assert!((fps - 30.0).abs() < 0.5, "{fps}");
+        assert!(too_slow(33.3) && !too_slow(16.7));
+    }
+
+    #[test]
+    fn reduce_motion_battery_saver_and_the_setting_lay_the_books_flat() {
+        use Style::{Automatic, Flat as Flat_, ThreeD};
+        let slow = Some(30.0);
+        assert_eq!(flat_reason(false, false, false, ThreeD, None), Some(Flat::NoGpu));
+        assert_eq!(flat_reason(true, false, false, ThreeD, slow), None, "3D chosen: slow does not matter");
+        assert_eq!(flat_reason(true, true, false, ThreeD, None), Some(Flat::ReduceMotion));
+        assert_eq!(flat_reason(true, false, true, ThreeD, None), Some(Flat::BatterySaver));
+        assert_eq!(flat_reason(true, false, false, Automatic, None), None);
+        assert_eq!(flat_reason(true, false, false, Automatic, slow), Some(Flat::Slow(30.0)));
+        assert_eq!(flat_reason(true, false, false, Flat_, None), Some(Flat::Chosen));
+    }
+
+    #[test]
+    fn the_hinge_darkens_the_spine_and_fades_into_the_cover() {
+        let (light, alpha) = hinge_shade(0.0);
+        assert_eq!(light, 0.0);
+        assert!((alpha - 0.22).abs() < 1e-6);
+        let (light, alpha) = hinge_shade(0.45);
+        assert!((light - 255.0 * 0.13).abs() < 1e-3 && (alpha - 0.13).abs() < 1e-6);
+        let (light, alpha) = hinge_shade(1.0);
+        assert!(light.abs() < 1e-3 && alpha.abs() < 1e-6);
+        // On a mid-gray cover: darker at the spine, lighter on the ridge.
+        let cover = CoverImage::solid([128, 128, 128], [100, 150]);
+        let image = flat_cover(&cover);
+        let buffer = image.to_rgba8().expect("pixels");
+        let row = &buffer.as_slice()[..100];
+        assert!(row[0].r < 110, "{:?}", row[0]);
+        assert!(row[3].r > 128, "{:?}", row[3]);
+        assert_eq!(row[50].r, 128);
     }
 
     #[test]

@@ -349,16 +349,18 @@ jobs:
         run: tools/desktop/smoke-test-windows.sh "out/${{ matrix.artifact }}" out/smoke
       # The tests of the 3D books and the page curl on Direct3D 12, what
       # Windows draws them with, on Microsoft's software GPU (WARP): the
-      # runner has no graphics card. With the app's package named too, the
-      # dependencies it built are reused: only the tests compile.
+      # runner has no graphics card. They compile on their own (the app's
+      # link-time optimization leaves nothing to share), faster without it.
+      # One test at a time, as the app draws: with two devices drawing at
+      # once in one process, WARP crashed (an access violation).
       - name: 3D books and page curl on Direct3D 12
         if: ${{ !cancelled() && runner.os == 'Windows' && matrix.spike == 'ui-slint' }}
         timeout-minutes: 30
         env:
           WGPU_BACKEND: dx12
         run: |
-          cargo test --profile dist -p "${{ matrix.package }}" -p colophon-spike-books3d --test render --test curl \
-            -- --nocapture 2>&1 | tee out/books3d-d3d12.txt
+          cargo test --release -p colophon-spike-books3d --test render --test curl \
+            -- --nocapture --test-threads=1 2>&1 | tee out/books3d-d3d12.txt
           # Without a GPU the tests pass, skipped: here that is a failure.
           if ! grep -q "^adapter: " out/books3d-d3d12.txt; then
             echo "::error::no Direct3D 12 adapter: the 3D books were not drawn"

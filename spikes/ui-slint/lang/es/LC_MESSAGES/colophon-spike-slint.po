@@ -128,3 +128,15 @@ msgstr "Pasá el puntero sobre los libros y hacé clic en uno para abrirlo."
 
 msgid "Curl"
 msgstr "Curvar"
+
+msgid "Books"
+msgstr "Libros"
+
+msgid "In 3D"
+msgstr "En 3D"
+
+msgid "Flat"
+msgstr "Planos"
+
+msgid "Automatic lays them flat when 3D runs slow. Reduce motion and battery saver lay them flat too."
+msgstr "En automático quedan planos si el 3D va lento. Con «Reducir movimiento» o el ahorro de batería, también."

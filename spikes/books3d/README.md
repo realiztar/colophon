@@ -46,8 +46,7 @@ La app de Slint tiene una pestaña **3D** en Windows y Linux (Android
 queda para más adelante). Slint dibuja la interfaz con wgpu y le presta a
 la app su misma placa de video: antes de cada cuadro, los libros se dibujan
 en una textura que la pantalla muestra como una imagen (dos texturas que se
-turnan: una en pantalla mientras se dibuja la otra). Si Slint no consiguió
-wgpu (sin placa de video, por ejemplo), la pestaña lo explica.
+turnan: una en pantalla mientras se dibuja la otra).
 
 - Los primeros 12, 30 o 100 libros de la biblioteca, en una cuadrícula que
   ocupa el lugar disponible. Las portadas salen de las miniaturas de la app
@@ -62,13 +61,47 @@ wgpu (sin placa de video, por ejemplo), la pestaña lo explica.
 - Arriba a la derecha: cuadros por segundo, el p95 del tiempo entre
   cuadros, lo que tarda en dibujar los libros y la memoria de video.
 
-"Medir rendimiento" también mide los libros 3D: con 12, 30 y 100, mueve el
-puntero sobre ellos 4 segundos, y después abre y cierra un libro dos veces.
+### Libros planos
+
+Cuando el 3D no conviene, los mismos libros quedan planos, en la misma
+cuadrícula, con una sombra suave. Los dibuja Slint, sin la placa de video
+de la app: el de abajo del puntero se levanta un poco y su sombra se
+agranda, y un clic abre el libro. El subtítulo de la pestaña dice por qué
+están planos. Quedan planos:
+
+- si Slint no consiguió wgpu (una computadora sin Vulkan ni Direct3D 12);
+- con "Reducir movimiento" o con el ahorro de batería de la computadora;
+- si en Ajustes, "Libros en 3D", se eligió "Planos";
+- en "Automático" (lo que viene elegido), si el 3D va lento: mientras los
+  libros se mueven, la app junta 60 cuadros, y si el del medio tardó más de
+  25 ms (menos de 40 fps), los acuesta. No vuelve sola al 3D: se elige
+  "En 3D" en Ajustes.
+
+Cada libro plano son dos dibujos, la sombra y la portada. La sombra del
+lomo viene pintada en la imagen de la portada. Con cuatro dibujos por libro
+(fondo, portada, lomo y sombra) los 100 libros planos iban a 33 fps en
+lavapipe, más lentos que en 3D; con dos, a 55.
+
+### Medidas
+
+"Medir rendimiento" también mide los libros: con 12, 30 y 100, mueve el
+puntero sobre ellos 4 segundos en 3D, y otros 4 con los libros planos,
+pasando de libro en libro cada 90 ms. Después abre y cierra un libro 3D dos
+veces, y dice qué haría "Automático" con la tanda de 100 libros. Mide en 3D
+y planos sea cual sea el ajuste.
 
 En una máquina sin placa de video (Linux con lavapipe, que dibuja con el
-procesador, 4 núcleos, ventana de 1100×760) da unos 35 fps con 12, 30 o 100
-libros y 51 MB de memoria de video con 100. Son números de una GPU por
-software: los de una placa de video de verdad faltan.
+procesador, 4 núcleos, ventana de 1100×760, compilación de desarrollo):
+
+| Libros | En 3D | Planos |
+|-------:|------:|-------:|
+| 12 | 36 fps | 58 fps |
+| 30 | 38 fps | 58 fps |
+| 100 | 33 fps | 55 fps |
+
+Con 100 libros 3D usa 51 MB de memoria de video, y "Automático" los acuesta
+(34 fps, menos de 40). Son números de una GPU por software: los de una
+placa de video de verdad faltan.
 
 ## Pasar la página
 
