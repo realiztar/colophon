@@ -12,8 +12,9 @@ Fase 0, experimento A. Resume las pruebas A1–A5 y la app de prueba
   todo el flujo sin cerrarse ni trabarse. La prueba encontró un cuelgue de
   Android, ya arreglado (ver «Android»).
 - Falta un solo dato: la primera página en tu teléfono, que tiene que salir
-  en menos de 1 s. En el contenedor de desarrollo tarda 10 ms, y en el
-  emulador, 23–243 ms según el libro.
+  en menos de 1 s. En el contenedor de desarrollo tarda 10 ms. En el
+  emulador, 23–283 ms según el libro; solo justo después de encenderlo, con
+  Android todavía ocupado, llegó a 1,3 s.
 
 | Meta del plan | Resultado | |
 | --- | --- | --- |
@@ -21,7 +22,7 @@ Fase 0, experimento A. Resume las pruebas A1–A5 y la app de prueba
 | Posición (CFI) estable en el 100 % de las pruebas | 261.960 de 261.960 posiciones; 28.330 idas y vueltas sin fallas | ✓ |
 | Ninguna línea cortada y ninguna página vacía | 70.449 páginas: ninguna vacía; 10 líneas cortadas, en 2 casos conocidos | ≈ |
 | Ningún cierre con el corpus | 0 errores con 14 libros en escritorio; 0 cierres en el emulador con los 4 libros del APK | ✓ |
-| Primera página en menos de 1 s en tu teléfono | 10 ms en el contenedor y 23–243 ms en el emulador; falta tu teléfono | ? |
+| Primera página en menos de 1 s en tu teléfono | 10 ms en el contenedor y 23–283 ms en el emulador (1,3 s justo después de encenderlo); falta tu teléfono | ? |
 
 Los tres arreglos que faltan para llegar al 90 % son:
 - una fuente de lectura por defecto que tenga versalitas propias;
@@ -67,15 +68,25 @@ El emulador corre en la CI: x86_64, Android 14, pantalla de 1080 × 2400 a
 escala 2,625. Sus números no predicen los de un teléfono, pero dan el orden
 de magnitud.
 
+Son tres corridas. Cada una cae en una máquina distinta de GitHub, y entre
+ellas los tiempos cambian hasta 3 veces. La tabla da el rango de los
+arranques normales. El primero después de instalar, y sobre todo el
+primero después de encender el emulador, son más lentos, porque Android
+está ocupado con su propio trabajo.
+
 | Medida | Resultado |
 | --- | --- |
-| Primer cuadro de la app | 1,3 s recién instalada; 0,2 s las veces siguientes |
-| Primera página en frío | 23–243 ms según el libro; el *Quijote* es el más lento |
-| *Pride and Prejudice* entero | 1,4–2,6 s |
-| *Don Quijote* entero | 2,5 s; el documento más lento, 300 ms |
-| Dibujar una página con Vello en la CPU | 37–44 ms; percentil 95: 50–58 ms |
-| Dibujar una página con Skia en la CPU | 4–6 ms; percentil 95: 7–13 ms |
-| Vello en la GPU del emulador | 5,2 s por página. La GPU del emulador es de software, así que esto solo prueba que no se cierra |
+| Primer cuadro de la app | 0,2–0,8 s. Recién instalada, 1,3–2,1 s; justo después de encender el emulador, 3,9 s |
+| Primera página en frío | 23–283 ms según el libro; el *Quijote* es el más lento. Recién instalada, hasta 0,6 s; justo después de encender, 1,3 s |
+| *Pride and Prejudice* entero | 1,4–2,8 s |
+| *Don Quijote* entero | 2,5–4,1 s; el documento más lento, 0,3–0,5 s |
+| Dibujar una página con Vello en la CPU | 37–69 ms; percentil 95: 50–103 ms |
+| Dibujar una página con Skia en la CPU | 5–8 ms; percentil 95: 13–14 ms |
+| Memoria máxima del proceso | 212–230 MB, con el runtime de Android incluido |
+| Vello en la GPU del emulador | 5–12 s por página. La GPU del emulador es de software, así que esto solo prueba que no se cierra |
+
+En el emulador, Skia dibuja de 6 a 13 veces más rápido que Vello en la CPU,
+según la corrida.
 
 ### En tu teléfono
 
@@ -116,15 +127,20 @@ Falta: es lo que mide el APK.
     sigue en el mismo proceso y responde;
   - salir con Atrás y volver a entrar;
   - medir Vello en la GPU del emulador;
-  - con «No conservar actividades», mandarla al fondo: _pendiente_;
-  - arrancarla 8 veces en frío: _pendiente_.
+  - arrancarla 8 veces en frío: el primer cuadro sale en 0,2–0,8 s;
+  - reiniciar el emulador y abrirla enseguida. Android aplicó dos veces un
+    tema superpuesto mientras la app arrancaba, y la app siguió en el mismo
+    proceso;
+  - con «No conservar actividades», mandarla al fondo: el sistema destruyó
+    la actividad, y la app lo notó en 10 ms y cerró su proceso.
 - **Un cuelgue que encontró el emulador, ya arreglado.** Una vez la app
   quedó trabada en la pantalla de inicio. Las pilas de los hilos mostraron
   la causa:
   - Android volvió a crear la actividad por un cambio de configuración que
-    el manifiesto no declaraba. Probablemente fue `assetsPaths`, que cambia
-    cuando el sistema aplica un tema superpuesto, como los colores
-    dinámicos, poco después de arrancar.
+    el manifiesto no declaraba: `assetsPaths`. Cambia cuando el sistema
+    aplica un tema superpuesto, como los colores dinámicos, y Android lo
+    hace poco después de encender. En el registro del sistema es el único
+    cambio no declarado que aparece mientras corre la app.
   - Antes de crearla de nuevo, Android destruye la anterior y espera a que
     termine la función principal de la app. Pero winit, la biblioteca de
     ventanas, ignora ese aviso. Cada uno esperaba al otro.
