@@ -1,0 +1,106 @@
+# Lector de prueba (Fase 0, experimento A)
+
+Una app mínima para medir el motor EPUB (Blitz + `colophon-layout`) en cada
+dispositivo y revisar a ojo cómo dibuja. Usa el mismo código en escritorio
+(una ventana de winit) y en Android (NativeActivity, sin Java). Sus pantallas
+también son páginas HTML que maqueta y dibuja Blitz: no depende de ningún
+framework de interfaz. El framework se elige en el experimento B.
+
+## Qué hace
+
+1. Al abrirse, mide en segundo plano con los libros incluidos:
+   - la primera página en frío;
+   - cada libro entero (maquetar y paginar todos los documentos);
+   - la memoria;
+   - el dibujo de 21 páginas con Vello en la CPU.
+2. Muestra los resultados. Lo que tiene un objetivo en el plan aparece en
+   verde si lo cumple y en rojo si no.
+3. Vello en la GPU se mide aparte, con un botón: si el controlador gráfico
+   falla, se cierra toda la app y ningún manejador de pánico lo puede
+   evitar.
+4. Después es un lector mínimo:
+   - Tocar a la derecha o deslizar avanza, tocar a la izquierda vuelve, y
+     tocar en el centro abre el menú.
+   - El menú ofrece tamaño de letra, tema (papel, sepia, noche), guiones,
+     justificado y cambio de libro. También muestra el CFI de la página.
+   - Al cambiar la letra, la página sigue empezando por el mismo texto.
+
+Teclado (escritorio):
+
+| Tecla | Acción |
+| --- | --- |
+| Flechas, Re Pág, Av Pág, espacio | Pasar páginas |
+| Escape | Volver |
+| Enter o M | Menú |
+| `+` / `-` | Tamaño de letra |
+| T | Tema |
+| H | Guiones |
+| J | Justificado |
+| B | Otro libro |
+| L | Leer |
+| G | Medir Vello en la GPU |
+| R | Repetir la medición |
+
+También se puede arrastrar un EPUB a la ventana. En Android, Atrás en la
+primera pantalla cierra la app.
+
+## Libros
+
+`books.txt` lista los libros incluidos, todos de dominio público (Standard
+Ebooks y Project Gutenberg). `tools/corpus/fetch.sh` los descarga en
+`corpus/`. Nada de eso entra al repositorio.
+
+## Escritorio
+
+```bash
+tools/corpus/fetch.sh
+```
+
+```bash
+cargo run --release -p colophon-spike-reader
+```
+
+Sin ventana, el programa mide y recorre las pantallas con un guion. Guarda
+una captura PNG de cada pantalla:
+
+```bash
+cargo run --release -p colophon-spike-reader -- --headless out/headless --size 1080x2400@2.625
+```
+
+`tools/desktop/package.sh DIR` arma una carpeta con el programa y sus libros
+para llevar a otra computadora.
+
+## Android
+
+```bash
+tools/android/build-apk.sh
+```
+
+El script arma `out/android/colophon-spike-reader.apk` sin Gradle, porque la
+app no tiene código Java:
+- `cargo-ndk` compila la biblioteca;
+- `aapt2` empaqueta el manifiesto, el ícono y los libros;
+- `zipalign` alinea la biblioteca a 16 KB, lo que exigen los teléfonos con
+  páginas de memoria de 16 KB;
+- `apksigner` firma con una clave de desarrollo, que se crea la primera vez.
+
+Necesita el SDK y el NDK de Android, un JDK, `cargo-ndk` y el target
+`aarch64-linux-android`. Los comentarios del script explican cómo los
+encuentra.
+
+`tools/android/smoke-test.sh` prueba un APK en un emulador o en un teléfono
+conectado con `adb`:
+- instala la app y espera la medición;
+- lee unas páginas y gira la pantalla;
+- sale y vuelve a entrar;
+- prueba la GPU;
+- guarda capturas y el registro.
+
+## CI
+
+`.github/workflows/ci.yml` hace dos cosas:
+- En cada push revisa el formato, corre clippy y los tests.
+- Si el mensaje del commit dice `[build]`:
+  - arma el APK y las versiones de Windows y Linux, y las deja como
+    artefactos para descargar;
+  - corre la prueba de Android en un emulador x86_64 (API 34, Pixel 6).

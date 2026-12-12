@@ -1,0 +1,3 @@
+# Shell scripts keep LF line endings, also in Windows checkouts (CI runs
+# them with Git Bash there).
+*.sh text eol=lf

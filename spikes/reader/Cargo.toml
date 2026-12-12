@@ -1,0 +1,50 @@
+[package]
+name = "colophon-spike-reader"
+description = "Phase 0, spike A: an EPUB reader and benchmark for desktop and Android"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib: the native library of the Android app (NativeActivity, no Java).
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "colophon-spike-reader"
+path = "src/main.rs"
+
+[features]
+default = ["gpu"]
+# Vello on the GPU (wgpu), measured against Vello on the CPU.
+gpu = ["dep:anyrender_vello"]
+# Skia on the CPU, measured too. Downloads prebuilt Skia binaries when building.
+skia = ["dep:anyrender_skia"]
+
+[dependencies]
+colophon-epub = { path = "../../crates/colophon-epub" }
+colophon-layout = { path = "../../crates/colophon-layout" }
+blitz-dom = { version = "=0.3.0-beta.7", default-features = false }
+blitz-html = "=0.3.0-beta.7"
+blitz-paint = { version = "=0.3.0-beta.7", default-features = false }
+blitz-traits = "=0.3.0-beta.7"
+anyrender = "0.16"
+anyrender_vello_cpu = "0.20"
+anyrender_vello = { version = "0.17", optional = true }
+anyrender_skia = { version = "0.14", optional = true }
+kurbo = "0.13"
+peniko = "0.6"
+winit = { version = "0.30", features = ["android-native-activity"] }
+softbuffer = "0.4"
+png = "0.18"
+log.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+libc = "0.2"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+
+[lints]
+workspace = true

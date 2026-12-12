@@ -1,0 +1,8 @@
+# Public-domain books the spike reader bundles (APK assets, desktop builds),
+# in the order the benchmark measures them: the first one gives the cold
+# first page. Paths are relative to the repository root, where
+# tools/corpus/fetch.sh downloads them.
+corpus/standardebooks/jane-austen_pride-and-prejudice.epub
+corpus/gutenberg/pg49836.epub
+corpus/standardebooks/herman-melville_moby-dick.epub
+corpus/gutenberg/pg2000.epub

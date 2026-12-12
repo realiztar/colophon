@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Builds the Phase 0 reader spike as an Android APK, without Gradle: the app
+# is a NativeActivity with no Java code, so the APK holds only the manifest,
+# the icon, the Rust library and the bundled public-domain books
+# (spikes/reader/books.txt, downloaded by tools/corpus/fetch.sh).
+#
+# Usage: tools/android/build-apk.sh [OUT_DIR]        (default: out/android)
+#
+# COLOPHON_ABIS lists the processors to build for, separated by spaces:
+# arm64-v8a (phones, the default) and x86_64 (the emulator).
+#
+# Needs the Android SDK (build-tools 35 or newer, any recent platform), the
+# NDK (r28 or newer), a JDK, cargo-ndk and the aarch64-linux-android Rust
+# target. The SDK comes from ANDROID_HOME (or ANDROID_SDK_ROOT); the NDK from
+# ANDROID_NDK_HOME, else the newest one inside the SDK.
+#
+# Signs with a development key, made on first use: COLOPHON_KEYSTORE
+# (default ~/.android/colophon-debug.keystore), password
+# COLOPHON_KEYSTORE_PASS (default "android"). Android only updates an app
+# signed with the same key: after a key change, uninstall the old build.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$root"
+mkdir -p "${1:-out/android}"
+out="$(cd "${1:-out/android}" && pwd)"
+
+spike=spikes/reader
+package=colophon-spike-reader
+lib="libcolophon_spike_reader.so"
+read -r -a abis <<< "${COLOPHON_ABIS:-arm64-v8a}"
+min_sdk=28
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+rust_target() {
+  case "$1" in
+    arm64-v8a) echo aarch64-linux-android ;;
+    x86_64) echo x86_64-linux-android ;;
+    *) die "unsupported ABI $1 (arm64-v8a, x86_64)" ;;
+  esac
+}
+
+# The newest entry of directory $1 whose name matches $2 and that holds $3.
+newest() {
+  local dir="$1" pattern="$2" needs="$3" path name names=()
+  for path in "$dir"/*; do
+    name="${path##*/}"
+    if [[ "$name" =~ $pattern && -e "$path/$needs" ]]; then
+      names+=("$name")
+    fi
+  done
+  if ((${#names[@]})); then
+    echo "$dir/$(printf '%s\n' "${names[@]}" | sort -V | tail -1)"
+  fi
+}
+
+# --- Tools -------------------------------------------------------------------
+
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+[[ -d "$sdk" ]] || die "set ANDROID_HOME to the Android SDK"
+build_tools="$(newest "$sdk/build-tools" '^[0-9.]+$' zipalign)"
+platform="$(newest "$sdk/platforms" '^android-[0-9]+$' android.jar)"
+[[ -n "$build_tools" ]] || die "no build-tools in $sdk"
+[[ -n "$platform" ]] || die "no platform in $sdk"
+ndk="${ANDROID_NDK_HOME:-}"
+[[ -d "$ndk" ]] || ndk="$(newest "$sdk/ndk" '^[0-9.]+$' source.properties)"
+[[ -d "$ndk" ]] || die "no Android NDK: install one or set ANDROID_NDK_HOME"
+export ANDROID_HOME="$sdk" ANDROID_NDK_HOME="$ndk"
+llvm="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
+command -v cargo-ndk > /dev/null || die "cargo-ndk is missing: cargo install cargo-ndk"
+command -v keytool > /dev/null || die "keytool is missing: install a JDK"
+echo "SDK $sdk"
+echo "    $(basename "$build_tools") build-tools, $(basename "$platform"), NDK $(basename "$ndk")"
+
+stage="$out/stage"
+rm -rf "$stage"
+mkdir -p "$stage/assets/books"
+
+# --- Library -----------------------------------------------------------------
+
+# Shown on the app's results screen, to tell builds apart.
+export COLOPHON_BUILD="${COLOPHON_BUILD:-$(git describe --always --dirty 2> /dev/null || echo unknown)}"
+echo "== library ($COLOPHON_BUILD) for ${abis[*]}"
+ndk_targets=()
+for abi in "${abis[@]}"; do
+  rust_target "$abi" > /dev/null
+  ndk_targets+=(-t "$abi")
+done
+cargo ndk "${ndk_targets[@]}" -P "$min_sdk" build --release -p "$package" --lib
+for abi in "${abis[@]}"; do
+  built="target/$(rust_target "$abi")/release/$lib"
+  mkdir -p "$stage/lib/$abi" "$out/symbols/$abi"
+  # The unstripped library turns addresses in a crash report into code lines.
+  cp "$built" "$out/symbols/$abi/$lib"
+  "$llvm/llvm-strip" --strip-all -o "$stage/lib/$abi/$lib" "$built"
+  # Android 15 and newer can run with 16 KB memory pages: every loadable
+  # segment must be aligned to them, or the app will not start there.
+  while read -r align; do
+    ((align >= 16384)) || die "$abi/$lib has a segment aligned to $align bytes, not 16 KB"
+  done < <("$llvm/llvm-readelf" -lW "$stage/lib/$abi/$lib" | awk '$1 == "LOAD" { print $NF }')
+done
+
+# --- Books -------------------------------------------------------------------
+
+echo "== books"
+mapfile -t books < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$spike/books.txt")
+for book in "${books[@]}"; do
+  if [[ ! -s "$book" ]]; then
+    tools/corpus/fetch.sh corpus
+    break
+  fi
+done
+n=0
+for book in "${books[@]}"; do
+  [[ -s "$book" ]] || die "missing $book"
+  n=$((n + 1))
+  # The app sorts the books by name: the number keeps this order.
+  cp "$book" "$stage/assets/books/$(printf '%02d' "$n")-$(basename "$book")"
+done
+ls -1 "$stage/assets/books"
+
+# --- Package -----------------------------------------------------------------
+
+echo "== package"
+version_code="$(git rev-list --count HEAD 2> /dev/null || echo 1)"
+"$build_tools/aapt2" compile --dir "$spike/android/res" -o "$stage/res.zip"
+# EPUB files are zip archives already: store them as they are (-0 epub).
+"$build_tools/aapt2" link -o "$stage/unaligned.apk" \
+  --manifest "$spike/android/AndroidManifest.xml" \
+  -I "$platform/android.jar" \
+  -A "$stage/assets" -0 epub \
+  --version-code "$version_code" \
+  --version-name "0.0.$version_code ($COLOPHON_BUILD)" \
+  "$stage/res.zip"
+# Stored, not compressed: Android maps the library straight from the APK
+# (extractNativeLibs="false"), once zipalign aligns it to 16 KB.
+(cd "$stage" && zip -q -0 -X -r unaligned.apk lib)
+"$build_tools/zipalign" -f -P 16 4 "$stage/unaligned.apk" "$stage/aligned.apk"
+
+# --- Signature ---------------------------------------------------------------
+
+keystore="${COLOPHON_KEYSTORE:-$HOME/.android/colophon-debug.keystore}"
+password="${COLOPHON_KEYSTORE_PASS:-android}"
+if [[ ! -s "$keystore" ]]; then
+  echo "== new development key: $keystore"
+  mkdir -p "$(dirname "$keystore")"
+  keytool -genkeypair -keystore "$keystore" -storepass "$password" -keypass "$password" \
+    -alias colophon -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Colophon development" \
+    > /dev/null
+fi
+apk="$out/$package.apk"
+"$build_tools/apksigner" sign --ks "$keystore" --ks-pass "pass:$password" --ks-key-alias colophon \
+  --v4-signing-enabled false --out "$apk" "$stage/aligned.apk"
+"$build_tools/apksigner" verify "$apk"
+"$build_tools/zipalign" -c -P 16 4 "$apk"
+
+echo "== $apk"
+echo "   $(du -h "$apk" | cut -f1), versionCode $version_code, sha256 $(sha256sum "$apk" | cut -c1-16)…"

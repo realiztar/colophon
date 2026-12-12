@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase 0 spike reader: a NativeActivity with no Java code. The Rust
+     library (lib/arm64-v8a/libcolophon_spike_reader.so) is the whole app.
+     tools/android/build-apk.sh builds the APK and sets its version. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.colophon.spike.reader">
+
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+
+    <!-- No permissions: the books travel inside the APK and nothing goes
+         to the network. -->
+
+    <application
+        android:label="Colophon A"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="false"
+        android:extractNativeLibs="false"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+
+        <!-- Lets simpleperf profile this release build without making it
+             debuggable. -->
+        <profileable android:shell="true" />
+
+        <!-- winit makes one event loop per process: the activity must never
+             be recreated, so it takes every configuration change itself and
+             there is only ever one instance. -->
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|fontWeightAdjustment">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="colophon_spike_reader" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
