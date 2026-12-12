@@ -613,9 +613,11 @@ impl Shelf {
         }
         self.live.record(now, started.elapsed());
         out.again = true;
-        // Judged once every cover is in: loading them is not the pace.
+        // Judged once every cover is in (loading them is not the pace) and
+        // with no book open (a click must not end with the books flat).
         if self.style == Style::Automatic
             && self.forced.is_none()
+            && self.hero.is_none()
             && self.covers_arrived >= self.count
             && let Some(gap) = gap
             && let Some(fps) = self.pace.push(gap.as_secs_f32() * 1000.0)
@@ -751,9 +753,16 @@ pub fn update_style(app: &App) {
             shelf.last_frame = None;
             shelf.pace.reset();
         }
+        if flat.is_some() {
+            // An open 3D book closes: back in 3D it is on the shelf again.
+            shelf.hero = None;
+        }
         (flat, changed)
     });
     app.set_shelf_flat(flat.is_some());
+    if flat.is_some() {
+        app.set_shelf_hero_open(false);
+    }
     if changed {
         log::info!("shelf: {}", flat.map_or("in 3D".to_string(), |f| format!("flat, {f:?}")));
         app.set_shelf_stats("".into());
