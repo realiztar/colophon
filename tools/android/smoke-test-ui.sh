@@ -258,10 +258,14 @@ wait_log "measuring" 60
 # The script waits for the 500 test covers, made once and kept.
 wait_log "thumbnails:" 300
 note "$(app_log | grep -F "thumbnails:" | sed 's/.*thumbnails:/first start: covers:/' | head -1)"
-# What the measurements look like: the scroll, the cover flying, the reader.
+# What the measurements look like (the scroll, the cover flying, the
+# reader), until the app shows its results: they stay up a few seconds.
 for i in 1 2 3 4 5 6 7; do
-  sleep 3
   shot "01-midiendo-$i"
+  for _ in 1 2 3 4; do
+    app_log | grep -qF "measured in" && break 2
+    sleep 0.5
+  done
 done
 wait_log "measured in" 900
 shot 02-resultados
@@ -285,11 +289,22 @@ if app_log | grep -F "name: Hola" > /dev/null; then
 else
   note "keys (input text): did NOT reach the field"
 fi
+adbkeyboard=""
 if [[ -n "${ADBKEYBOARD_APK:-}" && -f "$ADBKEYBOARD_APK" ]]; then
   adb install -r "$ADBKEYBOARD_APK" > /dev/null
+  # Its input method, as the installed APK names it (com.android.adbkeyboard/
+  # .AdbIME in the classic one); the system may take a moment to list it.
+  for _ in $(seq 10); do
+    adbkeyboard="$(adb shell ime list -a -s | tr -d '\r' | grep -i adbkeyboard | head -1 || true)"
+    [[ -z "$adbkeyboard" ]] || break
+    sleep 1
+  done
+  [[ -n "$adbkeyboard" ]] || note "input method text: not tested (ADBKeyboard's APK lists no input method)"
+fi
+if [[ -n "$adbkeyboard" ]]; then
   input_method="$(adb shell settings get secure default_input_method | tr -d '\r')"
-  adb shell ime enable com.android.adbkeyboard/.AdbIME > /dev/null
-  adb shell ime set com.android.adbkeyboard/.AdbIME > /dev/null
+  adb shell ime enable "$adbkeyboard" > /dev/null
+  adb shell ime set "$adbkeyboard" > /dev/null
   sleep 2
   text="ñandú ¿qué? ¡sí!"
   adb shell am broadcast -a ADB_INPUT_B64 --es msg "$(printf '%s' "$text" | base64 -w 0)" > /dev/null
@@ -303,7 +318,7 @@ if [[ -n "${ADBKEYBOARD_APK:-}" && -f "$ADBKEYBOARD_APK" ]]; then
   fi
   adb shell ime set "$input_method" > /dev/null
   input_method=""
-else
+elif [[ -z "${ADBKEYBOARD_APK:-}" ]]; then
   note "input method text: not tested (no ADBKEYBOARD_APK)"
 fi
 

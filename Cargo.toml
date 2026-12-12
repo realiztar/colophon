@@ -39,6 +39,12 @@ inherits = "release"
 lto = "fat"
 codegen-units = 1
 
+# Line numbers in panics are enough. Full debug info took target/ past
+# 40 GB with the three test apps, more than a CI runner's disk.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 # Dependencies (Stylo, Parley, Vello...) are far too slow unoptimized.
 opt-level = 2
+debug = false

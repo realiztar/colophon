@@ -46,7 +46,7 @@ impl DeviceInfo {
 
 /// How long an automatic run leaves its results on screen before it goes on
 /// ("ime") or quits ("exit"): long enough for a screenshot.
-pub const RESULTS_SHOWN: std::time::Duration = std::time::Duration::from_secs(4);
+pub const RESULTS_SHOWN: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// Whether to run the measurements on their own at start, for CI: the
 /// `COLOPHON_AUTORUN` variable on desktop ("exit" also quits when they end),
@@ -277,6 +277,42 @@ pub mod android {
         with_activity(app, "Activity.finish", |env, activity| {
             env.call_method(activity, jni_str!("finish"), jni_sig!(() -> void), &[])?.v()
         });
+    }
+
+    /// The system bars' size in pixels (left, top, right, bottom), which a
+    /// window drawn under translucent bars must keep clear of. Stable
+    /// insets: the bars as if shown, without the keyboard. `None` before the
+    /// window's first layout.
+    pub fn system_bar_insets(app: &AndroidApp) -> Option<[u32; 4]> {
+        with_activity(app, "WindowInsets", |env, activity| {
+            let window = env
+                .call_method(activity, jni_str!("getWindow"), jni_sig!(() -> android.view.Window), &[])?
+                .l()?;
+            let decor = env
+                .call_method(&window, jni_str!("getDecorView"), jni_sig!(() -> android.view.View), &[])?
+                .l()?;
+            let insets = env
+                .call_method(
+                    &decor,
+                    jni_str!("getRootWindowInsets"),
+                    jni_sig!(() -> android.view.WindowInsets),
+                    &[],
+                )?
+                .l()?;
+            if insets.is_null() {
+                return Ok(None);
+            }
+            let mut side = |name| -> jni::errors::Result<u32> {
+                Ok(u32::try_from(env.call_method(&insets, name, jni_sig!(() -> int), &[])?.i()?).unwrap_or(0))
+            };
+            Ok(Some([
+                side(jni_str!("getStableInsetLeft"))?,
+                side(jni_str!("getStableInsetTop"))?,
+                side(jni_str!("getStableInsetRight"))?,
+                side(jni_str!("getStableInsetBottom"))?,
+            ]))
+        })
+        .flatten()
     }
 
     /// Whether the user turned animations off (Accessibility, "Remove

@@ -22,6 +22,19 @@ on:
 permissions:
   contents: read
 
+# A push cancels the checks still running for the previous one on the same
+# branch: they are stale. Runs that build something ([build], [android],
+# [desktop] or by hand) each get a group of their own and always finish.
+concurrency:
+  group: >-
+    ci-${{ github.ref }}-${{
+      (github.event_name == 'workflow_dispatch' ||
+       contains(github.event.head_commit.message, '[build]') ||
+       contains(github.event.head_commit.message, '[android]') ||
+       contains(github.event.head_commit.message, '[desktop]'))
+      && github.sha || 'checks' }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -33,6 +46,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Debug builds of the three test apps (Skia, Stylo, Slint, Dioxus)
+      # need more than the runner's free disk: drop toolchains this job
+      # does not use.
+      - name: Disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL
+          df -h /
       # Skia links them on Linux.
       - name: Fontconfig and FreeType
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev
@@ -192,13 +212,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The classic ADBKeyboard.apk (newest release that has it), else
+          # the newest APK: a development build named its input method
+          # differently.
           url="$(gh api repos/senzhk/ADBKeyBoard/releases \
-            --jq '[.[].assets[] | select(.name | endswith(".apk")) | .browser_download_url][0]')"
+            --jq '[.[].assets[] | select(.name | endswith(".apk"))]
+              | (map(select(.name == "ADBKeyboard.apk")) + .)[0].browser_download_url')"
           mkdir -p out/adbkeyboard
           curl -fsSL -o out/adbkeyboard/ADBKeyboard.apk "$url"
           echo "$url"
           sha256sum out/adbkeyboard/ADBKeyboard.apk
           echo "ADBKEYBOARD_APK=$PWD/out/adbkeyboard/ADBKeyboard.apk" >> "$GITHUB_ENV"
+      # The tests put their screenshots in the log as small JPEGs: it is
+      # where the results are read from.
+      - name: ImageMagick
+        continue-on-error: true
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
