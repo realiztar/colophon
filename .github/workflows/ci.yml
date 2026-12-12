@@ -362,7 +362,9 @@ jobs:
           cargo test --release -p colophon-spike-books3d --test render --test curl \
             -- --nocapture --test-threads=1 2>&1 | tee out/books3d-d3d12.txt
           # Without a GPU the tests pass, skipped: here that is a failure.
-          if ! grep -q "^adapter: " out/books3d-d3d12.txt; then
+          # One test at a time, the adapter follows the first test's name.
+          if grep -q "no GPU adapter: skipped" out/books3d-d3d12.txt \
+            || ! grep -q "adapter: .*Dx12" out/books3d-d3d12.txt; then
             echo "::error::no Direct3D 12 adapter: the 3D books were not drawn"
             exit 1
           fi
