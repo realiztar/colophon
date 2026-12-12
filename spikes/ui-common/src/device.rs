@@ -196,7 +196,7 @@ mod win {
         GetSystemTimePreciseAsFileTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
     };
     use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-    use windows::core::w;
+    use windows::core::{PCWSTR, w};
 
     use super::{DeviceInfo, cores};
 
@@ -213,18 +213,31 @@ mod win {
     }
 
     /// "Windows 11 · 26100.2894": the version WinRT reports packs four
-    /// 16-bit numbers in one; Windows 11 is Windows 10 from build 22000 on.
+    /// 16-bit numbers in one; Windows 11 is Windows 10 from build 22000 on,
+    /// and the server editions share their builds.
     fn version() -> Option<String> {
         let packed: u64 =
             AnalyticsInfo::VersionInfo().ok()?.DeviceFamilyVersion().ok()?.to_string().parse().ok()?;
         let (build, revision) = ((packed >> 16) & 0xffff, packed & 0xffff);
-        let name = if build >= 22000 { "Windows 11" } else { "Windows 10" };
+        let server =
+            registry_string(w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), w!("InstallationType"))
+                .is_some_and(|kind| kind == "Server");
+        let name = match (server, build) {
+            (true, _) => "Windows Server",
+            (false, 22000..) => "Windows 11",
+            (false, _) => "Windows 10",
+        };
         Some(format!("{name} · {build}.{revision}"))
     }
 
     /// The processor's name, as the system's settings show it.
-    #[allow(unsafe_code)] // FFI: the registry.
     fn processor_name() -> Option<String> {
+        registry_string(w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"), w!("ProcessorNameString"))
+    }
+
+    /// A text value under HKEY_LOCAL_MACHINE, trimmed; `None` when empty.
+    #[allow(unsafe_code)] // FFI: the registry.
+    fn registry_string(key: PCWSTR, value: PCWSTR) -> Option<String> {
         let mut buffer = [0u16; 128];
         let mut size = std::mem::size_of_val(&buffer) as u32;
         // SAFETY: the buffer and its size in bytes match; RegGetValueW
@@ -232,8 +245,8 @@ mod win {
         unsafe {
             RegGetValueW(
                 HKEY_LOCAL_MACHINE,
-                w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"),
-                w!("ProcessorNameString"),
+                key,
+                value,
                 RRF_RT_REG_SZ,
                 None,
                 Some(buffer.as_mut_ptr().cast()),
@@ -243,8 +256,8 @@ mod win {
         .ok()
         .ok()?;
         let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-        let name = String::from_utf16_lossy(&buffer[..len]).trim().to_string();
-        (!name.is_empty()).then_some(name)
+        let text = String::from_utf16_lossy(&buffer[..len]).trim().to_string();
+        (!text.is_empty()).then_some(text)
     }
 
     #[allow(unsafe_code)] // FFI: GlobalMemoryStatusEx.
