@@ -35,8 +35,9 @@ fn main() -> Result<(), slint::PlatformError> {
 }
 
 fn init_log() {
+    // zbus tells of each D-Bus proxy it starts: noise.
     let mut logger = env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or("info,xml5ever=error,i_slint_core=debug"),
+        env_logger::Env::default().default_filter_or("info,xml5ever=error,i_slint_core=debug,zbus=warn"),
     );
     let to_file =
         cfg!(all(windows, not(debug_assertions))).then(|| device::log_file("colophon.log")).flatten();

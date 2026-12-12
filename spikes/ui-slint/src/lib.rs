@@ -178,6 +178,16 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
                 apply_system_colors(&app, colors);
             });
         });
+        // Saving battery lays the 3D books flat.
+        let weak = app.as_weak();
+        colophon_spike_ui::power::watch(move |saving| {
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if app.get_battery_saver() != saving {
+                    log::info!("battery saver: {}", if saving { "on" } else { "off" });
+                    app.set_battery_saver(saving);
+                }
+            });
+        });
     }
 
     if device::autorun().is_some() {
