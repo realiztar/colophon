@@ -194,8 +194,14 @@ para encontrar cierres y errores de Android, no para medir rendimiento.
 
 1. **Instalar el APK y mandarme una captura de los resultados.** Tarda
    menos de un minuto.
+   - Para instalarlo, abrí el archivo en el teléfono y permití instalar apps
+     desde el navegador o el gestor de archivos. Si Play Protect avisa que
+     no conoce la app, tocá «Instalar de todos modos»: está firmada con una
+     clave de desarrollo, no la de Google Play.
    - Después tocá «Probar Vello en la GPU» y mandame otra captura. Si la app
      se cierra, eso también es un resultado.
+   - Si la app se queda en la pantalla de inicio más de unos segundos,
+     avisame: es el cuelgue que arreglé, y querría saber si quedó algún caso.
    - Si podés, leé un rato y contame qué te parece la tipografía, los
      guiones y el paso de página.
 2. **La licencia del proyecto** (pregunta 5 del plan). Con Slint define qué

@@ -2,6 +2,8 @@
 # try (Android APK, Windows and Linux) and the Android emulator smoke test
 # run only when asked: by hand (workflow_dispatch, once this file is on the
 # default branch) or with "[build]" in the pushed commit's message.
+# "[android]" asks for the Android jobs alone, which saves the Windows
+# minutes GitHub bills twice.
 name: CI
 
 on:
