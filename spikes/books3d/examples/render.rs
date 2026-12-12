@@ -1,11 +1,14 @@
 //! Draws a few scenes of books into PNG files, to look at, and times a
-//! grid of many: `cargo run -p colophon-spike-books3d --example render -- OUT_DIR`.
+//! grid of many; then pages turning with a curl, timed too:
+//! `cargo run -p colophon-spike-books3d --example render -- OUT_DIR`.
 //!
 //! The covers are made up here: blocks of colour with a band and a mark in
-//! the top left corner, so a turned or mirrored cover shows.
+//! the top left corner, so a turned or mirrored cover shows. So are the
+//! pages: lines of grey "text" on paper.
 
 use std::time::Instant;
 
+use colophon_spike_books3d::curl::{PageCurl, Turn};
 use colophon_spike_books3d::offscreen::Gpu;
 use colophon_spike_books3d::{Book, Renderer, Scene};
 
@@ -143,5 +146,95 @@ fn main() {
         let per_frame = started.elapsed() / frames;
         println!("{count} books: {per_frame:?} a frame, {} MB on the GPU", renderer.memory() / (1024 * 1024));
         save(&gpu, &target, &out.join(format!("05-grid-{count}.png")));
+    }
+
+    curls(&gpu, &out);
+}
+
+const PAPER: [u8; 3] = [246, 241, 230];
+
+/// A page of `width` × `height`: a title block on the first, lines of
+/// "text" of uneven length, and the page's number as dots at the foot.
+fn page(number: usize, width: u32, height: u32) -> Vec<u8> {
+    let (w, h) = (width as f32, height as f32);
+    let margin = 0.1 * w;
+    let line = 0.032 * h;
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let (fx, fy) = (x as f32, y as f32);
+            let mut ink = false;
+            let mut accent = false;
+            if number == 1 && (0.1 * h..0.16 * h).contains(&fy) && (margin..w * 0.7).contains(&fx) {
+                accent = true;
+            }
+            let top = if number == 1 { 0.22 * h } else { 0.08 * h };
+            if fy > top && fy < 0.88 * h && fx > margin && fx < w - margin {
+                let row = ((fy - top) / line) as usize;
+                let within = (fy - top) % line;
+                // Each line ends somewhere of its own; a paragraph's last
+                // one, short.
+                let seed = (row * 7 + number * 13) % 11;
+                let end = if seed == 0 { 0.45 } else { 0.86 + 0.012 * seed as f32 };
+                ink = within > 0.3 * line && within < 0.72 * line && fx < margin + (w - 2.0 * margin) * end;
+            }
+            let dots = (0..number.min(5)).any(|i| {
+                let cx = w * 0.5 + (i as f32 - (number.min(5) as f32 - 1.0) / 2.0) * 0.03 * w;
+                (fx - cx).hypot(fy - 0.94 * h) < 0.008 * w
+            });
+            let [r, g, b] = if accent {
+                [150, 40, 50]
+            } else if ink || dots {
+                [70, 66, 60]
+            } else {
+                PAPER
+            };
+            pixels.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    pixels
+}
+
+/// Pages turning with a curl: frames of a forward turn and of one back,
+/// side by side in one picture; then the time a frame takes at a phone's
+/// page and a desktop's.
+fn curls(gpu: &Gpu, out: &std::path::Path) {
+    let format = colophon_spike_books3d::wgpu::TextureFormat::Rgba8Unorm;
+    let mut curl = PageCurl::new(&gpu.device, &gpu.queue, format);
+    let paper = PAPER.map(|c| f32::from(c) / 255.0);
+    let paper = [paper[0], paper[1], paper[2], 1.0];
+    let (width, height) = (300, 450);
+    curl.set_pages(&page(1, width, height), &page(2, width, height), width, height);
+    let target = gpu.target(width, height);
+    let view = target.create_view(&Default::default());
+    let frames: [(f32, bool); 6] =
+        [(0.12, true), (0.3, true), (0.5, true), (0.7, true), (0.9, true), (0.5, false)];
+    let gap = 12;
+    let strip_width = frames.len() as u32 * (width + gap) - gap;
+    let mut strip = image::RgbaImage::from_pixel(strip_width, height, image::Rgba([40, 40, 44, 255]));
+    for (i, &(progress, forward)) in frames.iter().enumerate() {
+        curl.render(&view, width, height, &Turn { progress, forward, paper, shadow: 0.45 });
+        let pixels = gpu.read(&target);
+        let frame = image::RgbaImage::from_raw(width, height, pixels).expect("a frame");
+        image::imageops::replace(&mut strip, &frame, i64::from(i as u32 * (width + gap)), 0);
+    }
+    let path = out.join("06-page-curl.png");
+    strip.save(&path).expect("PNG written");
+    println!("{}", path.display());
+
+    for (name, width, height) in [("phone", 1080, 2100), ("desktop", 900, 1200)] {
+        curl.set_pages(&page(3, width, height), &page(4, width, height), width, height);
+        let target = gpu.target(width, height);
+        let view = target.create_view(&Default::default());
+        let turn = |progress| Turn { progress, forward: true, paper, shadow: 0.45 };
+        curl.render(&view, width, height, &turn(0.0));
+        gpu.wait();
+        let frames = 20;
+        let started = Instant::now();
+        for frame in 0..frames {
+            curl.render(&view, width, height, &turn(frame as f32 / frames as f32));
+        }
+        gpu.wait();
+        println!("page curl, {name} page {width}×{height}: {:?} a frame", started.elapsed() / frames);
     }
 }
