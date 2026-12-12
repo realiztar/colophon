@@ -22,14 +22,18 @@
              debuggable. -->
         <profileable android:shell="true" />
 
-        <!-- winit makes one event loop per process: the activity must never
-             be recreated, so it takes every configuration change itself and
-             there is only ever one instance. -->
+        <!-- winit makes one event loop per process and does nothing when the
+             system destroys the activity: the activity must never be
+             recreated, so it takes every configuration change itself and
+             there is only ever one instance. assetsPaths covers theme
+             overlays, such as the system's dynamic colors, which Android may
+             apply just after it starts. If the system destroys the activity
+             anyway, the app ends its process (src/shell.rs). -->
         <activity
             android:name="android.app.NativeActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|fontWeightAdjustment">
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|grammaticalGender|fontWeightAdjustment|assetsPaths">
             <meta-data
                 android:name="android.app.lib_name"
                 android:value="colophon_spike_reader" />

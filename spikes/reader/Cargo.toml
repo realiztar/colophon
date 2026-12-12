@@ -42,6 +42,9 @@ log.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
+# The same version as android-activity's, to ask the activity whether the
+# system destroyed it.
+jni = "0.22"
 libc = "0.2"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]

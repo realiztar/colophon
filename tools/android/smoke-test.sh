@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Smoke test of the spike reader on a running emulator (or a connected
 # phone): installs the APK, waits for the benchmark, reads a few pages,
-# rotates, leaves with back and opens the app again, tries Vello on the GPU,
-# then starts the app cold a few more times. Saves screenshots and the log
-# in OUT_DIR, and when it fails, the stacks of the app's threads. Fails when
-# the app crashes, panics or stops answering; a GPU failure is only
-# reported, since the emulator's GPU says little about a phone's.
+# rotates, switches the system to the dark theme and to another navigation
+# bar, leaves with back and opens the app again, tries Vello on the GPU,
+# has the system destroy the activity, then starts the app cold a few more
+# times. Saves screenshots and the logs in OUT_DIR, and when it fails, the
+# stacks of the app's threads. Fails when the app crashes, panics, stops
+# answering or gets recreated; a GPU failure is only reported, since the
+# emulator's GPU says little about a phone's. Puts back the settings it
+# changes.
 #
 # Usage: tools/android/smoke-test.sh APK OUT_DIR
 set -euo pipefail
@@ -26,10 +29,16 @@ running() {
   adb shell pidof "$package" > /dev/null 2>&1
 }
 
+# The app's process id, empty when it does not run.
+pid() {
+  adb shell pidof "$package" 2> /dev/null | tr -d '\r' || true
+}
+
 # Waits up to $2 seconds for the app's log to say $1.
 wait_log() {
-  local text="$1" seconds="$2" log
+  local text="$1" seconds="$2" log stopped=0
   for _ in $(seq "$seconds"); do
+    running || stopped=$((stopped + 1))
     log="$(adb logcat -d -s 'colophon:*')"
     if grep -F "$text" <<< "$log" > /dev/null; then
       return 0
@@ -38,10 +47,12 @@ wait_log() {
       echo "the app panicked while waiting for: $text" >&2
       return 1
     fi
-    running || {
+    # The last lines of a process can reach the log just after it ends:
+    # read it once more before giving up.
+    if ((stopped > 1)); then
       echo "the app stopped while waiting for: $text" >&2
       return 1
-    }
+    fi
     sleep 1
   done
   echo "timed out after $seconds s waiting for: $text" >&2
@@ -96,6 +107,10 @@ no_crash() {
 save_logs() {
   adb logcat -d > "$out/logcat.txt" 2>&1 || true
   adb logcat -d -s 'colophon:*' > "$out/colophon.txt" 2>&1 || true
+  # What the system did with the app (processes started and ended, activities
+  # created, recreated and destroyed) and the configuration changes, with
+  # the bits that changed (android.content.pm.ActivityInfo.CONFIG_*).
+  adb logcat -d -b events 2> /dev/null | grep -E "configuration_changed|$package" > "$out/events.txt" || true
 }
 
 # What the app was doing when the test failed: the stack of each of its
@@ -120,7 +135,7 @@ publish() {
   cat "$out/colophon.txt"
   echo "END-APP-LOG"
   local file
-  for file in threads process; do
+  for file in events threads process; do
     [[ -s "$out/$file.txt" ]] || continue
     echo "::group::$file.txt"
     cat "$out/$file.txt"
@@ -140,6 +155,23 @@ publish() {
   done
 }
 
+# Settings the test changes, as they were, to put back at the end.
+rotation=""
+night=""
+navbar=""
+destroying=""
+
+restore() {
+  [[ -z "$destroying" ]] || adb shell settings put global always_finish_activities 0 || true
+  [[ -z "$navbar" ]] || adb shell cmd overlay enable-exclusive --category "$navbar" || true
+  case "$night" in
+    yes | no | auto) adb shell cmd uimode night "$night" > /dev/null || true ;;
+  esac
+  case "$rotation" in
+    free* | lock*) adb shell wm user-rotation "$rotation" || true ;;
+  esac
+}
+
 finish() {
   local status=$?
   if ((status != 0)); then
@@ -147,11 +179,13 @@ finish() {
     state
     diagnose
   fi
+  restore
   save_logs
   publish
 }
 trap finish EXIT
 
+rotation="$(adb shell wm user-rotation 2> /dev/null | tr -d '\r' || true)"
 rotate 0
 adb install -r "$apk"
 adb logcat -c
@@ -195,9 +229,53 @@ running || {
   exit 1
 }
 
+echo "== configuration changes"
+# The activity takes every configuration change itself: the system must
+# not recreate it, since winit cannot make a second event loop. The dark
+# theme changes uiMode. Another navigation bar is a theme overlay, like the
+# system's dynamic colors, and changes assetsPaths.
+before="$(pid)"
+night="$(adb shell cmd uimode night 2> /dev/null | tr -d '\r' | sed -n 's/^Night mode: //p' || true)"
+case "$night" in
+  yes) adb shell cmd uimode night no ;;
+  no | auto) adb shell cmd uimode night yes ;;
+  *) echo "night mode is \"$night\": left as it is" ;;
+esac
+sleep 3
+case "$night" in
+  yes | no | auto) adb shell cmd uimode night "$night" ;;
+esac
+navbars="$(adb shell cmd overlay list android | tr -d '\r' | grep -F ".navbar." || true)"
+current="$(sed -n 's/^ *\[x\] *//p' <<< "$navbars" | head -n 1)"
+if [[ "$current" == *threebutton ]]; then
+  other=com.android.internal.systemui.navbar.gestural
+else
+  other=com.android.internal.systemui.navbar.threebutton
+fi
+if [[ -n "$current" ]] && grep -F "$other" <<< "$navbars" > /dev/null; then
+  echo "navigation bar: $current, then $other"
+  navbar="$current"
+  adb shell cmd overlay enable-exclusive --category "$other" || echo "could not switch to $other"
+  sleep 4
+  shot 09-otra-barra
+  adb shell cmd overlay enable-exclusive --category "$current"
+  navbar=""
+  sleep 4
+else
+  echo "no other navigation bar to switch to: $navbars"
+fi
+after="$(pid)"
+if [[ "$after" != "$before" ]]; then
+  echo "the system recreated the app: process ${before:-none}, now ${after:-none}" >&2
+  exit 1
+fi
+own_focus
+key KEYCODE_T # the next theme: the app still answers
+wait_log "Some(Theme)" 15
+
 echo "== back, twice: to the results, then out of the app"
 key KEYCODE_BACK
-shot 09-resultados-otra-vez
+shot 10-resultados-otra-vez
 key KEYCODE_BACK
 sleep 2
 if running; then
@@ -213,18 +291,47 @@ adb shell am start -W -n "$activity"
 wait_log "bundled books" 60
 wait_log "first frame" 120
 wait_log "benchmark done" 900
-shot 10-de-nuevo
+shot 11-de-nuevo
 no_crash
 
 echo "== Vello on the GPU"
 own_focus
 key KEYCODE_G
 if wait_log "measured: Vello GPU" 600; then
-  shot 11-gpu
+  shot 12-gpu
   adb logcat -d -s 'colophon:*' | grep -F "Vello GPU:" | tee "$out/gpu.txt"
 else
   echo "the GPU test did not finish (see logcat.txt)" | tee "$out/gpu.txt"
 fi
+
+echo "== destroyed activity"
+# With "Don't keep activities", the system destroys the activity once it is
+# in the background, and Android waits in onDestroy until the app's main
+# function returns. The app must end its process rather than hang. The
+# setting may only take effect after a reboot: then it is only reported.
+destroyed() {
+  adb logcat -d -b events | grep -F "wm_destroy_activity" | grep -cF "$package" || true
+}
+earlier="$(destroyed)"
+destroying=1
+adb shell settings put global always_finish_activities 1
+adb logcat -c
+key KEYCODE_HOME
+sleep 5
+if (($(destroyed) > earlier)); then
+  wait_log "activity destroyed" 30
+  sleep 2
+  if running; then
+    echo "the app still runs after the system destroyed its activity" >&2
+    exit 1
+  fi
+  echo "the system destroyed the activity and the app ended its process"
+else
+  echo "the system did not destroy the activity: \"Don't keep activities\" did not take effect"
+fi
+adb shell settings put global always_finish_activities 0
+destroying=""
+no_crash
 
 echo "== cold starts"
 # A start once drew nothing on the emulator: start it a few more times, so

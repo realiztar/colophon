@@ -738,6 +738,7 @@ dependencies = [
  "colophon-epub",
  "colophon-layout",
  "env_logger",
+ "jni",
  "kurbo",
  "libc",
  "log",

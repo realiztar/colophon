@@ -107,11 +107,17 @@ muestran nombres de funciones.
 conectado con `adb`:
 - instala la app y espera la medición;
 - lee unas páginas y gira la pantalla;
+- pasa el sistema al tema oscuro y a otra barra de navegación: la app tiene
+  que seguir en el mismo proceso, sin que Android la vuelva a crear;
 - sale y vuelve a entrar;
 - prueba la GPU;
+- con «No conservar actividades», manda la app al fondo: si el sistema
+  destruye la actividad, la app tiene que cerrar su proceso, no trabarse;
 - la arranca varias veces más, en frío;
-- guarda capturas y el registro;
-- si falla, guarda también la pila de cada hilo de la app.
+- guarda capturas, el registro de la app y lo que hizo el sistema con ella
+  (`events.txt`);
+- si falla, guarda también la pila de cada hilo de la app;
+- al final, vuelve a dejar la configuración del dispositivo como estaba.
 
 ## CI
 
