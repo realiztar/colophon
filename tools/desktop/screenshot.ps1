@@ -1,7 +1,7 @@
-# Saves a screenshot as a JPEG small enough to print in a CI log: of the
-# main window of the process named PROCESS when it has one (moved inside
-# the screen first if it sticks out), of the whole screen otherwise. Wider
-# pictures are scaled down to WIDTH pixels.
+# Saves a screenshot as a JPEG small enough to print in a CI log: of what
+# the main window of the process named PROCESS shows, even under other
+# windows, when it has one; of the whole screen otherwise. Wider pictures
+# are scaled down to WIDTH pixels.
 #
 # Usage: powershell -File tools/desktop/screenshot.ps1 OUT.jpg [PROCESS] [WIDTH]
 param(
@@ -13,48 +13,42 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -Namespace Smoke -Name Window -MemberDefinition @'
 public struct RECT { public int Left, Top, Right, Bottom; }
-[DllImport("dwmapi.dll")]
-public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out RECT rect, int size);
 [DllImport("user32.dll")]
-public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+public static extern bool GetClientRect(IntPtr window, out RECT rect);
+[DllImport("user32.dll")]
+public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
 '@
 
-# The window's frame as drawn, without the invisible borders for resizing.
-function Get-Frame([IntPtr]$window) {
-    $rect = New-Object Smoke.Window+RECT
-    $DWMWA_EXTENDED_FRAME_BOUNDS = 9
-    if ([Smoke.Window]::DwmGetWindowAttribute($window, $DWMWA_EXTENDED_FRAME_BOUNDS, [ref]$rect, 16) -ne 0) {
-        return $null
-    }
-    [System.Drawing.Rectangle]::FromLTRB($rect.Left, $rect.Top, $rect.Right, $rect.Bottom)
-}
-
-$screen = [System.Windows.Forms.Screen]::PrimaryScreen
-$area = $screen.Bounds
+$shot = $null
 if ($Process) {
     $window = Get-Process -Name $Process -ErrorAction SilentlyContinue |
         Where-Object MainWindowHandle -ne 0 | Select-Object -First 1 -ExpandProperty MainWindowHandle
-    if ($window) {
-        $frame = Get-Frame $window
-        if ($frame -and -not $screen.WorkingArea.Contains($frame)) {
-            $SWP_NOSIZE_NOZORDER_NOACTIVATE = 0x15
-            [void][Smoke.Window]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 0, 0, $SWP_NOSIZE_NOZORDER_NOACTIVATE)
-            Start-Sleep -Milliseconds 500
-            $frame = Get-Frame $window
-        }
-        if ($frame) {
-            $area = [System.Drawing.Rectangle]::Intersect($frame, $screen.Bounds)
+    $client = New-Object Smoke.Window+RECT
+    if ($window -and [Smoke.Window]::GetClientRect($window, [ref]$client) -and $client.Right -gt 0 -and $client.Bottom -gt 0) {
+        # The window paints itself into the bitmap: other windows over it
+        # do not matter. PW_CLIENTONLY | PW_RENDERFULLCONTENT, the second
+        # for windows a GPU draws.
+        $shot = New-Object System.Drawing.Bitmap $client.Right, $client.Bottom
+        $graphics = [System.Drawing.Graphics]::FromImage($shot)
+        $dc = $graphics.GetHdc()
+        $painted = [Smoke.Window]::PrintWindow($window, $dc, 3)
+        $graphics.ReleaseHdc($dc)
+        $graphics.Dispose()
+        if (-not $painted) {
+            $shot = $null
         }
     }
 }
+if (-not $shot) {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    $graphics = [System.Drawing.Graphics]::FromImage($shot)
+    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $graphics.Dispose()
+}
 
-$shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
-$graphics = [System.Drawing.Graphics]::FromImage($shot)
-$graphics.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-$graphics.Dispose()
-
-if ($area.Width -gt $Width) {
-    $scaled = New-Object System.Drawing.Bitmap $Width, ([int]($area.Height * $Width / $area.Width))
+if ($shot.Width -gt $Width) {
+    $scaled = New-Object System.Drawing.Bitmap $Width, ([int]($shot.Height * $Width / $shot.Width))
     $graphics = [System.Drawing.Graphics]::FromImage($scaled)
     $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
     $graphics.DrawImage($shot, 0, 0, $scaled.Width, $scaled.Height)

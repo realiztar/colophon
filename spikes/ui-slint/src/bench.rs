@@ -36,6 +36,12 @@ pub fn start(app: &App) {
 async fn run(weak: slint::Weak<App>) {
     let started = Instant::now();
     log::info!("measuring");
+    // Skia draws on the CPU when no GPU will do (a virtual machine, a
+    // missing driver): Slint then tells nothing of its frames.
+    if with_state(|s| s.first_frame_seen) == Some(false) {
+        log::warn!("renderer: no frame notices, so Skia draws on the CPU; frame times can't be measured");
+        with_state(|s| s.report.framework = "Slint 1.19.1 · Skia (CPU)".into());
+    }
     let spanish = with_state(|s| s.lang.is_spanish()).unwrap_or(true);
     let say = |es: &str, en: &str| {
         if let Some(app) = weak.upgrade() {

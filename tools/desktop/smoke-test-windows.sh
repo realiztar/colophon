@@ -4,7 +4,7 @@
 # program the way a person would, from a copy of its folder, lets it
 # measure itself and quit, and prints what to look at first: whether it
 # starts and quits cleanly, how it draws, its measurements, which runtime
-# DLLs it needs and loads, and screenshots.
+# DLLs it needs and loads, and screenshots of its window.
 #
 # Saves the screenshots (JPEG) and the program's log in OUT_DIR, and prints
 # them too, the way tools/android/smoke-test-ui.sh does, so the job's log
@@ -95,8 +95,10 @@ started=$SECONDS
 COLOPHON_AUTORUN=exit COLOPHON_WINDOW=900x640 "$exe" &
 app=$!
 
-if wait_log "first frame" 120; then
-  echo "first frame after $((SECONDS - started)) s"
+# The measurements start a moment after the window shows. A first frame
+# is logged only when Skia draws on the GPU: the runner has none.
+if wait_log "measuring" 120; then
+  echo "measuring after $((SECONDS - started)) s"
   sleep 2
   shot inicio
   echo "Runtime and graphics DLLs it loaded:"
