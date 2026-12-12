@@ -275,11 +275,15 @@ mod android {
         app().is_some_and(|app| app.config().ui_mode_night() == UiModeNight::Yes)
     }
 
-    /// The window's content area without the system bars, in pixels: left,
-    /// top, right and bottom insets. winit leaves Android's insets to the
-    /// app, and NativeActivity draws under the bars.
+    /// The system bars' insets in pixels: left, top, right and bottom.
+    /// winit leaves them to the app, and the window draws under the
+    /// translucent bars. The activity's content area is the fallback before
+    /// the first layout, but it covers the whole window, bars included.
     pub fn insets(width: u32, height: u32) -> [u32; 4] {
         let Some(app) = app() else { return [0; 4] };
+        if let Some(insets) = device::android::system_bar_insets(app) {
+            return insets;
+        }
         let rect = app.content_rect();
         if rect.right <= rect.left || rect.bottom <= rect.top {
             return [0; 4];

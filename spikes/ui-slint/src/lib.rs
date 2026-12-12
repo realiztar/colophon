@@ -517,7 +517,18 @@ fn apply_system_colors(app: &App, colors: SystemColors) {
 /// Records frames for the measurements, and the first one for the start.
 fn watch_frames(app: &App) {
     let draw_start = Cell::new(None::<Instant>);
-    let result = app.window().set_rendering_notifier(move |state, _| match state {
+    let result = app.window().set_rendering_notifier(move |state, graphics_api| match state {
+        RenderingState::RenderingSetup => {
+            // The Skia surface Slint picked: wgpu first (Vulkan, or
+            // Direct3D 12 on Windows), then OpenGL.
+            let api = match graphics_api {
+                slint::GraphicsAPI::NativeOpenGL { .. } => "OpenGL",
+                _ if cfg!(windows) => "wgpu, Direct3D 12",
+                _ => "wgpu, Vulkan",
+            };
+            log::info!("renderer: Skia on {api}");
+            with_state(|s| s.report.framework = format!("Slint 1.19.1 · Skia ({api})"));
+        }
         RenderingState::BeforeRendering => draw_start.set(Some(Instant::now())),
         RenderingState::AfterRendering => {
             let now = Instant::now();
@@ -635,7 +646,7 @@ fn android_main(android: slint::android::AndroidApp) {
         cache,
         started,
         colors: SystemColors { accent, prefers_dark: None },
-        framework: "Slint 1.19.1 · Skia (GL)".into(),
+        framework: "Slint 1.19.1 · Skia".into(),
         window: None,
     };
     if let Err(e) = run(launch) {
