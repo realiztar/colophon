@@ -25,6 +25,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Skia links them on Linux.
+      - name: Fontconfig and FreeType
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev
       - name: Rust (the release rust-toolchain.toml names)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -95,9 +98,10 @@ jobs:
           key: colophon-debug-keystore-v1
       - name: APK for phones (arm64-v8a)
         run: tools/android/build-apk.sh out/android
-      # Only for the smoke test: the release profile compiles faster than dist.
+      # Only for the smoke test: the release profile compiles faster than dist,
+      # and the symbol table names functions in the stacks of a stuck app.
       - name: APK for the emulator (x86_64)
-        run: COLOPHON_ABIS=x86_64 COLOPHON_PROFILE=release tools/android/build-apk.sh out/android-x86_64
+        run: COLOPHON_ABIS=x86_64 COLOPHON_PROFILE=release COLOPHON_STRIP=debug tools/android/build-apk.sh out/android-x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: colophon-spike-reader-android
@@ -168,6 +172,10 @@ jobs:
         with:
           name: books
           path: .
+      # Skia links them on Linux.
+      - name: Fontconfig and FreeType
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev
       - name: Rust (the release rust-toolchain.toml names)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2

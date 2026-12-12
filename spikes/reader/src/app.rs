@@ -113,8 +113,11 @@ impl App {
     /// With `notify`, the benchmark starts in a thread as soon as the window
     /// size is known; without it (headless), call [`App::set_report`].
     pub fn new(books: Vec<BookSource>, device: DeviceInfo, notify: Option<Notify>, started: Instant) -> Self {
+        let t = Instant::now();
+        let fonts = colophon_layout::font_context();
+        log::info!("system fonts in {:.0} ms", ms(t));
         Self {
-            fonts: colophon_layout::font_context(),
+            fonts,
             books,
             device,
             notify,
@@ -452,7 +455,9 @@ impl App {
             }
         }
         if self.first_frame_ms.is_none() {
-            self.first_frame_ms = Some(ms(self.started));
+            let frame = ms(self.started);
+            log::info!("first frame in {frame:.0} ms");
+            self.first_frame_ms = Some(frame);
         }
         &self.frame
     }
