@@ -31,8 +31,14 @@ env_logger = { version = "0.11", default-features = false, features = ["auto-col
 slint = { version = "=1.19.1", default-features = false, features = ["unstable-wgpu-30"] }
 colophon-spike-books3d = { path = "../books3d" }
 
+[target.'cfg(windows)'.dependencies]
+# The installer and its updates: Setup.exe and the releases on GitHub.
+velopack = "=1.2.161"
+
 [build-dependencies]
 slint-build = "=1.19.1"
+# The program's icon in Windows' Explorer and taskbar.
+winresource = "0.1"
 
 [lints]
 workspace = true

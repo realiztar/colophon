@@ -5,8 +5,10 @@
 # tag in the first line of the pushed commit's message. "[build]" asks for
 # all of them; "[android]" for the Android jobs alone, which saves the
 # Windows minutes GitHub bills twice; "[desktop]" for the Windows and Linux
-# ones; "[windows]" for Windows alone. A tag elsewhere in the message, say in
-# its explanation, asks for nothing.
+# ones; "[windows]" for Windows alone. "[release]" builds for Windows and
+# publishes the build as a GitHub release: Setup.exe, which installs the
+# app, and the packages the installed app updates itself from. A tag
+# elsewhere in the message, say in its explanation, asks for nothing.
 #
 # They build experiment B's Slint test app (spikes/ui-slint). Run by hand,
 # they also build the Dioxus Native one (spikes/ui-dioxus) and experiment
@@ -35,7 +37,8 @@ concurrency:
        contains(github.event.head_commit.message, '[build]') ||
        contains(github.event.head_commit.message, '[android]') ||
        contains(github.event.head_commit.message, '[desktop]') ||
-       contains(github.event.head_commit.message, '[windows]'))
+       contains(github.event.head_commit.message, '[windows]') ||
+       contains(github.event.head_commit.message, '[release]'))
       && github.sha || 'checks' }}
   cancel-in-progress: true
 
@@ -79,12 +82,14 @@ jobs:
       contains(github.event.head_commit.message, '[build]') ||
       contains(github.event.head_commit.message, '[android]') ||
       contains(github.event.head_commit.message, '[desktop]') ||
-      contains(github.event.head_commit.message, '[windows]')
+      contains(github.event.head_commit.message, '[windows]') ||
+      contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
       build-android: ${{ steps.spikes.outputs.build-android }}
       build-desktop: ${{ steps.spikes.outputs.build-desktop }}
+      release: ${{ steps.spikes.outputs.release }}
       android: ${{ steps.spikes.outputs.android }}
       desktop: ${{ steps.spikes.outputs.desktop }}
     steps:
@@ -98,7 +103,10 @@ jobs:
           asked() { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$subject" == *"[$1]"* ]]; }
           android=false desktop=false systems=()
           if asked build || asked android; then android=true; fi
-          if asked build || asked desktop || asked windows; then
+          release=false
+          if [[ "$subject" == *"[release]"* ]]; then release=true; fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if asked build || asked desktop || asked windows || [[ $release == true ]]; then
             systems+=('{"os": "windows-latest", "system": "Windows"}')
           fi
           if asked build || asked desktop; then
@@ -368,3 +376,44 @@ jobs:
             echo "::error::no Direct3D 12 adapter: the 3D books were not drawn"
             exit 1
           fi
+
+  # Setup.exe and the update packages (Velopack), published as a GitHub
+  # pre-release from the Windows build: the installed app finds the
+  # newest one in Settings, "Check for updates".
+  release:
+    name: Release (Windows installer)
+    needs: [books, desktop]
+    if: needs.books.outputs.release == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: colophon-spike-slint-windows
+          path: out/colophon-spike-slint-windows
+      - name: Velopack's packer
+        run: dotnet tool install -g vpk --version 1.2.161
+      # The newest release, if there is one, so that updates from it can
+      # download only what changed.
+      - name: The release before
+        run: vpk download github --repoUrl "$REPO_URL" --token "$GH_TOKEN" --pre || echo "no release before"
+      - name: Setup.exe and the update packages
+        run: >-
+          vpk pack --packId Colophon --packVersion "$VERSION" --packTitle Colophon
+          --packAuthors Colophon --packDir out/colophon-spike-slint-windows
+          --mainExe colophon-spike-slint.exe --icon assets/icon/colophon.ico
+      - name: Publish
+        run: >-
+          vpk upload github --repoUrl "$REPO_URL" --token "$GH_TOKEN" --publish --pre
+          --releaseName "Colophon $VERSION (prueba)" --tag "v$VERSION"
+          --targetCommitish "$GITHUB_SHA"

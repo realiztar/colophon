@@ -140,3 +140,9 @@ msgstr "Planos"
 
 msgid "Automatic lays them flat when 3D runs slow. Reduce motion and battery saver lay them flat too."
 msgstr "En automático quedan planos si el 3D va lento. Con «Reducir movimiento» o el ahorro de batería, también."
+
+msgid "Updates"
+msgstr "Actualizaciones"
+
+msgid "Check for updates"
+msgstr "Buscar actualizaciones"

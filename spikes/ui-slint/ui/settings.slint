@@ -3,7 +3,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Segmented, SettingRow, SectionTitle, Slider, Switch, TextField } from "widgets.slint";
+import { FilledButton, Segmented, SettingRow, SectionTitle, Slider, Switch, TextField } from "widgets.slint";
 
 export struct Swatch {
     paper: color,
@@ -25,6 +25,11 @@ export component Settings inherits Rectangle {
     in property <bool> shelf-enabled;
     in-out property <int> shelf-style;
     in-out property <float> font-size;
+    // The app installed with Setup.exe updates itself when asked (Windows).
+    in property <bool> updates-shown;
+    in property <bool> updating;
+    in property <string> update-status;
+    callback check-updates();
     callback language-changed(int);
     callback system-color-changed(bool);
     callback reading-changed();
@@ -121,6 +126,23 @@ export component Settings inherits Rectangle {
                 font-size: 13px;
                 color: Theme.s.on-surface-variant;
                 wrap: word-wrap;
+            }
+
+            if updates-shown: SectionTitle { text: @tr("Updates"); }
+            if updates-shown: HorizontalLayout {
+                spacing: 16px;
+                FilledButton {
+                    text: @tr("Check for updates");
+                    enabled: !root.updating;
+                    clicked => { root.check-updates(); }
+                }
+                Text {
+                    text: root.update-status;
+                    font-size: 13px;
+                    color: Theme.s.on-surface-variant;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
             }
 
             SectionTitle { text: @tr("Reading"); }

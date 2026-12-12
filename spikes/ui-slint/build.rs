@@ -7,4 +7,14 @@ fn main() {
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config).expect("the Slint UI compiles");
     println!("cargo:rerun-if-env-changed=COLOPHON_BUILD");
+
+    // Colophon's icon on the program, for Explorer, the taskbar and the
+    // shortcuts Setup.exe makes.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let icon = "../../assets/icon/colophon.ico";
+        println!("cargo:rerun-if-changed={icon}");
+        let mut res = winresource::WindowsResource::new();
+        res.set_icon(icon).set("FileDescription", "Colophon").set("ProductName", "Colophon");
+        res.compile().expect("the program's icon");
+    }
 }
