@@ -30,12 +30,13 @@ jni = "0.22"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Already there for the screen reader (AccessKit); the blocking API is enough
-# for the portal's colors.
+# for the portal's colors and power profile.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Foundation",
+  "System_Power",
   "System_Profile",
   "UI_ViewManagement",
   "Win32_System_ProcessStatus",

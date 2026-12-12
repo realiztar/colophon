@@ -70,7 +70,10 @@ agranda, y un clic abre el libro. El subtítulo de la pestaña dice por qué
 están planos. Quedan planos:
 
 - si Slint no consiguió wgpu (una computadora sin Vulkan ni Direct3D 12);
-- con "Reducir movimiento" o con el ahorro de batería de la computadora;
+- con "Reducir movimiento" o con el ahorro de batería de la computadora: en
+  Windows, el ahorro de energía (antes, ahorro de batería); en Linux, el
+  perfil de energía "ahorro de energía", que avisa el portal de escritorio
+  (XDG). La app se entera cuando cambia;
 - si en Ajustes, "Libros en 3D", se eligió "Planos";
 - en "Automático" (lo que viene elegido), si el 3D va lento: mientras los
   libros se mueven, la app junta 60 cuadros, y si el del medio tardó más de

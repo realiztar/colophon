@@ -10,6 +10,7 @@ pub mod device;
 pub mod frames;
 pub mod loader;
 pub mod pages;
+pub mod power;
 pub mod report;
 pub mod strings;
 pub mod worker;
