@@ -69,3 +69,28 @@ En una máquina sin placa de video (Linux con lavapipe, que dibuja con el
 procesador, 4 núcleos, ventana de 1100×760) da unos 35 fps con 12, 30 o 100
 libros y 51 MB de memoria de video con 100. Son números de una GPU por
 software: los de una placa de video de verdad faltan.
+
+## Pasar la página
+
+`src/curl.rs` y `src/curl.wgsl` curvan la página al pasarla, como el
+papel. Pasada una línea de doblez, la hoja se enrolla sobre un cilindro que
+cruza la página. Lo que ya pasó por arriba queda dado vuelta, con la letra
+apenas transparentada, y deja ver la página siguiente con una sombra suave.
+Es una sola pasada que calcula cada píxel con dos texturas: la página que
+se va y la que llega.
+
+- Hacia adelante se levanta primero la esquina de abajo a la derecha, y el
+  doblez se endereza mientras cruza.
+- Hacia atrás es lo mismo al revés: la página anterior vuelve desde la
+  izquierda.
+- Los bordes se suavizan sin *multisampling*: cada píxel calcula cuánto lo
+  cubre la hoja.
+
+El ejemplo dibuja cinco momentos de una vuelta y uno hacia atrás en
+`06-page-curl.png`, y mide cada cuadro. Con lavapipe tarda 15 ms con una
+página de teléfono (1080×2100) y 8 ms con una de escritorio (900×1200).
+
+Los tests de `tests/curl.rs` revisan que la vuelta empiece en la página que
+se va y termine en la que llega. También que a mitad de camino se vean el
+dorso de la hoja y la sombra, y que hacia atrás la página entre desde la
+izquierda.

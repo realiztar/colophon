@@ -8,7 +8,10 @@
 //!
 //! Positions are in the target's pixels, so a book lands where the UI's
 //! layout put its cover.
+//!
+//! [`curl`] turns the reader's pages with a curl, through the same GPU.
 
+pub mod curl;
 pub mod mesh;
 pub mod offscreen;
 
