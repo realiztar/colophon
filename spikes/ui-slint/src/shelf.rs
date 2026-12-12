@@ -162,8 +162,9 @@ struct Shelf {
     covers_wanted: bool,
     covers_started: Option<Instant>,
     covers_arrived: usize,
-    /// The area, in logical pixels.
+    /// The area, in logical pixels, and where it is in the window.
     area: [f32; 2],
+    origin: [f32; 2],
     pointer: Option<[f32; 2]>,
     parallax: bool,
     hero: Option<Hero>,
@@ -381,6 +382,31 @@ impl Shelf {
                 self.flat_books.set_row_data(i, row);
             }
         }
+    }
+
+    /// Where open book `index` lies, both pages of the spread, in logical
+    /// pixels of the window (x, y, width, height): the reader grows out of
+    /// it. Nearer as it lifts, as the renderer draws it.
+    fn spread(&self, index: usize) -> Option<[f32; 4]> {
+        let m = self.books.get(index)?;
+        let c = self.layout.centers.get(index)?;
+        let w = self.layout.width * m.grow.value;
+        let eye = 2.5 * self.area[0].max(self.area[1]);
+        let near = eye / (eye - m.lift.value - 0.5 * m.thickness * w).max(1.0);
+        let (cx, cy) = (self.origin[0] + c[0] + m.dx.value, self.origin[1] + c[1] + m.dy.value);
+        // The front board lies open to the left of the spine.
+        let (left, top) = (cx - 1.5 * w * near, cy - 0.75 * w * near);
+        Some([left, top, 2.0 * w * near, 1.5 * w * near])
+    }
+
+    /// Where flat book `index` lies, risen as it opens, in logical pixels
+    /// of the window, and its cover: the reader grows out of it.
+    fn flat_spot(&self, index: usize) -> Option<([f32; 4], slint::Image)> {
+        let row = self.flat_books.row_data(index)?;
+        let (w, h) = (row.width * 1.1, row.height * 1.1);
+        let x = self.origin[0] + row.x - (w - row.width) / 2.0;
+        let y = self.origin[1] + row.y - (h - row.height) / 2.0;
+        Some(([x, y, w, h], row.cover))
     }
 
     /// Why the books lie flat now, if they do.
@@ -683,11 +709,15 @@ pub fn before_rendering(app: &App) {
         app.set_shelf_stats(stats.into());
     }
     if let Some(index) = frame.read {
-        // After this frame: the reader opens over the open book.
+        // After this frame: the reader grows out of the open book.
         let weak = app.as_weak();
         slint::Timer::single_shot(Duration::from_millis(120), move || {
             if let Some(app) = weak.upgrade() {
+                let spread = SHELF.with(|shelf| shelf.borrow().spread(index));
                 crate::open_reader(&app, index);
+                if let Some(spread) = spread {
+                    grow_reader(&app, spread, slint::Image::default());
+                }
             }
         });
     }
@@ -784,8 +814,9 @@ pub fn connect(app: &App) {
         sync_hero(&weak);
     });
     let weak = app.as_weak();
-    app.on_shelf_area(move |width, height| {
+    app.on_shelf_area(move |x, y, width, height| {
         changed(&weak, |shelf| {
+            shelf.origin = [x, y];
             shelf.area = [width, height];
             shelf.layout = layout(shelf.count, shelf.area);
             shelf.place_flat_books();
@@ -844,11 +875,21 @@ fn flat_clicked(app: &App, index: usize) {
     slint::Timer::single_shot(Duration::from_millis(wait), move || {
         let Some(app) = weak.upgrade() else { return };
         if real {
+            let spot = SHELF.with(|shelf| shelf.borrow().flat_spot(index));
             crate::open_reader(&app, index);
+            if let Some((rect, cover)) = spot {
+                grow_reader(&app, rect, cover);
+            }
         } else {
             app.set_shelf_flat_opening(-1);
         }
     });
+}
+
+/// The reader, just opened, grows out of `rect` (x, y, width, height, in
+/// logical pixels of the window), where `cover` shows first.
+fn grow_reader(app: &App, [x, y, width, height]: [f32; 4], cover: slint::Image) {
+    app.invoke_grow_reader(x, y, width, height, cover);
 }
 
 /// Tells the screen whether a book is open, for Escape.

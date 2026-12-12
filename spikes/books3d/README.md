@@ -54,7 +54,8 @@ turnan: una en pantalla mientras se dibuja la otra).
 - El libro bajo el puntero se levanta y se inclina hacia él; con "Inclinar
   todos", los demás también lo siguen un poco.
 - Un clic abre el libro: viene al centro, crece y la tapa se abre. Si tiene
-  texto, sigue al lector; al volver, el libro se cierra y vuelve a su lugar.
+  texto, el lector crece desde las páginas abiertas, como una hoja que llena
+  la ventana; al volver, el libro se cierra y vuelve a su lugar.
 - Todo se mueve con resortes (un poco de rebote) y solo se dibuja mientras
   algo se mueve. Con "Reducir movimiento" no hay animaciones ni inclinación
   general.
@@ -66,8 +67,8 @@ turnan: una en pantalla mientras se dibuja la otra).
 Cuando el 3D no conviene, los mismos libros quedan planos, en la misma
 cuadrícula, con una sombra suave. Los dibuja Slint, sin la placa de video
 de la app: el de abajo del puntero se levanta un poco y su sombra se
-agranda, y un clic abre el libro. El subtítulo de la pestaña dice por qué
-están planos. Quedan planos:
+agranda, y con un clic la portada se levanta y el lector crece desde ella.
+El subtítulo de la pestaña dice por qué están planos. Quedan planos:
 
 - si Slint no consiguió wgpu (una computadora sin Vulkan ni Direct3D 12);
 - con "Reducir movimiento" o con el ahorro de batería de la computadora: en
