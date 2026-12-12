@@ -1,13 +1,15 @@
 # Checks every push on Linux (format, lints, tests). The builds people can
 # try (Android APK, Windows and Linux) and the Android emulator smoke tests
 # run only when asked: by hand (workflow_dispatch, once this file is on the
-# default branch) or with "[build]" in the pushed commit's message.
-# "[android]" asks for the Android jobs alone, which saves the Windows
-# minutes GitHub bills twice; "[desktop]" for the Windows and Linux ones.
+# default branch) or with a tag in the first line of the pushed commit's
+# message. "[build]" asks for all of them; "[android]" for the Android jobs
+# alone, which saves the Windows minutes GitHub bills twice; "[desktop]" for
+# the Windows and Linux ones. A tag elsewhere in the message, say in its
+# explanation, asks for nothing.
 #
 # They build experiment B's two test apps (spikes/ui-slint, spikes/ui-dioxus);
 # experiment A's reader (spikes/reader) too when run by hand or with
-# "[reader]" in the message.
+# "[reader]" in the first line.
 name: CI
 
 on:
@@ -53,6 +55,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
+      build-android: ${{ steps.spikes.outputs.build-android }}
+      build-desktop: ${{ steps.spikes.outputs.build-desktop }}
       android: ${{ steps.spikes.outputs.android }}
       desktop: ${{ steps.spikes.outputs.desktop }}
     steps:
@@ -62,8 +66,15 @@ jobs:
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
+          subject="${MESSAGE%%$'\n'*}"
+          asked() { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$subject" == *"[$1]"* ]]; }
+          android=false desktop=false
+          if asked build || asked android; then android=true; fi
+          if asked build || asked desktop; then desktop=true; fi
+          echo "build-android=$android" >> "$GITHUB_OUTPUT"
+          echo "build-desktop=$desktop" >> "$GITHUB_OUTPUT"
           spikes=(ui-slint ui-dioxus)
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$MESSAGE" == *"[reader]"* ]]; then
+          if asked reader; then
             spikes=(reader "${spikes[@]}")
           fi
           printf '%s\n' "${spikes[@]}" > spikes.txt
@@ -103,10 +114,7 @@ jobs:
   android:
     name: Android (${{ matrix.package }})
     needs: books
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.head_commit.message, '[build]') ||
-      contains(github.event.head_commit.message, '[android]')
+    if: needs.books.outputs.build-android == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -217,10 +225,7 @@ jobs:
   desktop:
     name: ${{ matrix.system }} (${{ matrix.package }})
     needs: books
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.head_commit.message, '[build]') ||
-      contains(github.event.head_commit.message, '[desktop]')
+    if: needs.books.outputs.build-desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
