@@ -88,7 +88,8 @@ export component App inherits Window {
     callback shelf-pointer(length, length);
     callback shelf-pointer-left();
     callback shelf-clicked(length, length);
-    callback shelf-area(length, length);
+    // The area's place in the window, and its size.
+    callback shelf-area(length, length, length, length);
     callback shelf-shown(bool);
     callback shelf-close();
     callback shelf-flat-clicked(int);
@@ -136,6 +137,31 @@ export component App inherits Window {
             flying = false;
             selected = -1;
         }
+    }
+
+    // The reader grows out of a book on the shelf: a sheet of paper from
+    // the open 3D book (or a flat cover, which turns into paper) to the
+    // whole window, and the reader shows over it at the end.
+    property <float> grow: 1;
+    property <duration> grow-duration: 0ms;
+    animate grow { duration: grow-duration; easing: ease-in-out; }
+    property <length> grow-x;
+    property <length> grow-y;
+    property <length> grow-width;
+    property <length> grow-height;
+    property <image> grow-cover;
+
+    // From a rect of the window, once the reader opened.
+    public function grow-reader(x: length, y: length, width: length, height: length, cover: image) {
+        grow-x = x;
+        grow-y = y;
+        grow-width = width;
+        grow-height = height;
+        grow-cover = cover;
+        grow-duration = 0ms;
+        grow = 0;
+        grow-duration = Theme.reduce-motion ? 0ms : 420ms;
+        grow = 1;
     }
 
     // A page turn: 0 to 1, a slide or nothing.
@@ -322,7 +348,7 @@ export component App inherits Window {
                 pointer-left => { root.shelf-pointer-left(); }
                 clicked(x, y) => { root.shelf-clicked(x, y); }
                 flat-clicked(index) => { root.shelf-flat-clicked(index); }
-                area-changed(width, height) => { root.shelf-area(width, height); }
+                area-changed(x, y, width, height) => { root.shelf-area(x, y, width, height); }
             }
 
             Results {
@@ -452,8 +478,31 @@ export component App inherits Window {
             }
         }
 
+        if reading && grow < 1: Rectangle {
+            x: grow-x * (1 - grow);
+            y: grow-y * (1 - grow);
+            width: grow-width + (root.width - grow-width) * grow;
+            height: grow-height + (root.height - grow-height) * grow;
+            border-radius: 4px * (1 - grow);
+            // From the cream of the 3D book's pages to the reader's paper.
+            background: root.paper.mix(#e8e5db, grow);
+            drop-shadow-color: #00000050;
+            drop-shadow-blur: 24px * (1 - grow);
+            drop-shadow-offset-y: 8px * (1 - grow);
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: grow-cover;
+                image-fit: fill;
+                opacity: max(0, 1 - grow * 2.5);
+            }
+        }
+
         reader := Reader {
             visible: reading;
+            // Over the growing sheet once it nearly fills the window;
+            // exactly 1 at rest.
+            opacity: grow < 1 ? clamp((grow - 0.8) / 0.2, 0, 1) : 1;
             page: root.page;
             old-page: root.old-page;
             curl: root.reader-curl;

@@ -90,14 +90,22 @@ export component Shelf inherits Rectangle {
     callback pointer-left();
     callback clicked(length, length);
     callback flat-clicked(int);
-    callback area-changed(length, length);
+    // The area's place in the window, and its size.
+    callback area-changed(length, length, length, length);
 
     property <length> pad: root.width < 600px ? 16px : 24px;
+    property <length> area-x: area.absolute-position.x;
+    property <length> area-y: area.absolute-position.y;
     property <length> area-width: area.width;
     property <length> area-height: area.height;
-    changed area-width => { area-changed(area.width, area.height); }
-    changed area-height => { area-changed(area.width, area.height); }
-    init => { area-changed(area.width, area.height); }
+    function report-area() {
+        area-changed(area-x, area-y, area.width, area.height);
+    }
+    changed area-x => { report-area(); }
+    changed area-y => { report-area(); }
+    changed area-width => { report-area(); }
+    changed area-height => { report-area(); }
+    init => { report-area(); }
 
     VerticalLayout {
         padding-bottom: inset-bottom;
