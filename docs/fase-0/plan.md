@@ -18,6 +18,21 @@ Aprobado: los hosts `dl.google.com`, `standardebooks.org` y `www.gutenberg.org` 
 
 Pendiente: modelo del teléfono de prueba y licencia del proyecto (preguntas 1 y 5). No bloquean el arranque.
 
+Respuesta al checkpoint 2 (12/12/2026):
+
+> "Sosu Music tiene un estilo que me gusta, además está sumamente animado. Antes de seguir con las versiones de Android, quiero probar la versión de Windows."
+
+Qué cambia:
+- **Orden:** Android queda en pausa (el experimento E y las pruebas en el teléfono) hasta que pruebes la versión de Windows. Mientras tanto, el experimento D sigue en Windows y Linux.
+- **Referencia de estilo para la Fase 1: Sosu Music** (Windows). Lo que tomaría de la captura:
+  - fondo oscuro, tarjetas grandes y redondeadas, títulos enormes;
+  - colores que salen de la portada, como la tarjeta «Continue listening» y la barra de abajo, que toman el color del disco: Colophon ya los calcula (experimento C);
+  - un objeto «de verdad» en el centro, como el tocadiscos: el libro que estás leyendo, en 3D, abierto donde quedaste y con la última frase leída (experimento D);
+  - un saludo con tus números, por ejemplo «12 minutos leídos hoy»;
+  - tarjetas como «Sorpresa» (un libro al azar) y «Favoritos».
+- Las animaciones no se ven en una captura: falta un video corto o que me cuentes cuáles te gustan.
+- Las apps de prueba de la Fase 0 no tienen ese estilo: son para medir.
+
 ## 0. Resumen
 
 - La Fase 0 responde con prototipos y mediciones, no con opiniones, tres preguntas:
