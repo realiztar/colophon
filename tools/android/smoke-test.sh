@@ -29,7 +29,9 @@ running() {
 wait_log() {
   local text="$1" seconds="$2"
   for _ in $(seq "$seconds"); do
-    if adb logcat -d -s 'colophon:*' | grep -qF "$text"; then
+    # Not grep -q: stopping at the first match can kill adb with SIGPIPE,
+    # and pipefail would count that as a miss.
+    if adb logcat -d -s 'colophon:*' | grep -F "$text" > /dev/null; then
       return 0
     fi
     running || {
