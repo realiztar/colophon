@@ -1,0 +1,498 @@
+//! One content document of a book, laid out and split into pages.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyrender::{ImageRenderer, PaintScene};
+use blitz_dom::{BaseDocument, DocumentConfig, FontContext, Node, NodeId, UserAgentStylesheet};
+use blitz_html::HtmlDocument;
+use blitz_traits::shell::{ColorScheme, Viewport};
+use colophon_epub::Book;
+use colophon_epub::book::resolve_href;
+use colophon_epub::cfi::dom::DomPoint;
+use colophon_epub::cfi::roxml::xml_compatible;
+use kurbo::{Affine, Rect};
+use parley::PositionedLayoutItem;
+use parley_web::Affinity;
+use peniko::{Color, Fill};
+
+use crate::breaks::{self, BreakSide};
+use crate::net::{EpubNetProvider, url_for};
+use crate::paginate::{self, Atom, Page, Rules};
+use crate::{Error, Settings};
+
+/// What produced an atom: a line of an inline formatting context, or a box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AtomSource {
+    node: NodeId,
+    line: Option<usize>,
+}
+
+/// Time spent in each phase of [`Chapter::layout`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Timings {
+    /// XHTML parsing and DOM construction.
+    pub parse: Duration,
+    /// Style resolution and layout.
+    pub layout: Duration,
+    /// Finding forced breaks and splitting into pages.
+    pub paginate: Duration,
+}
+
+/// A content document laid out in pages.
+pub struct Chapter {
+    doc: HtmlDocument,
+    pages: Vec<Page>,
+    atoms: Vec<Atom>,
+    sources: Vec<AtomSource>,
+    settings: Settings,
+    timings: Timings,
+}
+
+impl std::fmt::Debug for Chapter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Chapter").field("pages", &self.pages.len()).finish_non_exhaustive()
+    }
+}
+
+impl Chapter {
+    /// Lays out spine item `spine_index` of `book` with `settings`.
+    pub fn layout(
+        book: &Arc<Book>,
+        spine_index: usize,
+        settings: &Settings,
+        fonts: &FontContext,
+    ) -> Result<Self, Error> {
+        let item = book.spine().get(spine_index).ok_or(Error::NoSuchDocument(spine_index))?;
+        let path = item.path.clone();
+        let source = book.document(spine_index)?;
+
+        let start = Instant::now();
+        let scale = settings.scale;
+        let config = DocumentConfig {
+            viewport: Some(Viewport::new(
+                (settings.page_width * scale).round() as u32,
+                (settings.page_height * scale).round() as u32,
+                scale,
+                ColorScheme::Light,
+            )),
+            base_url: Some(url_for(&path)),
+            ua_stylesheets: vec![
+                UserAgentStylesheet::default_sheet(),
+                UserAgentStylesheet::parse(&settings.reader_css()),
+            ],
+            net_provider: Some(Arc::new(EpubNetProvider { book: Arc::clone(book) })),
+            font_ctx: Some(fonts.clone()),
+            ..Default::default()
+        };
+        let mut doc = HtmlDocument::from_xml(&xml_compatible(&source), config);
+        let parse = start.elapsed();
+
+        let start = Instant::now();
+        // The first pass loads the stylesheets; the second the fonts and images
+        // they reference (all delivered synchronously by the net provider).
+        doc.resolve_at_frame_time();
+        doc.resolve_at_frame_time();
+        let layout = start.elapsed();
+
+        let start = Instant::now();
+        let mut atoms = Vec::new();
+        let mut sources = Vec::new();
+        let root = doc.root_element().id;
+        collect_atoms(&doc, root, false, &mut atoms, &mut sources);
+        let forced = forced_break_positions(&doc, book, &path);
+        let rules = Rules { page_height: settings.page_height, orphans: 2, widows: 2 };
+        let pages = paginate::paginate(&atoms, &forced, &rules);
+        let paginate = start.elapsed();
+
+        Ok(Self {
+            doc,
+            pages,
+            atoms,
+            sources,
+            settings: settings.clone(),
+            timings: Timings { parse, layout, paginate },
+        })
+    }
+
+    pub fn pages(&self) -> &[Page] {
+        &self.pages
+    }
+
+    pub fn timings(&self) -> Timings {
+        self.timings
+    }
+
+    pub fn document(&self) -> &BaseDocument {
+        &self.doc
+    }
+
+    /// Size in device pixels of the images [`render_page`](Self::render_page) produces.
+    pub fn page_size_px(&self) -> (u32, u32) {
+        let s = &self.settings;
+        (
+            ((s.page_width + s.margin_left + s.margin_right) * s.scale).round() as u32,
+            ((s.page_height + s.margin_top + s.margin_bottom) * s.scale).round() as u32,
+        )
+    }
+
+    /// Paints page `index` (margins included) with `renderer`, which must be
+    /// [`page_size_px`](Self::page_size_px) large, into `buffer` as RGBA8.
+    pub fn render_page<R: ImageRenderer>(&mut self, index: usize, renderer: &mut R, buffer: &mut Vec<u8>) {
+        let page = self.pages[index];
+        let s = self.settings.clone();
+        let (width, height) = self.page_size_px();
+        let scale = f64::from(s.scale);
+        let left = (f64::from(s.margin_left) * scale).round();
+        let top = (f64::from(s.margin_top) * scale).round();
+        // Only what belongs to this page: not the partial lines above or below.
+        let clip = Rect::new(0.0, top, f64::from(width), top + f64::from(page.bottom - page.top) * scale);
+        let [r, g, b] = s.theme.background;
+        let background = Color::from_rgb8(r, g, b);
+
+        self.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: f64::from(page.top) });
+        let doc: &mut BaseDocument = &mut self.doc;
+        renderer.render_to_vec(
+            |scene| {
+                let full = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
+                scene.fill(Fill::NonZero, Affine::IDENTITY, background, None, &full, Default::default());
+                scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                blitz_paint::paint_scene(scene, doc, scale, width, height, left as u32, top as u32);
+                scene.pop_layer();
+            },
+            buffer,
+        );
+    }
+
+    /// The DOM position where page `index` starts: the first character of the
+    /// first line starting on it, or the first image. `None` when nothing starts
+    /// on the page (the middle of an image taller than a page).
+    pub fn page_start(&self, index: usize) -> Option<DomPoint<NodeId>> {
+        let page = self.pages.get(index)?;
+        let Some(atom) = page.first_atom else {
+            // A document with nothing to show (blank paragraphs only) still
+            // has a position: its body.
+            return (index == 0).then(|| DomPoint::Element(self.body()));
+        };
+        let AtomSource { node, line } = self.sources[atom];
+        let Some(line) = line else { return Some(DomPoint::Element(node)) };
+        let inline = self.doc.get_node(node)?.element_data()?.inline_layout_data.as_ref()?;
+        let start = inline.layout.get(line)?.text_range().start;
+        let (source_node, offset) = inline.offset_map.source_position(start, Affinity::Downstream)?;
+        // The first visible character: lines can start with collapsed white
+        // space, or with an inline element (`<span>`, `<a>`…), which has no box
+        // of its own. Text positions are also the sturdiest CFIs.
+        Some(match visible_text_from(&self.doc, source_node, offset) {
+            Some((node, offset)) => DomPoint::Text { node, offset },
+            None => DomPoint::Element(source_node),
+        })
+    }
+
+    fn body(&self) -> NodeId {
+        let root = self.doc.root_element();
+        root.children
+            .iter()
+            .copied()
+            .find(|&c| self.doc.get_node(c).and_then(local_name) == Some("body"))
+            .unwrap_or(root.id)
+    }
+
+    /// The page showing a DOM position.
+    pub fn page_of(&self, point: DomPoint<NodeId>) -> Option<usize> {
+        let y = match point {
+            DomPoint::Text { node, offset } => {
+                let root = inline_root_of(&self.doc, node)?;
+                let inline = self.doc.get_node(root)?.element_data()?.inline_layout_data.as_ref()?;
+                let layout_offset = inline.offset_map.layout_offset(node, offset).or_else(|| {
+                    // Past the end of the node: its last character.
+                    inline.offset_map.layout_range(node).map(|r| r.end.saturating_sub(1))
+                })?;
+                let line = inline
+                    .layout
+                    .lines()
+                    .position(|l| l.text_range().contains(&layout_offset))
+                    .unwrap_or_else(|| inline.layout.len().saturating_sub(1));
+                self.line_top(root, line)?
+            }
+            DomPoint::Element(node) => match self.inline_element_top(node) {
+                Some(y) => y,
+                None => self.doc.get_node(node)?.absolute_position(0.0, 0.0).y,
+            },
+        };
+        let index = self.pages.partition_point(|p| p.top <= y + 0.01);
+        Some(index.saturating_sub(1))
+    }
+}
+
+impl Chapter {
+    /// Top of the line where an inline element (or the text inside it) starts.
+    fn inline_element_top(&self, node: NodeId) -> Option<f32> {
+        let n = self.doc.get_node(node)?;
+        let root = n.inline_root_ancestor()?.id;
+        if root == node {
+            return None; // A block: it has a box.
+        }
+        let inline = self.doc.get_node(root)?.element_data()?.inline_layout_data.as_ref()?;
+        let start = match inline.offset_map.layout_range(node) {
+            Some(range) => range.start,
+            None => inline.offset_map.layout_offset(first_text_in(&self.doc, node)?, 0)?,
+        };
+        let line = inline.layout.lines().position(|l| l.text_range().end > start)?;
+        self.line_top(root, line)
+    }
+
+    /// Top of line `line` of the inline formatting context `root`: that of its
+    /// atom, or of the line box for lines without one (blank lines, white space
+    /// around an inline-block).
+    fn line_top(&self, root: NodeId, line: usize) -> Option<f32> {
+        if let Some(atom) = self.sources.iter().position(|s| s.node == root && s.line == Some(line)) {
+            return Some(self.atoms[atom].top);
+        }
+        let node = self.doc.get_node(root)?;
+        let inline = node.element_data()?.inline_layout_data.as_ref()?;
+        let metrics = inline.layout.get(line)?.metrics();
+        Some(inline_origin(node, inline) + metrics.block_min_coord / inline.layout.scale())
+    }
+}
+
+/// Document position of the top of an inline formatting context's layout.
+fn inline_origin(node: &Node, inline: &blitz_dom::node::TextLayout) -> f32 {
+    let layout = node.final_layout();
+    node.absolute_position(0.0, 0.0).y
+        + layout.border.top
+        + layout.padding.top
+        + inline.content_box_subpixel_offset.y
+        + inline.block_offset
+}
+
+/// The first non-white-space character at or after `offset` in `node`, in
+/// document order (looking a few nodes ahead at most).
+fn visible_text_from(doc: &BaseDocument, node: NodeId, offset: usize) -> Option<(NodeId, usize)> {
+    let mut current = Some(node);
+    let mut start = offset;
+    for _ in 0..64 {
+        let id = current?;
+        let n = doc.get_node(id)?;
+        if let Some(text) = n.text_data()
+            && let Some(rest) = text.content.get(start..)
+            && let Some(i) = rest.find(|c: char| !c.is_ascii_whitespace())
+        {
+            return Some((id, start + i));
+        }
+        start = 0;
+        current = next_in_document_order(doc, id);
+    }
+    None
+}
+
+fn next_in_document_order(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
+    let node = doc.get_node(id)?;
+    if let Some(&first) = node.children.first() {
+        return Some(first);
+    }
+    let mut current = node;
+    loop {
+        let parent = doc.get_node(current.parent?)?;
+        let index = parent.children.iter().position(|&c| c == current.id)?;
+        if let Some(&next) = parent.children.get(index + 1) {
+            return Some(next);
+        }
+        current = parent;
+    }
+}
+
+/// The first non-empty text node inside `node`, in document order.
+fn first_text_in(doc: &BaseDocument, node: NodeId) -> Option<NodeId> {
+    let n = doc.get_node(node)?;
+    if n.text_data().is_some_and(|t| !t.content.is_empty()) {
+        return Some(node);
+    }
+    n.children.iter().find_map(|&child| first_text_in(doc, child))
+}
+
+/// The inline formatting context containing `node`: found through the layout
+/// tree, as inline content mixed with blocks lives in anonymous blocks that are
+/// not DOM ancestors.
+fn inline_root_of(doc: &BaseDocument, node: NodeId) -> Option<NodeId> {
+    doc.get_node(node)?.inline_root_ancestor().map(|n| n.id)
+}
+
+fn owner(id: NodeId) -> usize {
+    id.as_u64() as usize
+}
+
+const HEADINGS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
+/// Elements drawn as one unbreakable box.
+const REPLACED: &[&str] = &["img", "svg", "video", "canvas", "iframe", "object", "embed", "audio"];
+
+fn local_name(node: &Node) -> Option<&str> {
+    node.element_data().map(|e| &*e.name.local)
+}
+
+/// Collects line boxes and replaced elements of the layout tree under `id`.
+fn collect_atoms(
+    doc: &BaseDocument,
+    id: NodeId,
+    in_heading: bool,
+    atoms: &mut Vec<Atom>,
+    sources: &mut Vec<AtomSource>,
+) {
+    let Some(node) = doc.get_node(id) else { return };
+    let name = local_name(node);
+    let heading = in_heading || name.is_some_and(|n| HEADINGS.contains(&n));
+    let layout = node.final_layout();
+
+    if name.is_some_and(|n| REPLACED.contains(&n)) {
+        if layout.size.height > 0.0 {
+            let top = node.absolute_position(0.0, 0.0).y;
+            atoms.push(Atom {
+                top,
+                bottom: top + layout.size.height,
+                owner: owner(id),
+                keep_with_next: heading,
+            });
+            sources.push(AtomSource { node: id, line: None });
+        }
+        return;
+    }
+
+    if node.flags.is_inline_root()
+        && let Some(inline) = node.element_data().and_then(|e| e.inline_layout_data.as_ref())
+    {
+        let origin = inline_origin(node, inline);
+        let scale = inline.layout.scale();
+        let visible = |range: std::ops::Range<usize>| {
+            inline.text.get(range).is_some_and(|t| t.chars().any(|c| !c.is_whitespace()))
+        };
+        for (index, line) in inline.layout.lines().enumerate() {
+            let has_box = line.items().any(|item| matches!(item, PositionedLayoutItem::InlineBox(_)));
+            let (min, max) = if has_box {
+                // An inline-block (Project Gutenberg sets whole poems in one)
+                // or an inline image makes the line as tall as itself. The
+                // box's content has atoms of its own, collected below, so the
+                // line only covers its own text, if any.
+                let mut band: Option<(f32, f32)> = None;
+                for item in line.items() {
+                    if let PositionedLayoutItem::GlyphRun(run) = item
+                        && visible(run.run().text_range())
+                    {
+                        let m = run.span_metrics();
+                        let (top, bottom) = (run.baseline() - m.ascent, run.baseline() + m.descent);
+                        band = Some(band.map_or((top, bottom), |(t, b)| (t.min(top), b.max(bottom))));
+                    }
+                }
+                match band {
+                    Some(band) => band,
+                    None => continue,
+                }
+            } else if visible(line.text_range()) {
+                let metrics = line.metrics();
+                (metrics.block_min_coord, metrics.block_max_coord)
+            } else {
+                // Nothing visible: an empty `<p><span/></p>` (zero height for
+                // CSS, but Parley still gives it a line, overlapping the next
+                // block) or the line after a trailing `<br>`.
+                continue;
+            };
+            atoms.push(Atom {
+                top: origin + min / scale,
+                bottom: origin + max / scale,
+                owner: owner(id),
+                keep_with_next: heading,
+            });
+            sources.push(AtomSource { node: id, line: Some(index) });
+        }
+    }
+
+    let children = node.layout_children.borrow();
+    for &child in children.iter().flat_map(|c| c.iter()) {
+        collect_atoms(doc, child, heading, atoms, sources);
+    }
+}
+
+/// Document positions where the book's CSS forces a new page.
+fn forced_break_positions(doc: &BaseDocument, book: &Book, doc_path: &str) -> Vec<f32> {
+    let mut rules: Vec<breaks::BreakRule> = Vec::new();
+    let mut inline = Vec::new();
+    // Node slots are created in document order while parsing, so stylesheets
+    // come out in cascade order.
+    for (id, node) in doc.tree().iter() {
+        let css = match local_name(node) {
+            Some("link")
+                if node.attr(blitz_dom::local_name!("rel")).is_some_and(|r| r.contains("stylesheet")) =>
+            {
+                node.attr(blitz_dom::local_name!("href"))
+                    .and_then(|href| resolve_href(doc_path, href))
+                    .and_then(|(path, _)| book.resource(&path).ok())
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            }
+            Some("style") => Some(
+                node.children
+                    .iter()
+                    .filter_map(|c| doc.get_node(*c).and_then(|c| c.text_data()))
+                    .map(|t| t.content.as_str())
+                    .collect(),
+            ),
+            _ => None,
+        };
+        if let Some(css) = css {
+            let found = breaks::rules(&css, rules.len());
+            rules.extend(found);
+        }
+        if let Some(style) = node.attr(blitz_dom::local_name!("style")) {
+            for (side, forced, precedence) in breaks::inline_rules(style, rules.len() + inline.len()) {
+                inline.push((id, side, forced, precedence));
+            }
+        }
+    }
+
+    // The winning declaration for each element and side.
+    let mut winners: HashMap<(NodeId, BreakSide), (bool, breaks::Precedence)> = HashMap::new();
+    let mut apply = |node: NodeId, side: BreakSide, forced: bool, precedence: breaks::Precedence| {
+        let entry = winners.entry((node, side)).or_insert((forced, precedence));
+        if precedence >= entry.1 {
+            *entry = (forced, precedence);
+        }
+    };
+    for rule in &rules {
+        match doc.query_selector_all(&rule.selector) {
+            Ok(nodes) => nodes.into_iter().for_each(|n| apply(n, rule.side, rule.forced, rule.precedence)),
+            Err(_) => log::debug!("unsupported selector in a page-break rule: {}", rule.selector),
+        }
+    }
+    for (node, side, forced, precedence) in inline {
+        apply(node, side, forced, precedence);
+    }
+
+    winners
+        .into_iter()
+        .filter(|(_, (forced, _))| *forced)
+        .filter_map(|((id, side), _)| {
+            let node = doc.get_node(id)?;
+            if inside_table(doc, node) {
+                return None; // Browsers ignore forced breaks in table cells.
+            }
+            let size = node.final_layout().size;
+            if size.width <= 0.0 && size.height <= 0.0 {
+                return None; // Not displayed.
+            }
+            let top = node.absolute_position(0.0, 0.0).y;
+            Some(match side {
+                BreakSide::Before => top,
+                BreakSide::After => top + size.height,
+            })
+        })
+        .collect()
+}
+
+fn inside_table(doc: &BaseDocument, node: &Node) -> bool {
+    let mut parent = node.parent.and_then(|p| doc.get_node(p));
+    while let Some(p) = parent {
+        if matches!(local_name(p), Some("td" | "th" | "table")) {
+            return true;
+        }
+        parent = p.parent.and_then(|id| doc.get_node(id));
+    }
+    false
+}
