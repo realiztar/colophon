@@ -15,10 +15,11 @@ name = "colophon-spike-reader"
 path = "src/main.rs"
 
 [features]
-default = ["gpu"]
+default = ["gpu", "skia"]
 # Vello on the GPU (wgpu), measured against Vello on the CPU.
 gpu = ["dep:anyrender_vello"]
-# Skia on the CPU, measured too. Downloads prebuilt Skia binaries when building.
+# Skia on the CPU, measured too. The build downloads prebuilt Skia binaries
+# from the rust-skia project's GitHub releases (about 3 MB more in the APK).
 skia = ["dep:anyrender_skia"]
 
 [dependencies]

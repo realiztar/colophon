@@ -131,12 +131,18 @@ impl ApplicationHandler<BenchEvent> for Shell {
             WindowEvent::KeyboardInput {
                 event: KeyEvent { logical_key, physical_key, state: ElementState::Pressed, .. },
                 ..
-            } => match command(&logical_key).or_else(|| key_command(physical_key)) {
-                // Android's back on the first screen leaves the app.
-                Some(Command::Back) if cfg!(target_os = "android") && self.app.at_root() => event_loop.exit(),
-                Some(command) => self.input(Input::Command(command)),
-                None => {}
-            },
+            } => {
+                let command = command(&logical_key).or_else(|| key_command(physical_key));
+                log::info!("key {logical_key:?} ({physical_key:?}): {command:?}");
+                match command {
+                    // Android's back on the first screen leaves the app.
+                    Some(Command::Back) if cfg!(target_os = "android") && self.app.at_root() => {
+                        event_loop.exit()
+                    }
+                    Some(command) => self.input(Input::Command(command)),
+                    None => {}
+                }
+            }
             WindowEvent::DroppedFile(path) => match std::fs::read(&path) {
                 Ok(bytes) => {
                     let name =
@@ -212,8 +218,8 @@ impl Shell {
             Err(e) => return log::error!("buffer: {e}"),
         };
         // softbuffer takes 0RGB words.
-        for (pixel, rgba) in buffer.iter_mut().zip(frame.chunks_exact(4)) {
-            *pixel = (u32::from(rgba[0]) << 16) | (u32::from(rgba[1]) << 8) | u32::from(rgba[2]);
+        for (pixel, [r, g, b, _]) in buffer.iter_mut().zip(frame.as_chunks::<4>().0) {
+            *pixel = (u32::from(*r) << 16) | (u32::from(*g) << 8) | u32::from(*b);
         }
         if let Err(e) = buffer.present() {
             log::error!("present: {e}");

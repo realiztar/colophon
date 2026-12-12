@@ -2,7 +2,10 @@
 //! first page, to lay out whole books, and to paint pages with each renderer.
 //! The GPU renderer runs apart, when asked ([`measure_gpu`]).
 
+use std::fs::File;
+use std::io::BufWriter;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -103,7 +106,7 @@ pub struct RendererReport {
     pub init_ms: f64,
     /// Time of each page, in order (the first one warms caches up).
     pub pages: Vec<f64>,
-    /// Share of pixels of the first page that match the CPU painting.
+    /// Share of pixels of the first page that match Vello CPU's painting.
     pub matches_cpu: Option<f64>,
     pub error: Option<String>,
 }
@@ -144,10 +147,11 @@ impl RendererReport {
         match (&self.error, self.stats()) {
             (Some(error), _) => format!("{}: failed: {error}", self.name),
             (None, Some((median, p95))) => format!(
-                "{}: {median:.1} ms per page (p95 {p95:.1}), start {:.0} ms, same as CPU {}",
+                "{}: {median:.1} ms per page (p95 {p95:.1}), start {:.0} ms{}",
                 self.name,
                 self.init_ms,
-                self.matches_cpu.map_or_else(|| "-".into(), |m| format!("{:.1} %", m * 100.0)),
+                self.matches_cpu
+                    .map_or_else(String::new, |m| format!(", same as Vello CPU {:.1} %", m * 100.0)),
             ),
             (None, None) => format!("{}: no pages", self.name),
         }
@@ -388,6 +392,7 @@ fn measure_renderer<R: ImageRenderer>(
             chapter.render_page(page, &mut renderer, &mut buffer);
             report.pages.push(ms(t));
             if page == 0 {
+                dump_page(name, width, height, &buffer);
                 match reference {
                     Some(reference) => report.matches_cpu = Some(similarity(reference, &buffer)),
                     None => first.clone_from(&buffer),
@@ -401,6 +406,33 @@ fn measure_renderer<R: ImageRenderer>(
     report
 }
 
+/// With `COLOPHON_DUMP_PAGES=DIR`, saves the first page each renderer paints
+/// as `DIR/<renderer>.png`, to compare them by eye.
+fn dump_page(renderer: &str, width: u32, height: u32, rgba: &[u8]) {
+    let Some(dir) = std::env::var_os("COLOPHON_DUMP_PAGES") else { return };
+    let path = Path::new(&dir).join(format!("{}.png", renderer.to_lowercase().replace(' ', "-")));
+    let saved =
+        std::fs::create_dir_all(&dir).map_err(Into::into).and_then(|()| save_png(&path, width, height, rgba));
+    match saved {
+        Ok(()) => log::info!("saved {}", path.display()),
+        Err(e) => log::warn!("{}: {e}", path.display()),
+    }
+}
+
+/// Writes an RGBA image as a PNG file.
+pub(crate) fn save_png(
+    path: &Path,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header()?.write_image_data(rgba)?;
+    Ok(())
+}
+
 /// Share of pixels whose channels all differ by less than 48 levels (out
 /// of 255): anti-aliasing differs between renderers, broken output does not
 /// come close.
@@ -409,8 +441,10 @@ fn similarity(a: &[u8], b: &[u8]) -> f64 {
         return 0.0;
     }
     let same = a
-        .chunks_exact(4)
-        .zip(b.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<4>().0)
         .filter(|(p, q)| p.iter().zip(q.iter()).take(3).all(|(x, y)| x.abs_diff(*y) < 48))
         .count();
     same as f64 / (a.len() / 4) as f64
