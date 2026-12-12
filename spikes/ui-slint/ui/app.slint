@@ -346,6 +346,7 @@ export component App inherits Window {
             visible: selected >= 0 && (expanded ? tab == 0 : true);
             opacity: expanded ? 1 : hero;
             pane: expanded;
+            inset-top: expanded ? 0 : inset-top;
             book: root.books[max(0, selected)];
             s: detail-scheme;
             hide-cover: flying;
