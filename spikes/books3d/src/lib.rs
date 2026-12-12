@@ -231,6 +231,12 @@ impl CoverImage {
         let level = &self.levels[0];
         [level.width(), level.height()]
     }
+
+    /// The full-size level: RGBA rows of [`CoverImage::size`] pixels, for
+    /// a cover shown flat.
+    pub fn pixels(&self) -> &[u8] {
+        self.levels[0].as_raw()
+    }
 }
 
 /// The multisampled colour and the depth the books are drawn into before

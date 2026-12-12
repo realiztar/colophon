@@ -36,6 +36,23 @@ pub struct Report {
     /// Video memory the 3D books take, in MB, and the card that draws them.
     pub books3d_gpu_mb: Option<f64>,
     pub books3d_gpu: Option<String>,
+    /// The same books lying flat, drawn by the UI: frames while the pointer
+    /// goes from book to book.
+    pub books2d: Vec<(usize, FrameSummary)>,
+    /// What the automatic setting makes of the 3D books.
+    pub books_automatic: Option<Automatic>,
+}
+
+/// The automatic setting's verdict on the run with the most 3D books: at
+/// their middle frame rate, do they lie flat?
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Automatic {
+    pub books: usize,
+    /// From the middle frame interval: what the setting judges.
+    pub fps: f64,
+    /// Below this the books lie flat.
+    pub limit_fps: f64,
+    pub flat: bool,
 }
 
 impl Report {
@@ -150,6 +167,34 @@ impl Report {
             lines.push((
                 t("Memoria de video de los libros 3D", "Video memory of the 3D books"),
                 format!("{} MB{card}", decimal(mb, 0, spanish)),
+            ));
+        }
+        for (count, s) in &self.books2d {
+            lines.push((
+                if spanish {
+                    format!("Libros planos: {count}, con el puntero encima")
+                } else {
+                    format!("Flat books: {count}, the pointer over them")
+                },
+                s.line(spanish),
+            ));
+        }
+        if let Some(a) = self.books_automatic {
+            let (books, fps, limit) = (a.books, a.fps.round(), a.limit_fps.round());
+            lines.push((
+                t("Libros en automático", "Books on automatic"),
+                match (a.flat, spanish) {
+                    (true, true) => {
+                        format!("planos: con {books} libros, el 3D va a {fps} fps (menos de {limit})")
+                    }
+                    (true, false) => {
+                        format!("flat: with {books} books, 3D runs at {fps} fps (under {limit})")
+                    }
+                    (false, true) => format!("en 3D: con {books} libros va a {fps} fps ({limit} o más)"),
+                    (false, false) => {
+                        format!("in 3D: with {books} books it runs at {fps} fps ({limit} or more)")
+                    }
+                },
             ));
         }
         if self.memory_mb.is_some() || self.peak_memory_mb.is_some() {

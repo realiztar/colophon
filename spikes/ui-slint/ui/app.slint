@@ -8,7 +8,7 @@ import { Detail } from "detail.slint";
 import { Reader } from "reader.slint";
 import { Settings, Swatch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
-import { Shelf } from "shelf.slint";
+import { Shelf, FlatBook } from "shelf.slint";
 
 export { Theme, Scheme, BookItem, Swatch, ResultLine }
 
@@ -68,10 +68,16 @@ export component App inherits Window {
     callback name-edited(string);
 
     // The 3D books (experiment D): only on the desktop for now. Rust draws
-    // them into `shelf-image`.
+    // them into `shelf-image`, or lays them flat in `shelf-flat-books`.
     in property <bool> shelf-enabled;
     in property <image> shelf-image;
-    in property <string> shelf-unavailable;
+    in property <bool> shelf-flat;
+    in property <[FlatBook]> shelf-flat-books;
+    in property <int> shelf-flat-hover: -1;
+    in property <int> shelf-flat-opening: -1;
+    // 0 automatic (flat when 3D runs slow), 1 in 3D, 2 flat.
+    in-out property <int> shelf-style;
+    in property <bool> battery-saver;
     in property <string> shelf-stats;
     in property <string> shelf-subtitle;
     in-out property <int> shelf-count;
@@ -85,8 +91,14 @@ export component App inherits Window {
     callback shelf-area(length, length);
     callback shelf-shown(bool);
     callback shelf-close();
+    callback shelf-flat-clicked(int);
+    // The style, reduce motion or battery saver changed.
+    callback shelf-mode-changed();
     property <bool> shelf-on: tab == 3 && !reading;
     changed shelf-on => { shelf-shown(shelf-on); }
+    property <bool> shelf-calm: Theme.reduce-motion || battery-saver;
+    changed shelf-calm => { shelf-mode-changed(); }
+    changed shelf-style => { shelf-mode-changed(); }
 
     // Results. Tabs: 0 library, 1 settings, 2 results, 3 the 3D books.
     in-out property <int> tab;
@@ -283,6 +295,8 @@ export component App inherits Window {
                 reading-theme <=> root.reading-theme;
                 page-turn <=> root.page-turn;
                 curl-available: root.curl-available;
+                shelf-enabled: root.shelf-enabled;
+                shelf-style <=> root.shelf-style;
                 font-size <=> root.font-size;
                 language-changed(index) => { root.language-changed(index); }
                 system-color-changed(on) => { root.system-color-changed(on); }
@@ -293,7 +307,10 @@ export component App inherits Window {
             if shelf-enabled: Shelf {
                 visible: tab == 3;
                 image: root.shelf-image;
-                unavailable: root.shelf-unavailable;
+                flat: root.shelf-flat;
+                flat-books: root.shelf-flat-books;
+                flat-hover: root.shelf-flat-hover;
+                flat-opening: root.shelf-flat-opening;
                 stats: root.shelf-stats;
                 subtitle: root.shelf-subtitle;
                 count-index <=> root.shelf-count;
@@ -304,6 +321,7 @@ export component App inherits Window {
                 pointer(x, y) => { root.shelf-pointer(x, y); }
                 pointer-left => { root.shelf-pointer-left(); }
                 clicked(x, y) => { root.shelf-clicked(x, y); }
+                flat-clicked(index) => { root.shelf-flat-clicked(index); }
                 area-changed(width, height) => { root.shelf-area(width, height); }
             }
 

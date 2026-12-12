@@ -1,18 +1,84 @@
 // Experiment D: the library's books as hardcovers in 3D. Rust draws them
 // with wgpu into a texture, which this screen shows as an image; the
 // screen tells Rust the size of the area, where the pointer is and where
-// it clicks.
+// it clicks. When 3D will not do (no graphics card, too slow, reduce
+// motion, battery saver, or the setting), the same books lie flat, with
+// shadows, drawn by Slint itself.
 
 import { Theme } from "theme.slint";
 import { Segmented, Switch } from "widgets.slint";
 
+// A book of the flat shelf: its cover at rest, in the area's coordinates.
+export struct FlatBook {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    cover: image,
+    has-cover: bool,
+    placeholder: color,
+}
+
+// A cover lying on the shelf, with a soft shadow: it rises a little under
+// the pointer, and more as it opens; covers drop in as they arrive. Two
+// draws a book, the shadow and the cover (its hinge comes painted in), so
+// a hundred stay smooth even where the processor draws.
+component FlatCover inherits Rectangle {
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <color> placeholder;
+    // The measurements' own pointer is over it.
+    in property <bool> hovered;
+    in property <bool> opening;
+    callback clicked();
+
+    property <float> rise: opening ? 1.1 : (hovered || touch.has-hover) ? 1.05 : 1.0;
+    animate rise { duration: Theme.short; easing: ease-out; }
+    property <float> appear: has-cover ? 1 : 0;
+    animate appear { duration: Theme.medium; easing: ease-out; }
+
+    Rectangle {
+        y: (appear - 1) * 16px;
+        transform-scale: rise;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        // Exactly 1 at rest: no layer to draw it through.
+        opacity: appear < 1 ? 0.3 + 0.7 * appear : 1;
+        border-radius: 3px;
+        // Under the cover once it is in: one draw less.
+        background: appear < 1 ? placeholder : transparent;
+        // The light comes from the top left: the shadow falls down and to
+        // the right, farther and softer as the cover rises.
+        drop-shadow-color: #00000058;
+        drop-shadow-blur: 5px + (rise - 1) * 240px;
+        drop-shadow-offset-x: 1px + (rise - 1) * 80px;
+        drop-shadow-offset-y: 3px + (rise - 1) * 180px;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: cover;
+            image-fit: fill;
+            opacity: appear;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component Shelf inherits Rectangle {
     in property <image> image;
-    // Empty while the books are drawn in 3D; otherwise, why they are not.
-    in property <string> unavailable;
+    // The books lie flat: drawn by Slint, not in 3D.
+    in property <bool> flat;
+    in property <[FlatBook]> flat-books;
+    // The book the measurements point at, and the one opening.
+    in property <int> flat-hover: -1;
+    in property <int> flat-opening: -1;
     // Frames per second and the like, over the books.
     in property <string> stats;
-    // The graphics card and its API.
+    // The graphics card and its API, or why the books lie flat.
     in property <string> subtitle;
     in-out property <int> count-index;
     in-out property <bool> parallax: true;
@@ -23,6 +89,7 @@ export component Shelf inherits Rectangle {
     callback pointer(length, length);
     callback pointer-left();
     callback clicked(length, length);
+    callback flat-clicked(int);
     callback area-changed(length, length);
 
     property <length> pad: root.width < 600px ? 16px : 24px;
@@ -43,7 +110,7 @@ export component Shelf inherits Rectangle {
             VerticalLayout {
                 spacing: 2px;
                 Text {
-                    text: @tr("3D books");
+                    text: flat ? @tr("Books") : @tr("3D books");
                     font-size: 28px;
                     color: Theme.s.on-surface;
                     accessible-role: text;
@@ -69,7 +136,7 @@ export component Shelf inherits Rectangle {
                 current <=> root.count-index;
                 selected(index) => { count-changed(index); }
             }
-            HorizontalLayout {
+            if !flat: HorizontalLayout {
                 horizontal-stretch: 0;
                 spacing: 10px;
                 Switch {
@@ -108,7 +175,7 @@ export component Shelf inherits Rectangle {
         area := Rectangle {
             clip: true;
 
-            Image {
+            if !flat: Image {
                 width: parent.width;
                 height: parent.height;
                 source: root.image;
@@ -116,17 +183,22 @@ export component Shelf inherits Rectangle {
                 accessible-role: none;
             }
 
-            if unavailable != "": Text {
-                x: 24px;
-                width: parent.width - 48px;
-                text: unavailable;
-                font-size: 16px;
-                color: Theme.s.on-surface-variant;
-                wrap: word-wrap;
-                horizontal-alignment: center;
+            if flat: Rectangle {
+                for book[i] in flat-books: FlatCover {
+                    x: book.x;
+                    y: book.y;
+                    width: book.width;
+                    height: book.height;
+                    cover: book.cover;
+                    has-cover: book.has-cover;
+                    placeholder: book.placeholder;
+                    hovered: i == root.flat-hover;
+                    opening: i == root.flat-opening;
+                    clicked => { root.flat-clicked(i); }
+                }
             }
 
-            touch := TouchArea {
+            if !flat: TouchArea {
                 pointer-event(event) => {
                     if event.kind == PointerEventKind.move {
                         root.pointer(self.mouse-x, self.mouse-y);

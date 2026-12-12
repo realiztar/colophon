@@ -1,7 +1,8 @@
 //! The measurements: a script that scrolls the library, opens and closes a
 //! book's page with the cover transition, and turns pages, recording every
 //! frame. The Dioxus app runs the same script. On the desktop the Slint app
-//! goes on with experiment D: pages turning with a curl, and the 3D books.
+//! goes on with experiment D: pages turning with a curl, and the books in
+//! 3D and lying flat.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -11,6 +12,9 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use colophon_spike_ui::device;
+use colophon_spike_ui::frames::FrameSummary;
+#[cfg(not(target_os = "android"))]
+use colophon_spike_ui::report::Automatic;
 use slint::ComponentHandle;
 
 use crate::ui::{App, Theme};
@@ -25,9 +29,13 @@ const TURNS: usize = 20;
 /// Between two turns with a curl: the turn, and the next page's painting.
 #[cfg(not(target_os = "android"))]
 const CURL_TURN_GAP: Duration = Duration::from_millis(900);
-/// The pointer's sweep over each number of 3D books.
+/// The pointer's sweep over each number of books, in 3D and flat.
 #[cfg(not(target_os = "android"))]
-const BOOKS_3D_SWEEP: Duration = Duration::from_secs(4);
+const BOOKS_SWEEP: Duration = Duration::from_secs(4);
+/// Over flat books the pointer goes to another book this often: shorter
+/// than the rise, so something always moves.
+#[cfg(not(target_os = "android"))]
+const FLAT_HOP: Duration = Duration::from_millis(90);
 
 pub fn start(app: &App) {
     if with_state(|s| std::mem::replace(&mut s.measuring, true)) != Some(false) {
@@ -151,7 +159,7 @@ async fn run(weak: slint::Weak<App>) {
     }
 
     #[cfg(not(target_os = "android"))]
-    let books3d = books_3d(&weak, spanish).await;
+    let books = books(&weak, spanish).await;
     if let Some(app) = weak.upgrade() {
         app.set_page_turn(page_turn);
         app.global::<Theme>().set_reduce_motion(reduce_motion);
@@ -166,11 +174,13 @@ async fn run(weak: slint::Weak<App>) {
             s.report.curl_turns = curl_frames;
         }
         #[cfg(not(target_os = "android"))]
-        if let Some(b) = books3d {
+        if let Some(b) = books {
+            s.report.books_automatic = b.automatic();
             s.report.books3d = b.runs;
-            s.report.books3d_open = Some(b.open);
+            s.report.books3d_open = b.open;
             s.report.books3d_gpu_mb = b.gpu_mb;
             s.report.books3d_gpu = b.gpu;
+            s.report.books2d = b.flat;
         }
         s.report.memory_mb = device::memory_mb();
         s.report.peak_memory_mb = device::peak_memory_mb();
@@ -205,24 +215,42 @@ async fn run(weak: slint::Weak<App>) {
     }
 }
 
-/// What the 3D books measured.
+/// What the books measured, in 3D and flat.
 #[cfg(not(target_os = "android"))]
-struct Books3d {
-    runs: Vec<(usize, colophon_spike_ui::frames::FrameSummary)>,
-    open: colophon_spike_ui::frames::FrameSummary,
+struct Books {
+    /// In 3D, for each number of books.
+    runs: Vec<(usize, FrameSummary)>,
+    open: Option<FrameSummary>,
     gpu_mb: Option<f64>,
     gpu: Option<String>,
+    flat: Vec<(usize, FrameSummary)>,
 }
 
-/// The 3D books: for each number of books, the pointer sweeps over them
-/// for a few seconds; then a book opens and closes twice.
 #[cfg(not(target_os = "android"))]
-async fn books_3d(weak: &slint::Weak<App>, spanish: bool) -> Option<Books3d> {
+impl Books {
+    /// The automatic setting's verdict, from the run with the most books.
+    fn automatic(&self) -> Option<Automatic> {
+        let (books, s) = self.runs.iter().max_by_key(|(count, _)| *count)?;
+        (s.frames > 1 && s.interval_p50 > 0.0).then(|| Automatic {
+            books: *books,
+            fps: 1000.0 / s.interval_p50,
+            limit_fps: 1000.0 / crate::shelf::SLOW_INTERVAL_MS,
+            flat: crate::shelf::too_slow(s.interval_p50),
+        })
+    }
+}
+
+/// The books: for each number of them, the pointer sweeps over them in 3D
+/// for a few seconds, then goes from book to book with them lying flat;
+/// then a 3D book opens and closes twice. 3D needs Slint's wgpu device;
+/// flat, frame notices.
+#[cfg(not(target_os = "android"))]
+async fn books(weak: &slint::Weak<App>, spanish: bool) -> Option<Books> {
     use crate::shelf;
 
-    if !shelf::available() {
+    let in_3d = shelf::available();
+    if !in_3d {
         log::info!("3D books: not measured, Slint lent no wgpu device");
-        return None;
     }
     let say = |es: String, en: String| {
         if let Some(app) = weak.upgrade() {
@@ -237,10 +265,11 @@ async fn books_3d(weak: &slint::Weak<App>, spanish: bool) -> Option<Books3d> {
     shelf::set_parallax(&app, true);
     drop(app);
 
-    let mut runs = Vec::new();
+    let mut books =
+        Books { runs: Vec::new(), open: None, gpu_mb: None, gpu: shelf::adapter(), flat: Vec::new() };
     for (index, &count) in shelf::COUNTS.iter().enumerate() {
-        say(format!("Libros 3D: {count}…"), format!("3D books: {count}…"));
         if let Some(app) = weak.upgrade() {
+            shelf::measure_as(&app, Some(!in_3d));
             shelf::set_count(&app, index);
         }
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -249,51 +278,85 @@ async fn books_3d(weak: &slint::Weak<App>, spanish: bool) -> Option<Books3d> {
         }
         // The books drop in; then the pointer moves over them.
         sleep(Duration::from_millis(1500)).await;
+
+        if in_3d {
+            say(format!("Libros 3D: {count}…"), format!("3D books: {count}…"));
+            pause_frames();
+            record(true);
+            let start = Instant::now();
+            while start.elapsed() < BOOKS_SWEEP {
+                let t = start.elapsed().as_secs_f32();
+                if let Some(app) = weak.upgrade() {
+                    shelf::point_at(&app, 0.5 + 0.42 * (t * 2.2).sin(), 0.5 + 0.38 * (t * 1.45 + 0.6).sin());
+                }
+                sleep(Duration::from_millis(4)).await;
+            }
+            let summary = record(false);
+            log::info!("3D books: {count}: {}", summary.line(false));
+            books.runs.push((count, summary));
+            if let Some(app) = weak.upgrade() {
+                shelf::pointer_away(&app);
+                shelf::measure_as(&app, Some(true));
+            }
+            sleep(Duration::from_millis(600)).await;
+        }
+
+        say(format!("Libros planos: {count}…"), format!("Flat books: {count}…"));
         pause_frames();
         record(true);
         let start = Instant::now();
-        while start.elapsed() < BOOKS_3D_SWEEP {
-            let t = start.elapsed().as_secs_f32();
+        // Book after book, all over the shelf: 7 shares no factor with
+        // any number of books.
+        let mut book = 0;
+        while start.elapsed() < BOOKS_SWEEP {
             if let Some(app) = weak.upgrade() {
-                shelf::point_at(&app, 0.5 + 0.42 * (t * 2.2).sin(), 0.5 + 0.38 * (t * 1.45 + 0.6).sin());
+                shelf::hover_flat(&app, Some(book));
             }
-            sleep(Duration::from_millis(4)).await;
+            book = (book + 7) % count;
+            sleep(FLAT_HOP).await;
         }
         let summary = record(false);
-        log::info!("3D books: {count}: {}", summary.line(false));
-        runs.push((count, summary));
+        log::info!("flat books: {count}: {}", summary.line(false));
+        books.flat.push((count, summary));
         if let Some(app) = weak.upgrade() {
-            shelf::pointer_away(&app);
+            shelf::hover_flat(&app, None);
         }
         sleep(Duration::from_millis(600)).await;
     }
 
-    // A made-up book, so the reader stays shut.
-    say("Abriendo un libro 3D…".into(), "Opening a 3D book…".into());
-    let book = with_state(|s| s.books.iter().take(shelf::COUNTS[2]).position(|b| !b.is_real()))
-        .flatten()
-        .unwrap_or(0);
-    record(true);
-    for _ in 0..2 {
-        for open in [Some(book), None] {
-            pause_frames();
-            if let Some(app) = weak.upgrade() {
-                shelf::toggle(&app, open);
-            }
-            sleep(Duration::from_millis(1600)).await;
+    if in_3d {
+        // A made-up book, so the reader stays shut.
+        say("Abriendo un libro 3D…".into(), "Opening a 3D book…".into());
+        if let Some(app) = weak.upgrade() {
+            shelf::measure_as(&app, Some(false));
         }
+        sleep(Duration::from_millis(300)).await;
+        let book = with_state(|s| s.books.iter().take(shelf::COUNTS[2]).position(|b| !b.is_real()))
+            .flatten()
+            .unwrap_or(0);
+        record(true);
+        for _ in 0..2 {
+            for open in [Some(book), None] {
+                pause_frames();
+                if let Some(app) = weak.upgrade() {
+                    shelf::toggle(&app, open);
+                }
+                sleep(Duration::from_millis(1600)).await;
+            }
+        }
+        books.open = Some(record(false));
+        books.gpu_mb = shelf::gpu_memory_mb();
     }
-    let open = record(false);
-    let gpu_mb = shelf::gpu_memory_mb();
     if let Some(app) = weak.upgrade() {
+        shelf::measure_as(&app, None);
         shelf::set_parallax(&app, parallax);
         shelf::set_count(&app, shown_count.clamp(0, shelf::COUNTS.len() as i32 - 1) as usize);
     }
-    Some(Books3d { runs, open, gpu_mb, gpu: shelf::adapter() })
+    Some(books)
 }
 
 /// Starts or ends recording frames; at the end, their numbers.
-fn record(on: bool) -> colophon_spike_ui::frames::FrameSummary {
+fn record(on: bool) -> FrameSummary {
     with_state(|s| {
         s.recording = on;
         if on {

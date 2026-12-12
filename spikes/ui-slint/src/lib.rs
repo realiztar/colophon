@@ -560,6 +560,8 @@ fn watch_frames(app: &App) {
             with_state(|s| s.report.framework = format!("Slint 1.19.1 · Skia ({api})"));
             #[cfg(not(target_os = "android"))]
             if let Some(app) = weak.upgrade() {
+                // With a device the books can stand in 3D.
+                shelf::update_style(&app);
                 shelf::update_texts(&app);
                 app.set_curl_available(curl::available());
             }

@@ -21,6 +21,9 @@ export component Settings inherits Rectangle {
     // 0 a slide, 1 none, 2 a curl (where `curl-available`).
     in-out property <int> page-turn;
     in property <bool> curl-available;
+    // The 3D books (where `shelf-enabled`): 0 automatic, 1 in 3D, 2 flat.
+    in property <bool> shelf-enabled;
+    in-out property <int> shelf-style;
     in-out property <float> font-size;
     callback language-changed(int);
     callback system-color-changed(bool);
@@ -103,6 +106,21 @@ export component Settings inherits Rectangle {
                     label: @tr("Reduce motion");
                     checked <=> Theme.reduce-motion;
                 }
+            }
+            if shelf-enabled: Text {
+                text: @tr("3D books");
+                font-size: 16px;
+                color: Theme.s.on-surface;
+            }
+            if shelf-enabled: Segmented {
+                options: [@tr("Automatic"), @tr("In 3D"), @tr("Flat")];
+                current <=> root.shelf-style;
+            }
+            if shelf-enabled: Text {
+                text: @tr("Automatic lays them flat when 3D runs slow. Reduce motion and battery saver lay them flat too.");
+                font-size: 13px;
+                color: Theme.s.on-surface-variant;
+                wrap: word-wrap;
             }
 
             SectionTitle { text: @tr("Reading"); }
