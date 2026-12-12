@@ -5,6 +5,8 @@
 //! system and of the covers (experiment C), and the measurements.
 
 mod bench;
+#[cfg(not(target_os = "android"))]
+mod shelf;
 
 mod ui {
     #![allow(missing_debug_implementations, unused_qualifications, clippy::all, clippy::pedantic)]
@@ -239,11 +241,18 @@ fn connect(app: &App) {
         }
     });
 
-    app.on_reader_closed(|| {
+    #[cfg(not(target_os = "android"))]
+    let weak = app.as_weak();
+    app.on_reader_closed(move || {
         with_state(|s| {
             s.pages.send(PageCommand::Close);
             s.reading = None;
         });
+        // A book opened from the 3D shelf closes there.
+        #[cfg(not(target_os = "android"))]
+        if let Some(app) = weak.upgrade() {
+            shelf::reader_closed(&app);
+        }
     });
 
     app.on_turn_page(|step| {
@@ -296,6 +305,9 @@ fn connect(app: &App) {
             bench::start(&app);
         }
     });
+
+    #[cfg(not(target_os = "android"))]
+    shelf::connect(app);
 }
 
 fn select_language(lang: Lang) {
@@ -323,6 +335,8 @@ fn refresh_texts(app: &App) {
     if app.get_results().row_count() > 0 {
         show_results(app, lines);
     }
+    #[cfg(not(target_os = "android"))]
+    shelf::update_texts(app);
 }
 
 fn location_text(lang: Lang, (document, documents, page, pages): (usize, usize, usize, usize)) -> String {
@@ -388,6 +402,8 @@ fn thumbnails_made(app: &App, report: std::io::Result<ThumbnailReport>) {
     }
     refresh_texts(app);
     show_covers(app);
+    #[cfg(not(target_os = "android"))]
+    shelf::thumbnails_ready(app);
 }
 
 /// Asks for the covers around what the grid shows.
@@ -514,22 +530,44 @@ fn apply_system_colors(app: &App, colors: SystemColors) {
     });
 }
 
-/// Records frames for the measurements, and the first one for the start.
+/// Records frames for the measurements, and the first one for the start;
+/// on the desktop it also draws the 3D books, with Slint's own device.
 fn watch_frames(app: &App) {
     let draw_start = Cell::new(None::<Instant>);
+    #[cfg(not(target_os = "android"))]
+    let weak = app.as_weak();
     let result = app.window().set_rendering_notifier(move |state, graphics_api| match state {
         RenderingState::RenderingSetup => {
             // The Skia surface Slint picked: wgpu first (Vulkan, or
-            // Direct3D 12 on Windows), then OpenGL.
+            // Direct3D 12 on Windows), then OpenGL. On the desktop the app
+            // asks for wgpu, and Slint lends its device.
             let api = match graphics_api {
-                slint::GraphicsAPI::NativeOpenGL { .. } => "OpenGL",
-                _ if cfg!(windows) => "wgpu, Direct3D 12",
-                _ => "wgpu, Vulkan",
+                slint::GraphicsAPI::NativeOpenGL { .. } => "OpenGL".to_string(),
+                #[cfg(not(target_os = "android"))]
+                slint::GraphicsAPI::WGPU30 { device, queue, .. } => {
+                    shelf::setup(device.clone(), queue.clone())
+                }
+                _ if cfg!(windows) => "wgpu, Direct3D 12".to_string(),
+                _ => "wgpu, Vulkan".to_string(),
             };
             log::info!("renderer: Skia on {api}");
             with_state(|s| s.report.framework = format!("Slint 1.19.1 · Skia ({api})"));
+            #[cfg(not(target_os = "android"))]
+            if let Some(app) = weak.upgrade() {
+                shelf::update_texts(&app);
+            }
         }
-        RenderingState::BeforeRendering => draw_start.set(Some(Instant::now())),
+        RenderingState::BeforeRendering => {
+            draw_start.set(Some(Instant::now()));
+            #[cfg(not(target_os = "android"))]
+            if let Some(app) = weak.upgrade() {
+                shelf::before_rendering(&app);
+            }
+        }
+        RenderingState::RenderingTeardown => {
+            #[cfg(not(target_os = "android"))]
+            shelf::teardown();
+        }
         RenderingState::AfterRendering => {
             let now = Instant::now();
             let draw = draw_start.take().map_or(Duration::ZERO, |start| now - start);

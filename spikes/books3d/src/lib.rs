@@ -182,6 +182,54 @@ impl Covers {
     }
 }
 
+/// A cover scaled to the layers' size, with its mip levels: the work of
+/// [`Renderer::set_cover`] that needs no GPU, so it can run off the UI
+/// thread.
+#[derive(Debug, Clone)]
+pub struct CoverImage {
+    levels: Vec<image::RgbaImage>,
+}
+
+impl CoverImage {
+    /// `rgba` is `width`×`height` pixels, 8 bits a channel; `size` the
+    /// layers' ([`Renderer::cover_size`]). `None` when the bytes do not
+    /// match the size.
+    pub fn new(rgba: &[u8], width: u32, height: u32, size: [u32; 2]) -> Option<CoverImage> {
+        let source = image::RgbaImage::from_raw(width, height, rgba.to_vec())?;
+        let [w, h] = size.map(|s| s.max(1));
+        let mips = 32 - w.max(h).leading_zeros();
+        let filter = image::imageops::FilterType::Triangle;
+        let mut levels = Vec::with_capacity(mips as usize);
+        levels.push(if (width, height) == (w, h) {
+            source
+        } else {
+            image::imageops::resize(&source, w, h, filter)
+        });
+        for mip in 1..mips {
+            let previous = levels.last().expect("level 0 is there");
+            let next = image::imageops::resize(previous, (w >> mip).max(1), (h >> mip).max(1), filter);
+            levels.push(next);
+        }
+        Some(CoverImage { levels })
+    }
+
+    /// One colour, for a book whose cover is not there yet.
+    pub fn solid(rgb: [u8; 3], size: [u32; 2]) -> CoverImage {
+        let [w, h] = size.map(|s| s.max(1));
+        let mips = 32 - w.max(h).leading_zeros();
+        let pixel = image::Rgba([rgb[0], rgb[1], rgb[2], 255]);
+        let levels = (0..mips)
+            .map(|mip| image::RgbaImage::from_pixel((w >> mip).max(1), (h >> mip).max(1), pixel))
+            .collect();
+        CoverImage { levels }
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        let level = &self.levels[0];
+        [level.width(), level.height()]
+    }
+}
+
 /// The multisampled colour and the depth the books are drawn into before
 /// the colour is resolved into the caller's target.
 #[derive(Debug)]
@@ -448,9 +496,15 @@ impl Renderer {
         self.covers.layers
     }
 
-    /// Makes room for `layers` covers, dropping the ones there were.
-    pub fn resize_covers(&mut self, layers: u32) {
-        let (width, height) = (self.covers.width, self.covers.height);
+    /// The size every cover is scaled to.
+    pub fn cover_size(&self) -> [u32; 2] {
+        [self.covers.width, self.covers.height]
+    }
+
+    /// Makes room for `layers` covers of `size` pixels, dropping the ones
+    /// there were.
+    pub fn resize_covers(&mut self, size: [u32; 2], layers: u32) {
+        let [width, height] = size.map(|s| s.max(1));
         self.covers = Covers::new(&self.device, width, height, layers.max(1));
         self.bind_group =
             Self::bind_group(&self.device, &self.layout, &self.globals, &self.covers, &self.sampler);
@@ -459,26 +513,28 @@ impl Renderer {
     /// Puts a cover in a layer, scaled to the layer's size, with its mip
     /// levels. RGBA, 8 bits a channel, rows of `width` pixels.
     pub fn set_cover(&mut self, layer: u32, rgba: &[u8], width: u32, height: u32) {
+        match CoverImage::new(rgba, width, height, self.cover_size()) {
+            Some(cover) => self.upload_cover(layer, &cover),
+            None => log::warn!("cover {layer}: {} bytes for {width}×{height}", rgba.len()),
+        }
+    }
+
+    /// Puts a cover made with [`CoverImage::new`] in a layer.
+    pub fn upload_cover(&mut self, layer: u32, cover: &CoverImage) {
         assert!(layer < self.covers.layers, "cover layer {layer} of {}", self.covers.layers);
-        let Some(source) = image::RgbaImage::from_raw(width, height, rgba.to_vec()) else {
-            log::warn!("cover {layer}: {} bytes for {width}×{height}", rgba.len());
+        if cover.size() != self.cover_size() || cover.levels.len() != self.covers.mips as usize {
+            log::warn!("cover {layer}: made for {:?}, the layers are {:?}", cover.size(), self.cover_size());
             return;
-        };
-        let (w, h) = (self.covers.width, self.covers.height);
-        let mut level = image::imageops::resize(&source, w, h, image::imageops::FilterType::Triangle);
-        for mip in 0..self.covers.mips {
-            if mip > 0 {
-                let (w, h) = ((w >> mip).max(1), (h >> mip).max(1));
-                level = image::imageops::resize(&level, w, h, image::imageops::FilterType::Triangle);
-            }
+        }
+        for (mip, level) in cover.levels.iter().enumerate() {
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.covers.texture,
-                    mip_level: mip,
+                    mip_level: mip as u32,
                     origin: wgpu::Origin3d { x: 0, y: 0, z: layer },
                     aspect: wgpu::TextureAspect::All,
                 },
-                &level,
+                level,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(4 * level.width()),

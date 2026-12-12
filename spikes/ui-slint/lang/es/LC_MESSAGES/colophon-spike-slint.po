@@ -116,3 +116,12 @@ msgstr "Perfil"
 
 msgid "Your name"
 msgstr "Tu nombre"
+
+msgid "3D books"
+msgstr "Libros en 3D"
+
+msgid "Tilt them all"
+msgstr "Inclinar todos"
+
+msgid "Move the pointer over the books, and click one to open it."
+msgstr "Pasá el puntero sobre los libros y hacé clic en uno para abrirlo."

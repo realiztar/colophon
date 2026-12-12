@@ -8,6 +8,7 @@ import { Detail } from "detail.slint";
 import { Reader } from "reader.slint";
 import { Settings, Swatch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
+import { Shelf } from "shelf.slint";
 
 export { Theme, Scheme, BookItem, Swatch, ResultLine }
 
@@ -61,7 +62,28 @@ export component App inherits Window {
     callback reading-changed();
     callback name-edited(string);
 
-    // Results.
+    // The 3D books (experiment D): only on the desktop for now. Rust draws
+    // them into `shelf-image`.
+    in property <bool> shelf-enabled;
+    in property <image> shelf-image;
+    in property <string> shelf-unavailable;
+    in property <string> shelf-stats;
+    in property <string> shelf-subtitle;
+    in-out property <int> shelf-count;
+    in-out property <bool> shelf-parallax: true;
+    in property <bool> shelf-hero-open;
+    callback shelf-count-changed(int);
+    callback shelf-parallax-changed(bool);
+    callback shelf-pointer(length, length);
+    callback shelf-pointer-left();
+    callback shelf-clicked(length, length);
+    callback shelf-area(length, length);
+    callback shelf-shown(bool);
+    callback shelf-close();
+    property <bool> shelf-on: tab == 3 && !reading;
+    changed shelf-on => { shelf-shown(shelf-on); }
+
+    // Results. Tabs: 0 library, 1 settings, 2 results, 3 the 3D books.
     in-out property <int> tab;
     in property <[ResultLine]> results;
     in property <bool> measuring;
@@ -180,6 +202,8 @@ export component App inherits Window {
             reader-closed();
         } else if selected >= 0 {
             close-detail();
+        } else if tab == 3 && shelf-hero-open {
+            shelf-close();
         } else if tab != 0 {
             tab = 0;
         } else {
@@ -260,6 +284,23 @@ export component App inherits Window {
                 name-edited(text) => { root.name-edited(text); }
             }
 
+            if shelf-enabled: Shelf {
+                visible: tab == 3;
+                image: root.shelf-image;
+                unavailable: root.shelf-unavailable;
+                stats: root.shelf-stats;
+                subtitle: root.shelf-subtitle;
+                count-index <=> root.shelf-count;
+                parallax <=> root.shelf-parallax;
+                inset-bottom: compact ? 0 : inset-bottom;
+                count-changed(index) => { root.shelf-count-changed(index); }
+                parallax-changed(on) => { root.shelf-parallax-changed(on); }
+                pointer(x, y) => { root.shelf-pointer(x, y); }
+                pointer-left => { root.shelf-pointer-left(); }
+                clicked(x, y) => { root.shelf-clicked(x, y); }
+                area-changed(width, height) => { root.shelf-area(width, height); }
+            }
+
             Results {
                 visible: tab == 2;
                 lines: root.results;
@@ -286,6 +327,12 @@ export component App inherits Window {
                     label: @tr("Library");
                     selected: tab == 0;
                     clicked => { tab = 0; }
+                }
+                if shelf-enabled: NavItem {
+                    icon: @image-url("icons/shelf.svg");
+                    label: "3D";
+                    selected: tab == 3;
+                    clicked => { tab = 3; }
                 }
                 NavItem {
                     icon: @image-url("icons/settings.svg");
@@ -318,6 +365,13 @@ export component App inherits Window {
                     label: @tr("Library");
                     selected: tab == 0;
                     clicked => { tab = 0; }
+                }
+                if shelf-enabled: NavItem {
+                    height: 64px;
+                    icon: @image-url("icons/shelf.svg");
+                    label: "3D";
+                    selected: tab == 3;
+                    clicked => { tab = 3; }
                 }
                 NavItem {
                     height: 64px;
