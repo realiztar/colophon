@@ -34,7 +34,8 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     block, lines = None, []
     for raw in log.read_text(errors="replace").splitlines():
-        line = TIMESTAMP.sub("", raw)
+        # Parts of a long log start with a byte order mark.
+        line = TIMESTAMP.sub("", raw.lstrip("\ufeff"))
         if line == "BEGIN-APP-LOG":
             block, lines = "colophon.txt", []
         elif line.startswith("BEGIN-SCREENSHOT "):
