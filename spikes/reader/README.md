@@ -111,11 +111,14 @@ conectado con `adb`:
   que seguir en el mismo proceso, sin que Android la vuelva a crear;
 - sale y vuelve a entrar;
 - prueba la GPU;
-- con «No conservar actividades», manda la app al fondo: si el sistema
-  destruye la actividad, la app tiene que cerrar su proceso, no trabarse;
 - la arranca varias veces más, en frío;
-- guarda capturas, el registro de la app y lo que hizo el sistema con ella
-  (`events.txt`);
+- solo en la CI, reinicia el emulador con «No conservar actividades» y abre
+  la app enseguida. Justo después de arrancar, Android aplica temas
+  superpuestos, y eso una vez la trabó: la app tiene que seguir en el mismo
+  proceso. Después la manda al fondo: el sistema destruye la actividad, y
+  la app tiene que cerrar su proceso, no trabarse;
+- guarda capturas, todo el registro de la app y lo que hizo el sistema con
+  ella (`events.txt`);
 - si falla, guarda también la pila de cada hilo de la app;
 - al final, vuelve a dejar la configuración del dispositivo como estaba.
 
