@@ -23,7 +23,11 @@ impl DeviceInfo {
         {
             android::device_info()
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(windows)]
+        {
+            win::device_info()
+        }
+        #[cfg(not(any(target_os = "android", windows)))]
         {
             let os_release = std::fs::read_to_string("/etc/os-release").ok();
             let system = os_release
@@ -81,7 +85,12 @@ pub fn since_process_start() -> Option<std::time::Duration> {
     (seconds >= 0.0).then(|| std::time::Duration::from_secs_f64(seconds))
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(windows)]
+pub fn since_process_start() -> Option<std::time::Duration> {
+    win::since_process_start()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 pub fn since_process_start() -> Option<std::time::Duration> {
     None
 }
@@ -103,19 +112,38 @@ fn proc_kb(file: &str, key: &str) -> Option<u64> {
     field(&text, key, '\n')?.trim_start_matches(':').split_whitespace().next()?.parse().ok()
 }
 
-/// Most memory the process has held at once (peak resident set), in MB.
-/// None where the system does not say (Windows).
+/// Most memory the process has held at once (peak resident set; on
+/// Windows, peak working set), in MB.
 pub fn peak_memory_mb() -> Option<f64> {
+    #[cfg(windows)]
+    return win::process_memory_mb().map(|(_, peak)| peak);
+    #[cfg(not(windows))]
     proc_kb("/proc/self/status", "VmHWM").map(|kb| kb as f64 / 1024.0)
 }
 
-/// Memory the process holds now (resident set), in MB.
+/// Memory the process holds now (resident set; on Windows, working set),
+/// in MB.
 pub fn memory_mb() -> Option<f64> {
+    #[cfg(windows)]
+    return win::process_memory_mb().map(|(now, _)| now);
+    #[cfg(not(windows))]
     proc_kb("/proc/self/status", "VmRSS").map(|kb| kb as f64 / 1024.0)
 }
 
+#[cfg(not(windows))]
 fn total_memory_mb() -> Option<u64> {
     proc_kb("/proc/meminfo", "MemTotal").map(|kb| kb / 1024)
+}
+
+/// A file for the log of a desktop app with no console (a release build on
+/// Windows): `name` next to the executable, else in the temporary folder.
+#[cfg(not(target_os = "android"))]
+pub fn log_file(name: &str) -> Option<(PathBuf, std::fs::File)> {
+    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(name)));
+    [beside, Some(std::env::temp_dir().join(name))]
+        .into_iter()
+        .flatten()
+        .find_map(|path| std::fs::File::create(&path).ok().map(|file| (path, file)))
 }
 
 /// A folder for the app's thumbnails on the desktop: the system's cache
@@ -152,6 +180,108 @@ pub fn desktop_books(list: &str, repo: &Path) -> Vec<PathBuf> {
         .map(|line| repo.join(line))
         .filter(|path| path.exists())
         .collect()
+}
+
+/// What the results show about a Windows computer, and the process's
+/// memory: Windows has no /proc.
+#[cfg(windows)]
+mod win {
+    use std::time::Duration;
+
+    use windows::System::Profile::AnalyticsInfo;
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::Win32::System::SystemInformation::{
+        GetSystemTimePreciseAsFileTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    use windows::core::w;
+
+    use super::{DeviceInfo, cores};
+
+    const MB: f64 = 1024.0 * 1024.0;
+
+    pub(super) fn device_info() -> DeviceInfo {
+        DeviceInfo {
+            model: "Escritorio".into(),
+            system: version().unwrap_or_else(|| "Windows".into()),
+            cpu: processor_name().or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok()).unwrap_or_default(),
+            cores: cores(),
+            memory_mb: total_memory_mb(),
+        }
+    }
+
+    /// "Windows 11 · 26100.2894": the version WinRT reports packs four
+    /// 16-bit numbers in one; Windows 11 is Windows 10 from build 22000 on.
+    fn version() -> Option<String> {
+        let packed: u64 =
+            AnalyticsInfo::VersionInfo().ok()?.DeviceFamilyVersion().ok()?.to_string().parse().ok()?;
+        let (build, revision) = ((packed >> 16) & 0xffff, packed & 0xffff);
+        let name = if build >= 22000 { "Windows 11" } else { "Windows 10" };
+        Some(format!("{name} · {build}.{revision}"))
+    }
+
+    /// The processor's name, as the system's settings show it.
+    #[allow(unsafe_code)] // FFI: the registry.
+    fn processor_name() -> Option<String> {
+        let mut buffer = [0u16; 128];
+        let mut size = std::mem::size_of_val(&buffer) as u32;
+        // SAFETY: the buffer and its size in bytes match; RegGetValueW
+        // writes at most that many bytes, ending the string with a NUL.
+        unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"),
+                w!("ProcessorNameString"),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buffer.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        }
+        .ok()
+        .ok()?;
+        let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+        let name = String::from_utf16_lossy(&buffer[..len]).trim().to_string();
+        (!name.is_empty()).then_some(name)
+    }
+
+    #[allow(unsafe_code)] // FFI: GlobalMemoryStatusEx.
+    fn total_memory_mb() -> Option<u64> {
+        let mut status =
+            MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+        // SAFETY: the struct's dwLength says its size, as the call requires.
+        unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
+        Some(status.ullTotalPhys / (1024 * 1024))
+    }
+
+    /// The working set now and at its peak, in MB.
+    #[allow(unsafe_code)] // FFI: GetProcessMemoryInfo.
+    pub(super) fn process_memory_mb() -> Option<(f64, f64)> {
+        let mut counters = PROCESS_MEMORY_COUNTERS::default();
+        let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        // SAFETY: GetCurrentProcess returns a pseudo handle that needs no
+        // closing; the counters are a plain struct of the size given.
+        unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) }.ok()?;
+        Some((counters.WorkingSetSize as f64 / MB, counters.PeakWorkingSetSize as f64 / MB))
+    }
+
+    /// Time since Windows created this process.
+    #[allow(unsafe_code)] // FFI: GetProcessTimes.
+    pub(super) fn since_process_start() -> Option<Duration> {
+        let (mut created, mut exited, mut kernel, mut user) = Default::default();
+        // SAFETY: the pseudo handle needs no closing; the call writes one
+        // FILETIME to each pointer, all valid.
+        unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) }
+            .ok()?;
+        // SAFETY: it only reads the clock.
+        let now = unsafe { GetSystemTimePreciseAsFileTime() };
+        // FILETIME counts 100 ns intervals.
+        let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        let since = ticks(now).checked_sub(ticks(created))?;
+        Some(Duration::from_nanos(since.saturating_mul(100)))
+    }
 }
 
 #[cfg(target_os = "android")]
