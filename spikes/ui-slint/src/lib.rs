@@ -609,6 +609,16 @@ fn watch_frames(app: &App) {
                     s.frames.record(now, draw);
                 }
             });
+            // Slint asks for an animation's next frame from its event loop,
+            // and on GitHub's Windows machines that frame mostly never came:
+            // an animation showed its first frame and then its last. Asked
+            // from here, as the 3D books ask, the frames come.
+            #[cfg(not(target_os = "android"))]
+            if let Some(app) = weak.upgrade()
+                && app.window().has_active_animations()
+            {
+                app.window().request_redraw();
+            }
         }
         _ => {}
     });
