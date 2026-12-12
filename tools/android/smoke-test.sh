@@ -2,13 +2,13 @@
 # Smoke test of the spike reader on a running emulator (or a connected
 # phone): installs the APK, waits for the benchmark, reads a few pages,
 # rotates, switches the system to the dark theme and to another navigation
-# bar, leaves with back and opens the app again, tries Vello on the GPU,
-# has the system destroy the activity, then starts the app cold a few more
-# times. Saves screenshots and the logs in OUT_DIR, and when it fails, the
-# stacks of the app's threads. Fails when the app crashes, panics, stops
-# answering or gets recreated; a GPU failure is only reported, since the
-# emulator's GPU says little about a phone's. Puts back the settings it
-# changes.
+# bar, leaves with back and opens the app again, tries Vello on the GPU and
+# starts the app cold a few more times. In CI it also restarts the emulator
+# with "Don't keep activities", to have the system destroy the activity.
+# Saves screenshots and the logs in OUT_DIR, and when it fails, the stacks
+# of the app's threads. Fails when the app crashes, panics, stops answering
+# or gets recreated; a GPU failure is only reported, since the emulator's
+# GPU says little about a phone's. Puts back the settings it changes.
 #
 # Usage: tools/android/smoke-test.sh APK OUT_DIR
 set -euo pipefail
@@ -86,31 +86,44 @@ png_size() {
   python3 -c 'import struct, sys; print(*struct.unpack(">II", open(sys.argv[1], "rb").read(24)[16:24]))' "$1"
 }
 
+# Changes at every boot of the device.
+boot_id() {
+  timeout 10 adb shell cat /proc/sys/kernel/random/boot_id 2> /dev/null | tr -d '\r' || true
+}
+
 # Locks the screen at a rotation: 0 is portrait, 1 a quarter turn.
 rotate() {
   adb shell wm user-rotation lock "$1"
   sleep 3
 }
 
-# Fails if the log holds a crash or a panic of the app.
+# Moves the device's logs into OUT_DIR, which keeps them all: the steps
+# clear the device's log to wait for lines of their own.
+keep_logs() {
+  adb logcat -d -s 'colophon:*' 2> /dev/null | grep -vF -- "--------- beginning of" >> "$out/colophon.txt" || true
+  adb logcat -d -b crash 2> /dev/null | grep -vF -- "--------- beginning of" >> "$out/crash.txt" || true
+  adb logcat -d >> "$out/logcat.txt" 2> /dev/null || true
+  adb logcat -c || true
+}
+
+# What the system did with the app (processes started and ended, activities
+# created, recreated and destroyed) and the configuration changes, with the
+# bits that changed (android.content.pm.ActivityInfo.CONFIG_*). This log
+# outlives `logcat -c`, not a reboot.
+keep_events() {
+  adb logcat -d -b events 2> /dev/null | grep -E "configuration_changed|$package" >> "$out/events.txt" || true
+}
+
+# Fails if the logs hold a crash or a panic of the app.
 no_crash() {
-  if adb logcat -d -b crash | grep -F "$package"; then
+  if { cat "$out/crash.txt" 2> /dev/null || true; adb logcat -d -b crash || true; } | grep -F "$package"; then
     echo "the app crashed" >&2
     return 1
   fi
-  if adb logcat -d -s 'colophon:*' | grep -F "panicked at"; then
+  if { cat "$out/colophon.txt" 2> /dev/null || true; adb logcat -d -s 'colophon:*' || true; } | grep -F "panicked at"; then
     echo "the app panicked" >&2
     return 1
   fi
-}
-
-save_logs() {
-  adb logcat -d > "$out/logcat.txt" 2>&1 || true
-  adb logcat -d -s 'colophon:*' > "$out/colophon.txt" 2>&1 || true
-  # What the system did with the app (processes started and ended, activities
-  # created, recreated and destroyed) and the configuration changes, with
-  # the bits that changed (android.content.pm.ActivityInfo.CONFIG_*).
-  adb logcat -d -b events 2> /dev/null | grep -E "configuration_changed|$package" > "$out/events.txt" || true
 }
 
 # What the app was doing when the test failed: the stack of each of its
@@ -135,7 +148,7 @@ publish() {
   cat "$out/colophon.txt"
   echo "END-APP-LOG"
   local file
-  for file in events threads process; do
+  for file in events crash threads process; do
     [[ -s "$out/$file.txt" ]] || continue
     echo "::group::$file.txt"
     cat "$out/$file.txt"
@@ -180,7 +193,8 @@ finish() {
     diagnose
   fi
   restore
-  save_logs
+  keep_logs
+  keep_events
   publish
 }
 trap finish EXIT
@@ -214,7 +228,7 @@ key KEYCODE_B # the next book
 shot 07-otro-libro
 
 echo "== rotation"
-adb logcat -c
+keep_logs
 rotate 1
 shot 08-horizontal
 read -r width height <<< "$(png_size "$out/08-horizontal.png")"
@@ -286,7 +300,7 @@ no_crash
 
 echo "== second start"
 # winit makes one event loop per process: the app must start cleanly again.
-adb logcat -c
+keep_logs
 adb shell am start -W -n "$activity"
 wait_log "bundled books" 60
 wait_log "first frame" 120
@@ -304,46 +318,71 @@ else
   echo "the GPU test did not finish (see logcat.txt)" | tee "$out/gpu.txt"
 fi
 
-echo "== destroyed activity"
-# With "Don't keep activities", the system destroys the activity once it is
-# in the background, and Android waits in onDestroy until the app's main
-# function returns. The app must end its process rather than hang. The
-# setting may only take effect after a reboot: then it is only reported.
-destroyed() {
-  adb logcat -d -b events | grep -F "wm_destroy_activity" | grep -cF "$package" || true
-}
-earlier="$(destroyed)"
-destroying=1
-adb shell settings put global always_finish_activities 1
-adb logcat -c
-key KEYCODE_HOME
-sleep 5
-if (($(destroyed) > earlier)); then
-  wait_log "activity destroyed" 30
-  sleep 2
-  if running; then
-    echo "the app still runs after the system destroyed its activity" >&2
-    exit 1
-  fi
-  echo "the system destroyed the activity and the app ended its process"
-else
-  echo "the system did not destroy the activity: \"Don't keep activities\" did not take effect"
-fi
-adb shell settings put global always_finish_activities 0
-destroying=""
-no_crash
-
 echo "== cold starts"
 # A start once drew nothing on the emulator: start it a few more times, so
 # that a rare hang shows up here, with the stacks of its threads.
 for i in 1 2 3 4 5 6 7 8; do
   adb shell am force-stop "$package"
-  adb logcat -c
+  keep_logs
   adb shell am start -W -n "$activity" > /dev/null
   wait_log "first frame" 60
   echo "start $i: $(adb logcat -d -s 'colophon:*' | grep -F "first frame" | sed 's/.*first frame/first frame/')"
 done
 adb shell am force-stop "$package"
 no_crash
+
+echo "== after a reboot"
+# Only in CI, where the emulator is thrown away after the test.
+# - Just after it starts, Android applies theme overlays, which change
+#   assetsPaths: that once made it recreate the activity, and the app hung.
+#   The app starts at once and must keep its process.
+# - "Don't keep activities" takes effect at boot. The system then destroys
+#   the activity once it is in the background, and Android waits in
+#   onDestroy until the app's main function returns: the app must end its
+#   process rather than hang.
+if [[ -z "${CI:-}" ]]; then
+  echo "skipped: it restarts the device"
+else
+  destroying=1
+  adb shell settings put global always_finish_activities 1
+  keep_events
+  keep_logs
+  booted_before="$(boot_id)"
+  adb reboot
+  for _ in $(seq 150); do
+    sleep 2
+    if [[ "$(boot_id)" != "$booted_before" ]] &&
+      [[ "$(timeout 10 adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" == 1 ]]; then
+      break
+    fi
+  done
+  if [[ "$(boot_id)" == "$booted_before" ]]; then
+    echo "the emulator did not start again" >&2
+    exit 1
+  fi
+  adb shell wm dismiss-keyguard || true
+  adb logcat -c
+  adb shell am start -W -n "$activity"
+  wait_log "first frame" 120
+  before="$(pid)"
+  wait_log "benchmark done" 900
+  shot 13-tras-reiniciar
+  after="$(pid)"
+  if [[ "$after" != "$before" ]]; then
+    echo "the system recreated the app after the reboot: process ${before:-none}, now ${after:-none}" >&2
+    exit 1
+  fi
+  key KEYCODE_HOME
+  wait_log "activity destroyed" 60
+  sleep 2
+  if running; then
+    echo "the app still runs after the system destroyed its activity" >&2
+    exit 1
+  fi
+  echo "the system destroyed the activity and the app ended its process"
+  adb shell settings put global always_finish_activities 0
+  destroying=""
+  no_crash
+fi
 
 echo "== done"
