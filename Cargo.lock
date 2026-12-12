@@ -708,6 +708,7 @@ dependencies = [
  "blitz-paint",
  "blitz-traits",
  "colophon-epub",
+ "fontique",
  "hypher",
  "kurbo",
  "log",

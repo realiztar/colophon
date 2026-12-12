@@ -17,6 +17,9 @@ anyrender_vello_cpu = "0.20"
 kurbo = "0.13"
 peniko = "0.6"
 parley = { version = "0.14", default-features = false, features = ["system"] }
+# On Linux, load fontconfig when the program starts instead of linking it: no
+# development package to build, and one binary for every distribution.
+fontique = { version = "0.14", default-features = false, features = ["fontconfig-dlopen"] }
 parley_web = "0.1"
 percent-encoding = "2"
 hypher.workspace = true
