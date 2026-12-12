@@ -1,0 +1,22 @@
+[package]
+name = "colophon-epub"
+description = "EPUB reading for Colophon: package, metadata, resources, text and EPUB CFI"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rbook.workspace = true
+roxmltree.workspace = true
+sha1.workspace = true
+thiserror.workspace = true
+whatlang.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+sha1.workspace = true
+zip = { workspace = true, features = ["deflate"] }
+
+[lints]
+workspace = true

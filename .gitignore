@@ -1,0 +1,13 @@
+/target
+# Downloaded test books (public domain, fetched by tools/corpus/fetch.sh) and render outputs
+/corpus/
+/out/
+# Android build artifacts
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/app/src/main/jniLibs/
+*.apk
+*.aab
+*.keystore
