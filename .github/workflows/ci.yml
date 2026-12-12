@@ -272,14 +272,23 @@ jobs:
           path: out/headless
       # A test app on a virtual screen, with software rendering: it starts,
       # measures itself and quits. The numbers say little (no GPU, no vsync);
-      # that it runs on a stock Linux says more.
+      # that it runs on Linux says more. The server lacks a few libraries
+      # every desktop has: the keyboard's for X11 (winit loads it at start).
       - name: Measurements on a virtual screen
         if: runner.os == 'Linux' && matrix.spike != 'reader'
         continue-on-error: true
         run: |
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libegl1 libgl1-mesa-dri xvfb
+          status=0
           COLOPHON_AUTORUN=exit COLOPHON_WINDOW=412x892 timeout 900 \
-            xvfb-run -a -s "-screen 0 1280x1024x24" "out/${{ matrix.artifact }}/${{ matrix.package }}" 2>&1 |
-            grep -E "books|first frame|result:|measured in|ERROR|panicked"
+            xvfb-run -a -s "-screen 0 1280x1024x24" "out/${{ matrix.artifact }}/${{ matrix.package }}" \
+            > out/measurements.txt 2>&1 || status=$?
+          grep -E "books|first frame|result:|measured in" out/measurements.txt || true
+          if ((status != 0)); then
+            tail -40 out/measurements.txt
+            exit "$status"
+          fi
       # Zip files keep no file modes: a tarball keeps the program runnable.
       - name: Tarball
         if: runner.os == 'Linux'
