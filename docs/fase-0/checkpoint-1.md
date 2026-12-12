@@ -3,27 +3,25 @@
 Fase 0, experimento A. Resume las pruebas A1–A5 y la app de prueba
 (`spikes/reader`), y propone una decisión.
 
-> **Borrador.** Faltan la prueba en el emulador, el tamaño del APK final y
-> Skia en Windows: están marcados como _pendiente_.
-
 ## Veredicto
 
 **Recomiendo la opción A: Blitz como motor para maquetar los libros.**
 
 - Cumple las metas que se pueden medir sin tu teléfono.
-- En Android compila sin cambios.
-- La app de prueba en un emulador de Android: _pendiente_.
+- En Android compila sin cambios. En un emulador, la app de prueba recorre
+  todo el flujo sin cerrarse ni trabarse. La prueba encontró un cuelgue de
+  Android, ya arreglado (ver «Android»).
 - Falta un solo dato: la primera página en tu teléfono, que tiene que salir
-  en menos de 1 s. En el contenedor de desarrollo tarda 10 ms, así que el
-  margen es de unas 100 veces.
+  en menos de 1 s. En el contenedor de desarrollo tarda 10 ms, y en el
+  emulador, 23–243 ms según el libro.
 
 | Meta del plan | Resultado | |
 | --- | --- | --- |
 | CSS correcto, o con un arreglo acotado, en al menos el 90 % | 41 de 49 secciones iguales a Chromium (84 %). Con tres arreglos acotados, 44 de 49 (90 %) | ≈ |
 | Posición (CFI) estable en el 100 % de las pruebas | 261.960 de 261.960 posiciones; 28.330 idas y vueltas sin fallas | ✓ |
 | Ninguna línea cortada y ninguna página vacía | 70.449 páginas: ninguna vacía; 10 líneas cortadas, en 2 casos conocidos | ≈ |
-| Ningún cierre con el corpus | 0 errores con 14 libros en escritorio; en el emulador, _pendiente_ | ≈ |
-| Primera página en menos de 1 s en tu teléfono | 10 ms en el contenedor; falta tu teléfono | ? |
+| Ningún cierre con el corpus | 0 errores con 14 libros en escritorio; 0 cierres en el emulador con los 4 libros del APK | ✓ |
+| Primera página en menos de 1 s en tu teléfono | 10 ms en el contenedor y 23–243 ms en el emulador; falta tu teléfono | ? |
 
 Los tres arreglos que faltan para llegar al 90 % son:
 - una fuente de lectura por defecto que tenga versalitas propias;
@@ -111,9 +109,29 @@ Falta: es lo que mide el APK.
   no hay código Java. Cuando llegue el módulo Java (experimento E) vemos si
   conviene Gradle o seguir con las herramientas del SDK (`javac` y `d8`).
 - Prueba de humo en un emulador x86_64 (API 34, perfil Pixel 6), dentro de
-  la CI. Recorre todo el flujo: medir, leer, cambiar letra y tema, otro
-  libro, girar la pantalla, salir con Atrás y volver a entrar. Resultado:
-  _pendiente_.
+  la CI. Pasa todo el flujo:
+  - medir, leer, cambiar letra y tema, pasar a otro libro;
+  - girar la pantalla: la app se acomoda al nuevo tamaño;
+  - pasar el sistema al tema oscuro y a otra barra de navegación: la app
+    sigue en el mismo proceso y responde;
+  - salir con Atrás y volver a entrar;
+  - medir Vello en la GPU del emulador;
+  - con «No conservar actividades», mandarla al fondo: _pendiente_;
+  - arrancarla 8 veces en frío: _pendiente_.
+- **Un cuelgue que encontró el emulador, ya arreglado.** Una vez la app
+  quedó trabada en la pantalla de inicio. Las pilas de los hilos mostraron
+  la causa:
+  - Android volvió a crear la actividad por un cambio de configuración que
+    el manifiesto no declaraba. Probablemente fue `assetsPaths`, que cambia
+    cuando el sistema aplica un tema superpuesto, como los colores
+    dinámicos, poco después de arrancar.
+  - Antes de crearla de nuevo, Android destruye la anterior y espera a que
+    termine la función principal de la app. Pero winit, la biblioteca de
+    ventanas, ignora ese aviso. Cada uno esperaba al otro.
+  - Arreglo: el manifiesto ahora declara `assetsPaths` y
+    `grammaticalGender`, los dos cambios que faltaban.
+  - Si el sistema destruye la actividad igual, la app cierra su proceso en
+    lugar de trabarse. Al volver, arranca de cero.
 
 Corrijo el aviso 2 del plan: no tengo emulador en el contenedor, pero sí en
 la CI, porque los servidores Linux de GitHub tienen virtualización. Sirve
@@ -134,6 +152,15 @@ para encontrar cierres y errores de Android, no para medir rendimiento.
 4. **Tamaño.** 23 MB de biblioteca es aceptable, pero conviene sacar lo que
    no se use. Por ejemplo, la pila de GPU (unos 2 MB), si al final se dibuja
    con la CPU.
+5. **winit no sabe qué hacer cuando Android destruye la actividad.** La
+   prueba lo resuelve cerrando el proceso. Una app de lectura puede vivir
+   con eso si guarda la posición en cada página: al volver, abre el libro
+   donde estaba. Pesa en el experimento B:
+   - Dioxus Native usa winit 0.31, todavía en beta, que tampoco atiende ese
+     aviso.
+   - Slint usa android-activity directamente y termina su bucle cuando
+     llega el aviso. Falta probar si después vuelve a arrancar bien en el
+     mismo proceso.
 
 ## Cambios respecto del plan
 
@@ -144,12 +171,24 @@ para encontrar cierres y errores de Android, no para medir rendimiento.
 - Medí también Skia en la CPU, que el plan dejaba como alternativa.
   - Los binarios precompilados de la biblioteca para Rust funcionan en
     Android (arm64 y x86_64) y en Linux, así que no hay que compilar Skia.
-    En Windows: _pendiente_.
+    En Windows también compila y enlaza, en la CI; todavía no la corrí ahí.
   - Dibuja 3–4 veces más rápido que Vello en la CPU y suma unos 3 MB.
   - Propongo elegir entre Skia y Vello en la GPU con los números de tu
     teléfono y el experimento B. Las dos interfaces candidatas pueden dibujar
     con Skia: Slint lo trae como opción, y Blitz, la base de Dioxus Native,
     es lo que usa esta prueba.
+
+- La CI usa tus minutos de GitHub Actions, porque el repositorio es
+  privado (el plan gratuito trae 2.000 por mes; Windows cuenta doble). Con
+  la caché llena gasta:
+  - en cada push, unos 3 minutos: formato, lints y tests;
+  - con `[android]` en el mensaje del commit, unos 15: suma el APK y el
+    emulador;
+  - con `[build]`, unos 45: suma Windows y Linux.
+
+  Sin caché, cada paso tarda varias veces más: la revisión sola, unos 25
+  minutos. Pasa la primera vez, al cambiar de versión de Rust y cuando la
+  caché pasa una semana sin usarse.
 
 ## Qué necesito de vos
 
@@ -161,6 +200,12 @@ para encontrar cierres y errores de Android, no para medir rendimiento.
      guiones y el paso de página.
 2. **La licencia del proyecto** (pregunta 5 del plan). Con Slint define qué
    licencia usamos. Es necesaria antes de cerrar el experimento B.
+3. **Opcional: la demo de escritorio.** Está en los artefactos de
+   [esta corrida de la CI](https://github.com/realiztar/colophon/actions/runs/48988206405):
+   `colophon-spike-reader-windows` y `colophon-spike-reader-linux`. Bajala,
+   descomprimila y abrí `colophon-spike-reader`. Hace lo mismo que el APK,
+   y el archivo `LEEME.txt` explica las teclas. En Windows solo la compilé:
+   si no arranca, contame qué dice la ventana de consola.
 
 El modelo del teléfono y la versión de Android ya no hacen falta: la app los
 muestra en la pantalla de resultados.
