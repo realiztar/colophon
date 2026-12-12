@@ -69,13 +69,18 @@ Falta: es lo que mide el APK.
 
 ### Tamaño
 
-- **APK:** 27 MB sin LTO ni Skia, y sin permisos. El final: _pendiente_.
-- **Biblioteca nativa:** 24 MB sin símbolos. Las partes más grandes:
-  - Stylo, el motor de CSS de Firefox: unos 3–4 MB;
-  - la pila de GPU (wgpu y naga): unos 2 MB;
-  - fuentes y texto (harfrust, read-fonts, skrifa): unos 1,2 MB;
-  - decodificadores de imágenes: unos 0,6 MB.
-- **Compilada con LTO:** _pendiente_.
+- **APK:** 26,9 MB, sin permisos. Incluye los 4 libros de prueba (3,6 MB).
+  Comprimido para descargar, ocupa unos 14 MB.
+- **Biblioteca nativa:** 23,3 MB sin símbolos, con LTO y con Skia. Comprimida,
+  10,6 MB.
+  - LTO (el perfil `dist`) la achica un 18 %: sin Skia, de 24,4 a 19,9 MB.
+    Compilar tarda unos 5 minutos más.
+  - Skia suma 3,4 MB.
+  - Las partes más grandes:
+    - Stylo, el motor de CSS de Firefox: unos 3–4 MB;
+    - la pila de GPU (wgpu y naga): unos 2 MB;
+    - fuentes y texto (harfrust, read-fonts, skrifa): unos 1,2 MB;
+    - decodificadores de imágenes: unos 0,6 MB.
 
 ## Android
 
@@ -110,9 +115,9 @@ para encontrar cierres y errores de Android, no para medir rendimiento.
    versalitas y licencia OFL. Incluirla suma unos 1–3 MB.
 3. **Tablas más altas que la página.** Hoy se cortan por el borde. Pasa en
    el *Don Juan Tenorio* bilingüe. Se puede resolver fragmentando cada celda.
-4. **Tamaño.** 24 MB de biblioteca es aceptable, pero conviene medir LTO y
-   sacar lo que no se use. Por ejemplo, la GPU, si al final se dibuja con la
-   CPU.
+4. **Tamaño.** 23 MB de biblioteca es aceptable, pero conviene sacar lo que
+   no se use. Por ejemplo, la pila de GPU (unos 2 MB), si al final se dibuja
+   con la CPU.
 
 ## Cambios respecto del plan
 
