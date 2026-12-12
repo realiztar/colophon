@@ -94,7 +94,9 @@ en Linux sale en la terminal. Si algo falla, mandame ese archivo."
   Pasá el puntero por encima: se inclinan y el de abajo del puntero se
   levanta. Hacé clic en uno para abrirlo; los que tienen texto siguen al
   lector. Arriba a la derecha: cuadros por segundo y memoria de video.
-  Necesita una placa de video con Direct3D 12 (Windows) o Vulkan (Linux)."
+  Necesita una placa de video con Direct3D 12 (Windows) o Vulkan (Linux).
+- Página que se curva (prueba D): en Ajustes, animación de página
+  «Curvar». La hoja se enrolla como papel al pasarla."
     else
       framework="Dioxus Native" other="Slint" other_exe="colophon-spike-slint"
       log="La ventana de consola muestra el registro: si algo falla, copiá lo
@@ -118,8 +120,9 @@ Abrí $package (en Windows, $package.exe):
   portada, reducir movimiento, tema de lectura, animación de página y
   tamaño de letra.
 - Resultados: "Medir rendimiento" (o F5) recorre la biblioteca, abre fichas
-  y pasa páginas (y en la app de Slint, también mide los libros 3D), y
-  muestra fps, tiempos de cuadro y memoria. Mientras mide, no toques nada.
+  y pasa páginas (y en la app de Slint, también la página que se curva y
+  los libros 3D), y muestra fps, tiempos de cuadro y memoria. Mientras
+  mide, no toques nada.
 - Cambiá el ancho de la ventana para ver las tres disposiciones de
   Material 3: compacta (barra abajo), media y expandida (riel al costado).
   La variable COLOPHON_WINDOW=412x892 abre la ventana con ese tamaño.

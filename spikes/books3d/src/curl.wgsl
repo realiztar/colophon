@@ -31,7 +31,7 @@ struct Curl {
 
 const PI: f32 = 3.14159265;
 // How much of the print shows through the back of the paper.
-const SHOW_THROUGH: f32 = 0.14;
+const SHOW_THROUGH: f32 = 0.1;
 
 @vertex
 fn vs_curl(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {

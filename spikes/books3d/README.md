@@ -90,6 +90,14 @@ El ejemplo dibuja cinco momentos de una vuelta y uno hacia atrás en
 `06-page-curl.png`, y mide cada cuadro. Con lavapipe tarda 15 ms con una
 página de teléfono (1080×2100) y 8 ms con una de escritorio (900×1200).
 
+En la app de Slint es la animación de página «Curvar» de Ajustes, en
+Windows y Linux. Usa la misma placa de video que la interfaz, como los
+libros: cuando llega la página nueva, las dos páginas suben a la GPU y,
+durante 650 ms, cada cuadro dibuja la vuelta en una textura que el lector
+muestra encima. Con "Reducir movimiento" la página cambia sin animación.
+"Medir rendimiento" pasa 20 páginas así. Con lavapipe da 49 fps, con un
+p95 de 26 ms.
+
 Los tests de `tests/curl.rs` revisan que la vuelta empiece en la página que
 se va y termine en la que llega. También que a mitad de camino se vean el
 dorso de la hoja y la sombra, y que hacia atrás la página entre desde la

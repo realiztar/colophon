@@ -258,6 +258,11 @@ impl PageCurl {
         Pages { size: [width, height], leaving, arriving, forward, back }
     }
 
+    /// Lets the pages' textures go, until the next `set_pages`.
+    pub fn release(&mut self) {
+        self.pages = None;
+    }
+
     /// The pages' size, once set.
     pub fn page_size(&self) -> Option<[u32; 2]> {
         self.pages.as_ref().map(|pages| pages.size)

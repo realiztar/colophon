@@ -18,7 +18,9 @@ export component Settings inherits Rectangle {
     in-out property <bool> system-color;
     in-out property <bool> cover-colors;
     in-out property <int> reading-theme;
+    // 0 a slide, 1 none, 2 a curl (where `curl-available`).
     in-out property <int> page-turn;
+    in property <bool> curl-available;
     in-out property <float> font-size;
     callback language-changed(int);
     callback system-color-changed(bool);
@@ -160,7 +162,9 @@ export component Settings inherits Rectangle {
                 color: Theme.s.on-surface;
             }
             Segmented {
-                options: [@tr("Slide"), @tr("No animation")];
+                options: curl-available
+                    ? [@tr("Slide"), @tr("No animation"), @tr("Curl")]
+                    : [@tr("Slide"), @tr("No animation")];
                 current <=> root.page-turn;
             }
             HorizontalLayout {

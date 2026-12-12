@@ -20,6 +20,8 @@ pub struct Report {
     pub scroll: Option<FrameSummary>,
     pub hero: Option<FrameSummary>,
     pub turns: Option<FrameSummary>,
+    /// Pages turning with a curl (experiment D), where the app can draw it.
+    pub curl_turns: Option<FrameSummary>,
     /// From asking for a page to having it painted, in ms.
     pub page_latency: Vec<f64>,
     /// Colors from a cover: seed and both schemes, in ms.
@@ -100,6 +102,7 @@ impl Report {
             (self.scroll, "Desplazamiento de la biblioteca", "Library scroll"),
             (self.hero, "Transición de la portada (abrir y cerrar)", "Cover transition (open and close)"),
             (self.turns, "Paso de página deslizante", "Sliding page turn"),
+            (self.curl_turns, "Paso de página con curva", "Page turn with a curl"),
         ] {
             if let Some(s) = summary {
                 lines.push((t(es, en), s.line(spanish)));
