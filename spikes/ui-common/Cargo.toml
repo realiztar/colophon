@@ -21,6 +21,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Standard Ebooks covers are SVG. The version Slint uses.
 resvg = "0.49"
 log.workspace = true
+# The reading assistant: the providers' HTTP APIs, with rustls.
+ureq = "3"
+serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

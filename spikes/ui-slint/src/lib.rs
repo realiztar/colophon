@@ -4,6 +4,7 @@
 //! its covers, the pages of the engine from experiment A, the colors of the
 //! system and of the covers (experiment C), and the measurements.
 
+mod assistant;
 mod bench;
 #[cfg(not(target_os = "android"))]
 mod curl;
@@ -12,6 +13,7 @@ mod home;
 mod import;
 mod prefs;
 mod reading;
+mod secrets;
 // Android cannot bring books in yet (that is experiment E).
 #[cfg_attr(target_os = "android", allow(dead_code))]
 mod library;
@@ -220,6 +222,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     make_thumbnails(&app, thumbnails);
     connect(&app);
     reading::connect(&app);
+    assistant::connect(&app);
     #[cfg(not(target_os = "android"))]
     {
         import::connect(&app);
@@ -324,6 +327,7 @@ fn connect(app: &App) {
         })
         .flatten();
         let Some(app) = weak.upgrade() else { return };
+        assistant::reset(&app);
         if let Some((book, key)) = book {
             let progress = app.get_reader_progress();
             with_state(|s| {
@@ -743,9 +747,15 @@ pub(crate) fn open_reader(app: &App, index: usize) {
     with_state(|s| {
         s.reading = Some(index);
         s.location = None;
+        // Without a saved place, the saved share of the book will do.
+        let progress = home::progress(&key).filter(|p| at.is_none() && *p > 0.0);
         s.pages.send(PageCommand::Open { path, settings, at, spread });
+        if let Some(progress) = progress {
+            s.pages.send(PageCommand::GoTo(colophon_spike_ui::worker::Target::Progress(progress)));
+        }
     });
     reading::opened(app, &key);
+    assistant::reset(app);
     home::started(&key);
 }
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Timer, TimerMode};
 
-use crate::ui::{App, Theme};
+use crate::ui::{App, Assistant, Theme};
 
 thread_local! {
     static PREFS: RefCell<Prefs> = RefCell::new(Prefs::default());
@@ -26,7 +26,11 @@ struct Prefs {
 /// The app's choices now, as the file holds them.
 fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
     let theme = app.global::<Theme>();
+    let assistant = app.global::<Assistant>();
     BTreeMap::from([
+        ("assistant-provider", assistant.get_provider().to_string()),
+        ("assistant-model", assistant.get_model().trim().to_string()),
+        ("assistant-address", assistant.get_base_url().trim().to_string()),
         ("language", app.get_language().to_string()),
         ("appearance", theme.get_mode().to_string()),
         ("system-color", app.get_system_color().to_string()),
@@ -65,7 +69,11 @@ pub fn load(app: &App, dir: &Path) -> Option<i32> {
         let float = || value.parse::<f32>().ok();
         let bool = || value.parse::<bool>().ok();
         let theme = app.global::<Theme>();
+        let assistant = app.global::<Assistant>();
         match name {
+            "assistant-provider" => int().into_iter().for_each(|v| assistant.set_provider(v.clamp(0, 1))),
+            "assistant-model" => assistant.set_model(value.into()),
+            "assistant-address" => assistant.set_base_url(value.into()),
             "language" => {
                 if let Some(v) = int() {
                     app.set_language(v.clamp(0, 1));
