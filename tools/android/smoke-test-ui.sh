@@ -17,15 +17,16 @@
 # failures. Puts back the settings it changes.
 #
 # Usage: tools/android/smoke-test-ui.sh APK OUT_DIR [PACKAGE]
-# PACKAGE defaults to the one the APK's name gives: colophon-spike-slint.apk
-# is dev.colophon.spike.slint.
+# PACKAGE defaults to the one the APK's name gives: colophon.apk is
+# dev.colophon.app, colophon-spike-dioxus.apk dev.colophon.spike.dioxus.
 set -euo pipefail
 
 apk="$1"
 out="$2"
 mkdir -p "$out"
 name="$(basename "$apk" .apk)"
-package="${3:-dev.colophon.spike.${name#colophon-spike-}}"
+if [[ "$name" == colophon ]]; then default=dev.colophon.app; else default="dev.colophon.spike.${name#colophon-spike-}"; fi
+package="${3:-$default}"
 activity="$package/android.app.NativeActivity"
 results="$out/results.txt"
 : > "$results"

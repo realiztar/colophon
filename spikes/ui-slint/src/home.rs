@@ -29,11 +29,11 @@ struct Journal {
     path: PathBuf,
     /// Seconds read each day.
     days: BTreeMap<NaiveDate, u64>,
-    /// How far each book is, by its place in the library.
-    progress: BTreeMap<usize, f32>,
-    last: Option<usize>,
+    /// How far each book is, by its key.
+    progress: BTreeMap<String, f32>,
+    last: Option<String>,
     /// Where each book was left: a document and a CFI inside it.
-    places: BTreeMap<usize, Place>,
+    places: BTreeMap<String, Place>,
     /// The page on screen now, while the reader is open.
     place: Option<Place>,
     /// While the reader is open: since when time counts.
@@ -59,19 +59,19 @@ impl Journal {
                     }
                 }
                 (Some("progress"), Some(book), Some(progress)) => {
-                    if let (Ok(book), Ok(progress)) = (book.parse(), progress.parse::<f32>()) {
-                        journal.progress.insert(book, progress.clamp(0.0, 1.0));
+                    if let Ok(progress) = progress.parse::<f32>() {
+                        journal.progress.insert(book.to_string(), progress.clamp(0.0, 1.0));
                     }
                 }
-                (Some("last"), Some(book), None) => journal.last = book.parse().ok(),
+                (Some("last"), Some(book), None) => journal.last = Some(book.to_string()),
                 (Some("place"), Some(book), Some(document)) => {
                     // The CFI is the rest of the line: its text assertions
                     // may hold spaces.
                     let cfi = line.splitn(4, ' ').nth(3).unwrap_or_default().trim();
-                    if let (Ok(book), Ok(document)) = (book.parse(), document.parse())
+                    if let Ok(document) = document.parse()
                         && !cfi.is_empty()
                     {
-                        journal.places.insert(book, Place { document, cfi: cfi.to_string() });
+                        journal.places.insert(book.to_string(), Place { document, cfi: cfi.to_string() });
                     }
                 }
                 _ => {}
@@ -92,7 +92,7 @@ impl Journal {
         for (book, place) in &self.places {
             text.push_str(&format!("place {book} {} {}\n", place.document, place.cfi));
         }
-        if let Some(last) = self.last {
+        if let Some(last) = &self.last {
             text.push_str(&format!("last {last}\n"));
         }
         if let Some(dir) = self.path.parent() {
@@ -117,28 +117,41 @@ impl Journal {
     }
 }
 
-/// Reads the journal, and puts the saved progress on the library's books.
-pub fn load(cache: &Path, model: &VecModel<BookItem>) {
-    let journal = Journal::read(cache.join("reading-journal.txt"));
-    for (&book, &progress) in &journal.progress {
-        if let Some(mut item) = model.row_data(book) {
-            item.progress = progress;
-            model.set_row_data(book, item);
-        }
-    }
+/// Reads the journal in `dir`.
+pub fn load(dir: &Path) {
+    let journal = Journal::read(dir.join("reading-journal.txt"));
     JOURNAL.with(|j| *j.borrow_mut() = journal);
 }
 
-/// Where `book` was left, to open it there.
-pub fn place(book: usize) -> Option<Place> {
-    JOURNAL.with(|j| j.borrow().places.get(&book).cloned())
+/// How far the book with `key` is, from the journal.
+pub fn progress(key: &str) -> Option<f32> {
+    JOURNAL.with(|j| j.borrow().progress.get(key).copied())
 }
 
-/// The reader opened `book`.
-pub fn started(book: usize) {
+/// Forgets the book with `key`: it left the library.
+pub fn forget(key: &str) {
     JOURNAL.with(|j| {
         let mut j = j.borrow_mut();
-        j.last = Some(book);
+        j.progress.remove(key);
+        j.places.remove(key);
+        if j.last.as_deref() == Some(key) {
+            j.last = None;
+        }
+        j.seed_of = None;
+        j.write();
+    });
+}
+
+/// Where the book with `key` was left, to open it there.
+pub fn place(key: &str) -> Option<Place> {
+    JOURNAL.with(|j| j.borrow().places.get(key).cloned())
+}
+
+/// The reader opened the book with `key`.
+pub fn started(key: &str) {
+    JOURNAL.with(|j| {
+        let mut j = j.borrow_mut();
+        j.last = Some(key.to_string());
         j.place = None;
         j.mark = Some(Instant::now());
     });
@@ -155,17 +168,18 @@ pub fn turned(place: Option<Place>) {
     });
 }
 
-/// The reader closed `book` at `progress`.
-pub fn stopped(app: &App, book: usize, progress: Option<f32>) {
+/// The reader closed `book` (its place in the library, and its key) at
+/// `progress`.
+pub fn stopped(app: &App, book: usize, key: &str, progress: Option<f32>) {
     JOURNAL.with(|j| {
         let mut j = j.borrow_mut();
         j.count();
         j.mark = None;
         if let Some(progress) = progress {
-            j.progress.insert(book, progress.clamp(0.0, 1.0));
+            j.progress.insert(key.to_string(), progress.clamp(0.0, 1.0));
         }
         if let Some(place) = j.place.take() {
-            j.places.insert(book, place);
+            j.places.insert(key.to_string(), place);
         }
         j.write();
     });
@@ -181,13 +195,14 @@ pub fn stopped(app: &App, book: usize, progress: Option<f32>) {
 
 /// Everything Home shows, from the library and the journal.
 pub fn refresh(app: &App) {
-    let Some((model, spanish, thumbnails)) =
-        with_state(|s| (s.model.clone(), s.lang.is_spanish(), s.thumbnails.clone()))
-    else {
+    let Some((model, spanish, thumbnails, keys)) = with_state(|s| {
+        let keys: Vec<String> = s.books.iter().map(|b| b.key.clone()).collect();
+        (s.model.clone(), s.lang.is_spanish(), s.thumbnails.clone(), keys)
+    }) else {
         return;
     };
     let books: Vec<BookItem> = model.iter().collect();
-    let last = JOURNAL.with(|j| j.borrow().last);
+    let last = JOURNAL.with(|j| j.borrow().last.clone()).and_then(|key| keys.iter().position(|k| *k == key));
 
     // The one to continue: the last read, else a book of the corpus
     // already started, else the first of the corpus.
@@ -203,7 +218,13 @@ pub fn refresh(app: &App) {
         .collect();
     // The corpus first: those open in the reader.
     others.sort_by_key(|&i| (!books[i].real, std::cmp::Reverse((books[i].progress * 1000.0) as i32)));
+    // Nothing else started: the books added last, newest first.
+    let recent = others.is_empty();
+    if recent {
+        others = (0..books.len()).rev().filter(|&i| Some(i) != hero && books[i].real).collect();
+    }
     others.truncate(OTHERS);
+    app.set_home_others_recent(recent);
 
     let started = books.iter().filter(|b| b.progress > 0.0 && b.progress < 1.0).count();
     app.set_library_count(books.len().to_string().into());
@@ -217,7 +238,12 @@ pub fn refresh(app: &App) {
     }
     app.set_home_others(ModelRc::new(VecModel::from(others.iter().map(|&i| pick(i)).collect::<Vec<_>>())));
     app.set_reading_now(ModelRc::new(VecModel::from(
-        hero.into_iter().chain(others.iter().copied().take(3)).map(pick).collect::<Vec<_>>(),
+        // Only books opened in the reader.
+        hero.into_iter()
+            .chain(others.iter().copied().take(3))
+            .filter(|&i| books[i].progress > 0.0 || Some(i) == last)
+            .map(pick)
+            .collect::<Vec<_>>(),
     )));
     week(app, spanish);
 
@@ -385,15 +411,19 @@ mod tests {
         let path = dir.join("j.txt");
         let mut j = Journal { path: path.clone(), ..Journal::default() };
         j.days.insert(NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(), 1500);
-        j.progress.insert(0, 0.38);
-        j.last = Some(2);
-        j.places.insert(0, Place { document: 7, cfi: "epubcfi(/4/2[c1]/10/1:42[a b,c d])".into() });
+        j.progress.insert("0".into(), 0.38);
+        j.last = Some("ab12".into());
+        j.places
+            .insert("ab12".into(), Place { document: 7, cfi: "epubcfi(/4/2[c1]/10/1:42[a b,c d])".into() });
         j.write();
         let back = Journal::read(path);
         assert_eq!(back.days.values().copied().collect::<Vec<_>>(), [1500]);
-        assert!((back.progress[&0] - 0.38).abs() < 1e-4);
-        assert_eq!(back.last, Some(2));
-        assert_eq!(back.places[&0], Place { document: 7, cfi: "epubcfi(/4/2[c1]/10/1:42[a b,c d])".into() });
+        assert!((back.progress["0"] - 0.38).abs() < 1e-4);
+        assert_eq!(back.last, Some("ab12".into()));
+        assert_eq!(
+            back.places["ab12"],
+            Place { document: 7, cfi: "epubcfi(/4/2[c1]/10/1:42[a b,c d])".into() }
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

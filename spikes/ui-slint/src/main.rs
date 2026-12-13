@@ -22,7 +22,12 @@ fn main() -> Result<(), slint::PlatformError> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let books = device::desktop_books(include_str!("../books.txt"), &repo);
     log::info!("{} books", books.len());
-    colophon_spike_slint::run(colophon_spike_slint::Launch {
+    // The measurements and the tests use the test library; people, their own.
+    let test = device::autorun().is_some() || std::env::var_os("COLOPHON_TEST_LIBRARY").is_some();
+    colophon::run(colophon::Launch {
+        library: (!test).then(colophon::data_dir),
+        // "Open with Colophon" hands over the files as arguments.
+        open: std::env::args_os().skip(1).map(std::path::PathBuf::from).filter(|p| p.exists()).collect(),
         books,
         cache: device::cache_dir("colophon-spike-slint"),
         started,

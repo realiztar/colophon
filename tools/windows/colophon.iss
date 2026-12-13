@@ -1,5 +1,5 @@
 ﻿; Colophon's installer for Windows, built with Inno Setup 6:
-;   iscc /DVersion=0.1.30 /DSource=out\colophon-spike-slint-windows /DOutput=out tools\windows\colophon.iss
+;   iscc /DVersion=0.1.30 /DSource=out\colophon-windows /DOutput=out tools\windows\colophon.iss
 ; A classic wizard: welcome, folder, shortcuts, install, finish with "Open
 ; Colophon". It installs for the current user by default, with no
 ; administrator rights, and offers all users. The app updates itself by
@@ -9,12 +9,12 @@
   #define Version "0.1.0"
 #endif
 #ifndef Source
-  #define Source "..\..\out\colophon-spike-slint-windows"
+  #define Source "..\..\out\colophon-windows"
 #endif
 #ifndef Output
   #define Output "..\..\out"
 #endif
-#define Exe "colophon-spike-slint.exe"
+#define Exe "colophon.exe"
 
 [Setup]
 ; Never change the AppId: Windows knows the installed app by it.
@@ -70,7 +70,14 @@ en.WelcomeLabel2=This installs Colophon {#Version}, your library and reader for 
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The test build's books and notes stay out: people bring their own books.
+Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "books\*,LEEME.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; What earlier test versions installed.
+Type: files; Name: "{app}\colophon-spike-slint.exe"
+Type: files; Name: "{app}\LEEME.txt"
+Type: filesandordirs; Name: "{app}\books"
 
 [Icons]
 Name: "{autoprograms}\Colophon"; Filename: "{app}\{#Exe}"

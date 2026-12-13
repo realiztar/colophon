@@ -9,6 +9,13 @@ mod bench;
 mod curl;
 mod home;
 #[cfg(not(target_os = "android"))]
+mod import;
+// Android cannot bring books in yet (that is experiment E).
+#[cfg_attr(target_os = "android", allow(dead_code))]
+mod library;
+
+pub use library::data_dir;
+#[cfg(not(target_os = "android"))]
 mod shelf;
 #[cfg(windows)]
 mod update;
@@ -43,8 +50,13 @@ use ui::{App, BookItem, ResultLine, Swatch, Theme};
 /// What the platform hands the app at start.
 #[derive(Debug)]
 pub struct Launch {
+    /// The reader's own library, in this folder; or, with `None`, the test
+    /// library: `books` and invented ones, for the measurements.
+    pub library: Option<PathBuf>,
+    /// Files to add to the library at start: "Open with Colophon".
+    pub open: Vec<PathBuf>,
     pub books: Vec<PathBuf>,
-    /// Folder for the cover thumbnails.
+    /// Folder for the cover thumbnails and the test library's journal.
     pub cache: PathBuf,
     /// When the app's own code started.
     pub started: Instant,
@@ -56,6 +68,8 @@ pub struct Launch {
 }
 
 struct State {
+    /// The reader's own library; `None` for the test library.
+    library: Option<library::Library>,
     books: Vec<Book>,
     model: Rc<VecModel<BookItem>>,
     thumbnails: Thumbnails,
@@ -103,11 +117,23 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     }
     select_language(Lang::Es);
 
-    let books = catalog::library(&launch.books);
+    let library = launch.library.as_ref().map(library::Library::new);
+    let mut books = match &library {
+        Some(library) => library.books(),
+        None => catalog::library(&launch.books),
+    };
+    let data = library.as_ref().map_or(launch.cache.clone(), |l| l.dir().to_path_buf());
+    home::load(&data);
+    for book in &mut books {
+        if let Some(progress) = home::progress(&book.key) {
+            book.progress = progress;
+        }
+    }
     let model = Rc::new(VecModel::from(books.iter().map(book_item).collect::<Vec<_>>()));
-    home::load(&launch.cache, &model);
     app.set_books(ModelRc::from(model.clone()));
-    app.set_covers_loading(true);
+    app.set_test_library(library.is_none());
+    app.set_library_empty(books.is_empty());
+    app.set_covers_loading(!books.is_empty());
     // The measurements start at once: no intro for them.
     app.set_intro_enabled(device::autorun().is_none());
     app.set_library_subtitle(Lang::Es.texts().preparing_covers.into());
@@ -122,7 +148,13 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     )));
     apply_reading_theme(&app);
 
-    let thumbnails = Thumbnails::new(&launch.cache);
+    let thumbnails = match &library {
+        Some(library) => Thumbnails::new(library.dir().join("covers")),
+        None => Thumbnails::new(&launch.cache),
+    };
+    if library.is_some() {
+        thumbnails.set_books(&books);
+    }
     let loader = {
         let weak = app.as_weak();
         CoverLoader::spawn(thumbnails.clone(), 2, move |id, pixels| {
@@ -151,6 +183,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     STATE.with(|state| {
         *state.borrow_mut() = Some(State {
             covers: CoverWindow::new(books.len(), 48),
+            library,
             books,
             model,
             thumbnails: thumbnails.clone(),
@@ -174,6 +207,13 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     home::refresh(&app);
     make_thumbnails(&app, thumbnails);
     connect(&app);
+    #[cfg(not(target_os = "android"))]
+    {
+        import::connect(&app);
+        if !launch.open.is_empty() {
+            import::import(&app, launch.open.clone());
+        }
+    }
     watch_frames(&app);
     show_covers(&app);
 
@@ -265,13 +305,18 @@ fn connect(app: &App) {
     app.on_reader_closed(move || {
         let book = with_state(|s| {
             s.pages.send(PageCommand::Close);
-            s.reading.take()
+            s.reading.take().and_then(|i| Some((i, s.books.get(i)?.key.clone())))
         })
         .flatten();
         let Some(app) = weak.upgrade() else { return };
-        if let Some(book) = book {
+        if let Some((book, key)) = book {
             let progress = app.get_reader_progress();
-            home::stopped(&app, book, (progress > 0.0).then_some(progress));
+            with_state(|s| {
+                if let Some(b) = s.books.get_mut(book) {
+                    b.progress = progress;
+                }
+            });
+            home::stopped(&app, book, &key, (progress > 0.0).then_some(progress));
         }
         // A book opened from the 3D shelf closes there.
         #[cfg(not(target_os = "android"))]
@@ -336,6 +381,15 @@ fn connect(app: &App) {
         log::info!("name: {text}");
         if let Some(app) = weak.upgrade() {
             home::refresh(&app);
+        }
+    });
+
+    app.on_open_link(|url| open_link(&url));
+
+    let weak = app.as_weak();
+    app.on_remove_book(move |index| {
+        if let Some(app) = weak.upgrade() {
+            remove_book(&app, index.max(0) as usize);
         }
     });
 
@@ -412,8 +466,8 @@ fn make_thumbnails(app: &App, thumbnails: Thumbnails) {
                     shown.store(done, std::sync::atomic::Ordering::Relaxed);
                     let _ = weak.upgrade_in_event_loop(move |app| {
                         if let Some(lang) = with_state(|s| s.lang) {
-                            let text =
-                                format!("{} {done}/{}", lang.texts().preparing_covers, catalog::LIBRARY_SIZE);
+                            let total = with_state(|s| s.books.len()).unwrap_or_default();
+                            let text = format!("{} {done}/{total}", lang.texts().preparing_covers);
                             app.set_library_subtitle(text.into());
                         }
                     });
@@ -481,6 +535,155 @@ fn cover_arrived(app: &App, id: usize, buffer: SharedPixelBuffer<Rgba8Pixel>) {
     }
 }
 
+/// Books came in: show them, make their covers and say what happened.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub(crate) fn books_imported(app: &App, results: Vec<library::Imported>) {
+    let (mut added, mut already, mut failed) = (0usize, 0usize, Vec::new());
+    let Some((lang, thumbnails)) = with_state(|s| {
+        for result in results {
+            match result {
+                library::Imported::Added(mut book) => {
+                    book.id = s.books.len();
+                    s.model.push(book_item(&book));
+                    s.books.push(book);
+                    added += 1;
+                }
+                library::Imported::AlreadyThere => already += 1,
+                library::Imported::Failed(path, why) => {
+                    log::warn!("import {}: {why}", path.display());
+                    failed
+                        .push(path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                }
+            }
+        }
+        s.thumbnails.set_books(&s.books);
+        s.covers.resize(s.books.len());
+        if added > 0 {
+            s.thumbnails_ready = false;
+        }
+        (s.lang, s.thumbnails.clone())
+    }) else {
+        return;
+    };
+    let spanish = lang.is_spanish();
+    let mut parts = Vec::new();
+    if added > 0 {
+        parts.push(match (spanish, added) {
+            (true, 1) => "Se agregó 1 libro".to_string(),
+            (true, n) => format!("Se agregaron {n} libros"),
+            (false, 1) => "Added 1 book".to_string(),
+            (false, n) => format!("Added {n} books"),
+        });
+    }
+    if already > 0 {
+        parts.push(match (spanish, already) {
+            (true, 1) => "1 ya estaba en la biblioteca".to_string(),
+            (true, n) => format!("{n} ya estaban en la biblioteca"),
+            (false, 1) => "1 was already in the library".to_string(),
+            (false, n) => format!("{n} were already in the library"),
+        });
+    }
+    if !failed.is_empty() {
+        let names = failed.join(", ");
+        parts.push(if spanish {
+            format!("No se pudo abrir: {names}")
+        } else {
+            format!("Couldn't open: {names}")
+        });
+    }
+    if !parts.is_empty() {
+        notify(app, parts.join(" · "));
+    }
+    if added > 0 {
+        app.set_covers_loading(true);
+        library_changed(app);
+        make_thumbnails(app, thumbnails);
+    }
+}
+
+/// Takes book `index` out of the library, and its copy off the disk.
+pub(crate) fn remove_book(app: &App, index: usize) {
+    let Some(Some((library, book))) = with_state(|s| Some((s.library.clone()?, s.books.get(index)?.clone())))
+    else {
+        return;
+    };
+    if let Err(e) = library.remove(&book.key) {
+        log::error!("remove {}: {e}", book.key);
+        return;
+    }
+    with_state(|s| {
+        s.thumbnails.forget(&book.key);
+        s.books.remove(index);
+        for (id, b) in s.books.iter_mut().enumerate() {
+            b.id = id;
+        }
+        s.model.remove(index);
+        for row in index..s.model.row_count() {
+            if let Some(mut item) = s.model.row_data(row) {
+                item.id = row as i32;
+                s.model.set_row_data(row, item);
+            }
+        }
+        s.thumbnails.set_books(&s.books);
+        s.covers.resize(s.books.len());
+    });
+    home::forget(&book.key);
+    app.invoke_close_detail();
+    let spanish = with_state(|s| s.lang.is_spanish()).unwrap_or(false);
+    notify(
+        app,
+        if spanish {
+            format!("Se quitó «{}»", book.title)
+        } else {
+            format!("Removed “{}”", book.title)
+        },
+    );
+    library_changed(app);
+}
+
+/// The library has other books now: everything that shows them follows.
+fn library_changed(app: &App) {
+    app.set_library_empty(with_state(|s| s.books.is_empty()).unwrap_or(true));
+    refresh_texts(app);
+    show_covers(app);
+    #[cfg(not(target_os = "android"))]
+    shelf::library_changed(app);
+}
+
+/// Opens a web page in the system's browser.
+fn open_link(url: &str) {
+    if !url.starts_with("https://") {
+        return;
+    }
+    #[cfg(windows)]
+    let result = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "android")))]
+    let result = std::process::Command::new("xdg-open").arg(url).spawn();
+    #[cfg(target_os = "android")]
+    let result: std::io::Result<()> = Err(std::io::Error::other("no browser yet on Android"));
+    if let Err(e) = result {
+        log::warn!("open {url}: {e}");
+    }
+}
+
+thread_local! {
+    static NOTICE: slint::Timer = slint::Timer::default();
+}
+
+/// A short message at the bottom of the window, for a few seconds.
+pub(crate) fn notify(app: &App, text: String) {
+    app.set_notice(text.into());
+    app.set_notice_shown(true);
+    let weak = app.as_weak();
+    NOTICE.with(|timer| {
+        timer.start(slint::TimerMode::SingleShot, Duration::from_millis(4500), move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_notice_shown(false);
+            }
+        });
+    });
+}
+
 pub(crate) fn pixel_buffer(pixels: &Pixels) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(pixels.width, pixels.height);
     buffer.make_mut_bytes().copy_from_slice(&pixels.rgba);
@@ -488,9 +691,9 @@ pub(crate) fn pixel_buffer(pixels: &Pixels) -> SharedPixelBuffer<Rgba8Pixel> {
 }
 
 pub(crate) fn open_reader(app: &App, index: usize) {
-    let Some((path, title)) = with_state(|s| {
+    let Some((path, title, key)) = with_state(|s| {
         let book = s.books.get(index)?;
-        Some((book.epub()?.to_path_buf(), book.title.clone()))
+        Some((book.epub()?.to_path_buf(), book.title.clone(), book.key.clone()))
     })
     .flatten() else {
         return;
@@ -503,13 +706,13 @@ pub(crate) fn open_reader(app: &App, index: usize) {
     app.set_reader_progress(0.0);
     let settings = reading_settings(app);
     // Where the book was left, if it was.
-    let at = home::place(index);
+    let at = home::place(&key);
     with_state(|s| {
         s.reading = Some(index);
         s.location = None;
         s.pages.send(PageCommand::Open { path, settings, at });
     });
-    home::started(index);
+    home::started(&key);
 }
 
 /// The reader's typography for its page area, in the current settings.
@@ -805,6 +1008,9 @@ fn android_main(android: slint::android::AndroidApp) {
         device::android::exit();
     }
     let launch = Launch {
+        // Android has no way to bring books in yet: the test library.
+        library: None,
+        open: Vec::new(),
         books,
         cache,
         started,

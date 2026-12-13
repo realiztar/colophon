@@ -4,7 +4,7 @@
      text selection, system bars) into the library and loads it from memory.
      tools/android/build-apk.sh builds the APK and sets its version. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.colophon.spike.slint">
+    package="dev.colophon.app">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -12,7 +12,7 @@
          to the network. -->
 
     <application
-        android:label="Colophon Slint"
+        android:label="Colophon"
         android:icon="@mipmap/ic_launcher"
         android:hasCode="false"
         android:extractNativeLibs="false"
@@ -36,7 +36,7 @@
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|grammaticalGender|fontWeightAdjustment|assetsPaths">
             <meta-data
                 android:name="android.app.lib_name"
-                android:value="colophon_spike_slint" />
+                android:value="colophon" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

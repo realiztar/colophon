@@ -102,7 +102,7 @@ en Linux sale en la terminal. Si algo falla, mandame ese archivo."
 - Página que se curva (prueba D): en Ajustes, animación de página
   «Curvar». La hoja se enrolla como papel al pasarla."
     else
-      framework="Dioxus Native" other="Slint" other_exe="colophon-spike-slint"
+      framework="Dioxus Native" other="Slint" other_exe="colophon"
       log="La ventana de consola muestra el registro: si algo falla, copiá lo
 que dice."
       shelf=""

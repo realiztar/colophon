@@ -2,7 +2,7 @@
 // own on narrow windows, the side pane on wide ones.
 
 import { Theme, Type, Scheme, BookItem } from "theme.slint";
-import { FilledButton, IconButton } from "widgets.slint";
+import { FilledButton, IconButton, QuietButton } from "widgets.slint";
 
 export component Detail inherits Rectangle {
     in property <BookItem> book;
@@ -14,8 +14,13 @@ export component Detail inherits Rectangle {
     in property <bool> hide-cover;
     // The status bar's height, when the page takes the whole window.
     in property <length> inset-top;
+    // A book of the reader's own library can leave it.
+    in property <bool> can-remove;
+    property <bool> confirm-remove;
+    changed book => { confirm-remove = false; }
     callback back();
     callback read();
+    callback remove();
 
     // Where the cover is in the window, to land the hero on it.
     out property <length> cover-x: frame.absolute-position.x;
@@ -135,6 +140,25 @@ export component Detail inherits Rectangle {
                 container: s.primary;
                 content: s.on-primary;
                 clicked => { read(); }
+            }
+        }
+
+        if can-remove: HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            alignment: start;
+            QuietButton {
+                height: 36px;
+                text: confirm-remove ? @tr("Remove it: yes") : @tr("Remove from library");
+                content: confirm-remove ? #e5484d : s.on-surface-variant;
+                clicked => {
+                    if confirm-remove {
+                        confirm-remove = false;
+                        remove();
+                    } else {
+                        confirm-remove = true;
+                    }
+                }
             }
         }
 

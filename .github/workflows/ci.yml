@@ -306,7 +306,7 @@ jobs:
         run: |
           COLOPHON_BUILD="$(git describe --always --dirty)"
           # The version a release publishes this build as.
-          COLOPHON_VERSION="0.1.${{ github.run_number }}"
+          COLOPHON_VERSION="0.2.${{ github.run_number }}"
           export COLOPHON_BUILD COLOPHON_VERSION
           cargo build --profile dist -p "${{ matrix.package }}"
       - run: tools/desktop/package.sh "out/${{ matrix.artifact }}"
@@ -395,14 +395,14 @@ jobs:
       run:
         shell: bash
     env:
-      VERSION: 0.1.${{ github.run_number }}
+      VERSION: 0.2.${{ github.run_number }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: colophon-spike-slint-windows
-          path: out/colophon-spike-slint-windows
+          name: colophon-windows
+          path: out/colophon-windows
       # The runner images usually carry it; if not, from Chocolatey.
       - name: Inno Setup
         run: |
@@ -417,11 +417,11 @@ jobs:
         run: >-
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           "/DVersion=$VERSION"
-          "/DSource=$(cygpath -w "$PWD/out/colophon-spike-slint-windows")"
+          "/DSource=$(cygpath -w "$PWD/out/colophon-windows")"
           "/DOutput=$(cygpath -w "$PWD/out")"
           tools/windows/colophon.iss
       - name: Publish
         run: >-
-          gh release create "v$VERSION" out/Colophon-Setup.exe --prerelease
-          --title "Colophon $VERSION (preview)" --target "$GITHUB_SHA"
-          --notes "Preview build for Windows. Download Colophon-Setup.exe and run it."
+          gh release create "v$VERSION" out/Colophon-Setup.exe --latest
+          --title "Colophon $VERSION" --target "$GITHUB_SHA"
+          --notes "Colophon for Windows. Download Colophon-Setup.exe and run it. Your library, progress and settings stay on your computer."
