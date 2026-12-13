@@ -1,0 +1,2246 @@
+// Colophon Connect: an optional account. Signed out, what it is and the
+// form to come in; signed in, the reader's profile and favorites, friends,
+// what they do, books read together and the statistics.
+
+import { Theme, Type } from "theme.slint";
+import { FilledButton, QuietButton, IconButton, Switch, Segmented, Slider, Ribbon, RibbonLoader, Hardcover, Ripple, Press } from "widgets.slint";
+import { Connect, Avatar, RateStars, Heart, PlusBadge, Entry, Pill, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, Pick } from "social.slint";
+
+// A title over a part of a screen, with a count beside it.
+component Heading inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> count;
+    padding-top: 10px;
+    spacing: 10px;
+    Text {
+        text: root.text;
+        font-family: Type.serif;
+        font-size: 24px;
+        color: Theme.text;
+        vertical-alignment: bottom;
+    }
+    Text {
+        text: count;
+        font-size: 13px;
+        color: Theme.text-3;
+        vertical-alignment: bottom;
+        horizontal-stretch: 1;
+    }
+}
+
+// A quiet line, when a list has nothing yet.
+component Hint inherits Rectangle {
+    in property <string> text;
+    height: hint-text.preferred-height + 36px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.hairline;
+    hint-text := Text {
+        x: 18px;
+        width: parent.width - 36px;
+        text: root.text;
+        font-size: 14px;
+        color: Theme.text-3;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+}
+
+// How far into a book: a thin bar.
+component Track inherits Rectangle {
+    in property <float> progress;
+    in property <color> tint: Theme.accent;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.text.with-alpha(0.1);
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(progress, 0, 1);
+        border-radius: 2px;
+        background: tint;
+        animate width { duration: Theme.long; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+}
+
+// Stars as text, to show and not to choose.
+component StarText inherits Text {
+    in property <int> stars;
+    text: stars == 5 ? "★★★★★" : stars == 4 ? "★★★★☆" : stars == 3 ? "★★★☆☆" : stars == 2 ? "★★☆☆☆" : stars == 1 ? "★☆☆☆☆" : "";
+    font-size: 13px;
+    color: Theme.accent;
+}
+
+// A screen over the others: from the right on wide windows, from below on
+// phones; the rest dims behind it.
+component Sheet inherits Rectangle {
+    in property <bool> open;
+    in property <bool> compact;
+    in property <length> inset-bottom;
+    callback close();
+
+    property <float> in: open ? 1 : 0;
+    animate in { duration: Theme.reduce-motion ? 0ms : 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    visible: in > 0;
+
+    Rectangle {
+        background: #000000.with-alpha(0.45 * in);
+        TouchArea {
+            clicked => { close(); }
+        }
+    }
+
+    panel := Rectangle {
+        property <length> w: compact ? root.width : min(500px, root.width * 0.62);
+        x: compact ? 0 : root.width - w + (w + 40px) * (1 - in);
+        y: compact ? root.height * (1 - in) : 0;
+        width: w;
+        height: root.height;
+        background: Theme.page;
+        border-radius: compact ? 0 : 18px;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 30px;
+        clip: true;
+        TouchArea { }
+
+        Flickable {
+            content-height: body.preferred-height + 40px;
+            body := VerticalLayout {
+                padding: 24px;
+                padding-top: 64px;
+                padding-bottom: 24px + inset-bottom;
+                spacing: 14px;
+                alignment: start;
+                @children
+            }
+        }
+
+        IconButton {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            icon: @image-url("icons/close.svg");
+            label: @tr("Close");
+            tint: Theme.text;
+            clicked => { close(); }
+        }
+    }
+}
+
+// What Connect brings, a line each.
+component Feature inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> text;
+    in property <int> order;
+    in property <bool> shown;
+    spacing: 14px;
+    property <float> in: shown ? 1 : 0;
+    animate in {
+        duration: Theme.reduce-motion ? 0ms : 520ms;
+        delay: Theme.reduce-motion ? 0ms : 80ms + order * 70ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    opacity: in;
+    VerticalLayout {
+        padding-top: 4px;
+        alignment: start;
+        Ribbon {
+            width: 8px;
+            height: 16px;
+        }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: title;
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Signed out: what Connect is, and the way in.
+component Welcome inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> shown;
+    property <int> mode: 0;
+    property <string> display-name;
+
+    function send() {
+        if mode == 0 {
+            Connect.sign-in(user.text, secret.text);
+        } else {
+            Connect.sign-up(user.text, display-name, secret.text);
+        }
+    }
+
+    Flickable {
+        content-height: column.preferred-height + 60px;
+        column := VerticalLayout {
+            x: (parent.width - self.width) / 2;
+            width: min(480px, root.width - 32px);
+            padding-top: compact ? 24px : 52px;
+            padding-bottom: 32px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: start;
+                Ribbon {
+                    width: 14px;
+                    height: 44px;
+                }
+                Text {
+                    text: "Colophon Connect";
+                    font-family: Type.serif;
+                    font-size: compact ? 32px : 40px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: @tr("Your reading on every device, and with your friends. Optional, and free.");
+                font-size: 16px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 4px; }
+            Feature {
+                order: 0;
+                shown: root.shown;
+                title: @tr("Your progress, everywhere");
+                text: @tr("Each book where you left it, on your computer and your phone.");
+            }
+            Feature {
+                order: 1;
+                shown: root.shown;
+                title: @tr("Statistics");
+                text: @tr("Time read, streaks, and the books of each year.");
+            }
+            Feature {
+                order: 2;
+                shown: root.shown;
+                title: @tr("Friends");
+                text: @tr("See what they read, compare and recommend books.");
+            }
+            Feature {
+                order: 3;
+                shown: root.shown;
+                title: @tr("Read together");
+                text: @tr("One book, a group: each at their own pace, on the same page.");
+            }
+            Feature {
+                order: 4;
+                shown: root.shown;
+                title: @tr("Picked for you");
+                text: @tr("Discover learns from your favorites and your ratings.");
+            }
+            Rectangle { height: 8px; }
+
+            Segmented {
+                options: [@tr("Sign in"), @tr("Create account")];
+                current <=> mode;
+            }
+            user := Entry {
+                label: @tr("Username");
+                placeholder: "ana.lopez";
+                accepted => { secret.focus-input(); }
+            }
+            if mode == 1: Entry {
+                label: @tr("Your name, as others see it");
+                placeholder: "Ana López";
+                text <=> root.display-name;
+                accepted => { secret.focus-input(); }
+            }
+            secret := Entry {
+                label: @tr("Password");
+                placeholder: mode == 1 ? @tr("8 characters or more") : "";
+                password: true;
+                accepted => { send(); }
+            }
+            if Connect.problem != "": Text {
+                text: Connect.problem;
+                font-size: 13px;
+                color: #e5484d;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                FilledButton {
+                    text: Connect.busy ? @tr("One moment…") : mode == 0 ? @tr("Sign in") : @tr("Create account");
+                    enabled: !Connect.busy && Connect.server != "";
+                    container: Theme.accent;
+                    content: Theme.on-accent;
+                    clicked => { send(); }
+                }
+            }
+            Text {
+                text: @tr("Your books never leave your device. Connect keeps your progress, your reading time, your profile and your friends; no ads and no tracking. You can take your data or delete the account at any time.");
+                font-size: 12px;
+                color: Theme.text-3;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 10px; }
+            Entry {
+                label: @tr("Connect server");
+                placeholder: "https://connect.example.org";
+                text <=> Connect.server;
+                edited(text) => { Connect.server-edited(text); }
+            }
+            Text {
+                text: Connect.server == "" ? @tr("This build has no server yet: write the address of a Colophon Connect server.") : @tr("The address of the Colophon Connect server you use.");
+                font-size: 12px;
+                color: Theme.text-3;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// The tabs of the signed-in screen.
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <int> badge;
+    callback clicked;
+    height: 38px;
+    width: tab-text.preferred-width + (badge > 0 ? 44px : 28px);
+    border-radius: 19px;
+    background: selected ? Theme.text : touch.pressed ? Theme.text.with-alpha(0.12) : touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+    animate background { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    border-width: selected ? 0 : 1px;
+    border-color: Theme.hairline;
+    clip: true;
+    // Chosen: it gives, then springs past its size.
+    property <float> pop: 1;
+    property <duration> pop-time: 0ms;
+    animate pop { duration: pop-time; easing: cubic-bezier(0.34, 1.9, 0.5, 1); }
+    changed selected => {
+        if selected && !Theme.reduce-motion {
+            pop-time = 0ms;
+            pop = 0;
+            pop-time = 480ms;
+            pop = 1;
+        }
+    }
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: (0.9 + 0.1 * pop) * (touch.pressed ? Press.down : touch.has-hover ? 1.03 : 1);
+    animate transform-scale { duration: 200ms; easing: ease-out; }
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selectable: true;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 6px;
+        tab-text := Text {
+            text: root.text;
+            font-size: 13px;
+            font-weight: 600;
+            color: selected ? Theme.page : Theme.text-2;
+            animate color { duration: Theme.medium; }
+            vertical-alignment: center;
+        }
+        if badge > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: Theme.accent;
+                Text {
+                    text: badge;
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: Theme.on-accent;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A favorite on the reader's own profile: its place in the top, the note,
+// and moving it or taking it out.
+component FavEdit inherits Rectangle {
+    in property <Fav> fav;
+    in property <int> index;
+    in property <int> count;
+    in property <bool> ranked;
+    property <string> shown-note: fav.note;
+    changed shown-note => {
+        if !note.has-focus {
+            note.text = shown-note;
+        }
+    }
+    init => { note.text = fav.note; }
+    height: max(112px, row.preferred-height);
+    border-radius: 16px;
+    background: Theme.card;
+    row := HorizontalLayout {
+        padding: 12px;
+        spacing: 14px;
+        if ranked: Text {
+            width: 34px;
+            text: index + 1;
+            font-family: Type.serif;
+            font-size: 30px;
+            color: Theme.accent;
+            horizontal-alignment: center;
+        }
+        VerticalLayout {
+            alignment: start;
+            Hardcover {
+                width: 56px;
+                height: 84px;
+                art: fav.art;
+                has-cover: fav.has-art;
+                placeholder: fav.placeholder;
+                title: fav.title;
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                text: fav.title;
+                font-family: Type.serif;
+                font-size: 19px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: fav.author;
+                font-size: 13px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                min-height: 36px;
+                border-radius: 10px;
+                background: note.has-focus ? Theme.page : transparent;
+                border-width: 1px;
+                border-color: note.has-focus ? Theme.accent : Theme.hairline;
+                animate background, border-color { duration: Theme.short; }
+                Text {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    text: @tr("Why do you love it? Write a note");
+                    visible: note.text == "";
+                    font-size: 13px;
+                    color: Theme.text-3;
+                    wrap: word-wrap;
+                }
+                note := TextInput {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    height: max(20px, self.preferred-height);
+                    single-line: false;
+                    wrap: word-wrap;
+                    font-size: 13px;
+                    color: Theme.text;
+                    selection-background-color: Theme.accent.with-alpha(0.3);
+                    selection-foreground-color: Theme.text;
+                    accessible-label: @tr("Note");
+                    changed has-focus => {
+                        if !self.has-focus && self.text != fav.note {
+                            Connect.note-edited(index, self.text);
+                        }
+                    }
+                }
+                TouchArea {
+                    mouse-cursor: MouseCursor.text;
+                    clicked => { note.focus(); }
+                    z: -1;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            spacing: 0;
+            IconButton {
+                icon: @image-url("icons/close.svg");
+                label: @tr("Remove from favorites");
+                clicked => { Connect.remove-favorite(index); }
+            }
+            if ranked && index > 0: IconButton {
+                icon: @image-url("icons/chevron-left.svg");
+                label: @tr("Move up");
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-rotation: 90deg;
+                clicked => { Connect.move-favorite(index, -1); }
+            }
+            if ranked && index < count - 1: IconButton {
+                icon: @image-url("icons/chevron-right.svg");
+                label: @tr("Move down");
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-rotation: 90deg;
+                clicked => { Connect.move-favorite(index, 1); }
+            }
+        }
+    }
+}
+
+// A favorite on someone else's profile.
+component FavView inherits Rectangle {
+    in property <Fav> fav;
+    in property <int> index;
+    in property <bool> ranked;
+    height: max(100px, row.preferred-height);
+    border-radius: 16px;
+    background: Theme.card;
+    row := HorizontalLayout {
+        padding: 12px;
+        spacing: 14px;
+        if ranked: Text {
+            width: 30px;
+            text: index + 1;
+            font-family: Type.serif;
+            font-size: 28px;
+            color: Theme.accent;
+            horizontal-alignment: center;
+        }
+        VerticalLayout {
+            alignment: start;
+            Hardcover {
+                width: 50px;
+                height: 75px;
+                art: fav.art;
+                has-cover: fav.has-art;
+                placeholder: fav.placeholder;
+                title: fav.title;
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                text: fav.title;
+                font-family: Type.serif;
+                font-size: 18px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: fav.author;
+                font-size: 13px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            if fav.note != "": Text {
+                text: "“" + fav.note + "”";
+                font-size: 14px;
+                font-italic: true;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// Another reader in a list, with up to two actions.
+component PersonLine inherits Rectangle {
+    in property <PersonRow> person;
+    in property <string> primary;
+    in property <string> secondary;
+    in property <bool> opens: true;
+    callback act();
+    callback act-2();
+    height: 72px;
+    border-radius: 14px;
+    background: opens && touch.pressed ? Theme.text.with-alpha(0.1) : opens && touch.has-hover ? Theme.text.with-alpha(0.05) : transparent;
+    animate background { duration: Theme.short; }
+    clip: true;
+    accessible-role: button;
+    accessible-label: person.name;
+    accessible-action-default => { Connect.open-person(person.username); }
+    if opens: Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+    }
+    touch := TouchArea {
+        enabled: opens;
+        mouse-cursor: opens ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { Connect.open-person(person.username); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                size: 46px;
+                picture: person.avatar;
+                has-picture: person.has-avatar;
+                initial: person.initial;
+                tint: person.tint;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-scale: opens && touch.has-hover ? 1.06 : 1;
+                animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: person.name;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Text {
+                    text: "@" + person.username;
+                    font-size: 13px;
+                    color: Theme.text-3;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            if person.line != "": Text {
+                text: person.line;
+                font-size: 13px;
+                color: Theme.text-2;
+                overflow: elide;
+            }
+            if person.progress >= 0: Track {
+                max-width: 220px;
+                progress: person.progress;
+            }
+        }
+        if secondary != "": VerticalLayout {
+            alignment: center;
+            Pill {
+                text: secondary;
+                clicked => { act-2(); }
+            }
+        }
+        if primary != "": VerticalLayout {
+            alignment: center;
+            Pill {
+                text: primary;
+                filled: true;
+                clicked => { act(); }
+            }
+        }
+    }
+}
+
+// A friend did something.
+component FeedItem inherits Rectangle {
+    in property <FeedLine> line;
+    height: max(72px, body.preferred-height);
+    border-radius: 14px;
+    background: touch.has-hover ? Theme.text.with-alpha(0.04) : transparent;
+    animate background { duration: Theme.short; }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { Connect.open-person(line.username); }
+    }
+    body := HorizontalLayout {
+        padding: 10px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: start;
+            Avatar {
+                size: 40px;
+                picture: line.avatar;
+                has-picture: line.has-avatar;
+                initial: line.initial;
+                tint: line.tint;
+            }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: line.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: line.action;
+                    font-size: 14px;
+                    color: Theme.text-2;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Text {
+                    text: line.when;
+                    font-size: 12px;
+                    color: Theme.text-3;
+                }
+            }
+            Text {
+                text: line.title;
+                font-family: Type.serif;
+                font-size: 19px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if line.stars > 0: StarText {
+                stars: line.stars;
+            }
+            if line.note != "": Text {
+                text: "“" + line.note + "”";
+                font-size: 13px;
+                font-italic: true;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// A group reading a book together.
+component GroupCard inherits Rectangle {
+    in property <GroupRow> group;
+    height: max(128px, body.preferred-height);
+    border-radius: 18px;
+    background: touch.pressed ? Theme.raised : touch.has-hover ? Theme.raised.mix(Theme.card, 0.5) : Theme.card;
+    animate background { duration: Theme.short; }
+    clip: true;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? 0.985 : 1;
+    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    accessible-role: button;
+    accessible-label: group.name;
+    accessible-action-default => { Connect.open-group(group.id); }
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { Connect.open-group(group.id); }
+    }
+    body := HorizontalLayout {
+        padding: 14px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: start;
+            Hardcover {
+                width: 66px;
+                height: 99px;
+                art: group.art;
+                has-cover: group.has-art;
+                placeholder: group.placeholder;
+                title: group.title;
+                lifted: touch.has-hover;
+                pressed: touch.pressed;
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: group.name;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if !group.joined: Rectangle {
+                    width: invited.preferred-width + 16px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: Theme.accent.with-alpha(0.18);
+                    invited := Text {
+                        text: @tr("Invitation");
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Text {
+                text: group.title;
+                font-family: Type.serif;
+                font-size: 21px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: group.author;
+                font-size: 13px;
+                color: Theme.text-2;
+                overflow: elide;
+            }
+            Text {
+                text: group.members;
+                font-size: 12px;
+                color: Theme.text-3;
+                wrap: word-wrap;
+            }
+            if group.joined: HorizontalLayout {
+                spacing: 10px;
+                padding-top: 4px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Track {
+                        progress: group.mine;
+                    }
+                }
+                Text {
+                    text: "\{round(group.mine * 100)} %";
+                    font-size: 12px;
+                    color: Theme.text-2;
+                }
+            }
+        }
+    }
+}
+
+// A number with what it counts, for the statistics.
+component Tile inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> note;
+    in property <int> order;
+    in property <bool> shown;
+    property <float> in: shown ? 1 : 0;
+    animate in {
+        duration: Theme.reduce-motion ? 0ms : 560ms;
+        delay: Theme.reduce-motion ? 0ms : order * 60ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    opacity: in;
+    transform-origin: { x: self.width / 2, y: self.height };
+    transform-scale: 0.94 + 0.06 * in;
+    min-height: 112px;
+    border-radius: 18px;
+    background: Theme.card;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 4px;
+        Text {
+            text: label;
+            font-size: 13px;
+            font-weight: 500;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+        Text {
+            text: value;
+            font-family: Type.serif;
+            font-size: 32px;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        if note != "": Text {
+            text: note;
+            font-size: 12px;
+            color: Theme.text-3;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The statistics, only with Connect.
+component Stats inherits VerticalLayout {
+    in property <bool> compact;
+    in property <bool> shown;
+    property <int> week-max: max(30, max(Connect.stats-days[0], Connect.stats-days[1], Connect.stats-days[2], Connect.stats-days[3], Connect.stats-days[4], Connect.stats-days[5], Connect.stats-days[6]));
+    spacing: 14px;
+
+    // The week.
+    Rectangle {
+        border-radius: 20px;
+        background: Theme.card;
+        min-height: 250px;
+        VerticalLayout {
+            padding: 22px;
+            spacing: 4px;
+            Text {
+                text: @tr("This week");
+                font-size: 13px;
+                font-weight: 500;
+                color: Theme.text-2;
+            }
+            Text {
+                text: Connect.stats-week;
+                font-family: Type.serif;
+                font-size: 40px;
+                color: Theme.text;
+            }
+            Text {
+                text: Connect.stats-week-note;
+                font-size: 13px;
+                color: Theme.text-3;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                height: 100px;
+                spacing: 10px;
+                for minutes[i] in Connect.stats-days: VerticalLayout {
+                    spacing: 6px;
+                    Rectangle {
+                        vertical-stretch: 1;
+                        property <float> grown: shown ? 1 : 0;
+                        animate grown {
+                            duration: Theme.reduce-motion ? 0ms : 560ms;
+                            delay: Theme.reduce-motion ? 0ms : 120ms + i * 50ms;
+                            easing: cubic-bezier(0.34, 1.3, 0.64, 1);
+                        }
+                        Rectangle {
+                            property <length> full: max(4px, parent.height * minutes / week-max);
+                            y: parent.height - self.height;
+                            height: full * grown;
+                            border-radius: 4px;
+                            background: i == Connect.stats-today ? Theme.accent : Theme.text.with-alpha(i > Connect.stats-today ? 0.06 : 0.18);
+                        }
+                    }
+                    Text {
+                        text: Connect.stats-letters[i];
+                        font-size: 11px;
+                        color: i == Connect.stats-today ? Theme.text : Theme.text-3;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                spacing: 10px;
+                Ribbon {
+                    width: 8px;
+                    height: 18px;
+                    tint: Connect.stats-streak > 0 ? Theme.ribbon : Theme.text-3;
+                }
+                Text {
+                    text: Connect.stats-streak-text;
+                    font-size: 13px;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 14px;
+        Tile {
+            order: 1;
+            shown: root.shown;
+            label: @tr("Total time");
+            value: Connect.stats-total;
+        }
+        Tile {
+            order: 2;
+            shown: root.shown;
+            label: @tr("A day, on average");
+            value: Connect.stats-daily;
+            note: @tr("The last 30 days");
+        }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        Tile {
+            order: 3;
+            shown: root.shown;
+            label: @tr("Finished this year");
+            value: Connect.stats-year;
+        }
+        Tile {
+            order: 4;
+            shown: root.shown;
+            label: @tr("Best streak");
+            value: Connect.stats-best-streak;
+        }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        Tile {
+            order: 5;
+            shown: root.shown;
+            label: @tr("Books started");
+            value: Connect.stats-started;
+        }
+        Tile {
+            order: 6;
+            shown: root.shown;
+            label: @tr("Books finished");
+            value: Connect.stats-finished;
+        }
+    }
+    if Connect.stats-best-day != "": Tile {
+        order: 7;
+        shown: root.shown;
+        label: @tr("Your best day");
+        value: Connect.stats-best-day;
+    }
+    if Connect.stats-years.length > 0: Rectangle {
+        border-radius: 20px;
+        background: Theme.card;
+        height: years.preferred-height;
+        years := VerticalLayout {
+            padding: 22px;
+            spacing: 10px;
+            Text {
+                text: @tr("Books finished each year");
+                font-size: 13px;
+                font-weight: 500;
+                color: Theme.text-2;
+            }
+            for bar[i] in Connect.stats-years: HorizontalLayout {
+                spacing: 12px;
+                height: 22px;
+                Text {
+                    width: 44px;
+                    text: bar.year;
+                    font-size: 13px;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    property <float> grown: shown ? 1 : 0;
+                    animate grown {
+                        duration: Theme.reduce-motion ? 0ms : 620ms;
+                        delay: Theme.reduce-motion ? 0ms : 200ms + i * 60ms;
+                        easing: cubic-bezier(0.22, 1, 0.36, 1);
+                    }
+                    Rectangle {
+                        x: 0;
+                        y: 4px;
+                        height: parent.height - 8px;
+                        width: max(6px, parent.width * bar.count / max(1, Connect.stats-years-max)) * grown;
+                        border-radius: 3px;
+                        background: Theme.accent;
+                    }
+                }
+                Text {
+                    width: 28px;
+                    text: bar.count;
+                    font-size: 13px;
+                    color: Theme.text;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// Members of a group on one track: each picture where they are in the book.
+component GroupTrack inherits Rectangle {
+    in property <[MemberRow]> members;
+    in property <float> target: -1;
+    height: 76px;
+    property <length> inset: 22px;
+    Rectangle {
+        x: inset;
+        y: 50px;
+        width: parent.width - 2 * inset;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.text.with-alpha(0.1);
+    }
+    if target >= 0: Rectangle {
+        x: inset + (parent.width - 2 * inset) * target - 1px;
+        y: 40px;
+        width: 2px;
+        height: 26px;
+        background: Theme.accent;
+    }
+    for m[i] in members: Rectangle {
+        property <float> at: m.progress;
+        animate at { duration: Theme.reduce-motion ? 0ms : 700ms; delay: Theme.reduce-motion ? 0ms : i * 70ms; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
+        x: inset + (root.width - 2 * inset) * clamp(at, 0, 1) - 18px;
+        y: m.me ? 0 : 6px;
+        width: 36px;
+        height: 36px;
+        z: m.me ? 2 : 1;
+        Avatar {
+            size: m.me ? 36px : 30px;
+            x: (parent.width - self.width) / 2;
+            picture: m.avatar;
+            has-picture: m.has-avatar;
+            initial: m.initial;
+            tint: m.tint;
+            border-width: m.me ? 2px : 0;
+            border-color: Theme.page;
+            opacity: m.joined ? 1 : 0.45;
+        }
+        Rectangle {
+            x: parent.width / 2 - 1px;
+            y: m.me ? 36px : 32px;
+            width: 2px;
+            height: 50px - self.y;
+            background: m.me ? Theme.accent : Theme.text-3;
+        }
+    }
+}
+
+// Signed in.
+component Account inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> shown;
+    in property <length> inset-bottom;
+    property <length> pad: compact ? 16px : 32px;
+
+    // A part of the screen glides in from the side of its tab.
+    property <int> last-section: 0;
+    property <float> enter: 1;
+    property <duration> enter-time: 0ms;
+    animate enter { duration: enter-time; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <float> from: 1;
+    property <int> section: Connect.section;
+    changed section => {
+        from = section >= last-section ? 1 : -1;
+        last-section = section;
+        enter-time = 0ms;
+        enter = 0;
+        enter-time = Theme.reduce-motion ? 0ms : 420ms;
+        enter = 1;
+        Connect.section-shown(section);
+    }
+
+    property <bool> deleting;
+
+    head := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: self.preferred-height;
+        padding-left: pad;
+        padding-right: pad;
+        padding-top: compact ? 16px : 28px;
+        padding-bottom: 12px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 16px;
+            Rectangle {
+                width: compact ? 60px : 76px;
+                height: self.width;
+                Avatar {
+                    size: parent.width;
+                    picture: Connect.avatar;
+                    has-picture: Connect.has-avatar;
+                    initial: Connect.initial;
+                    tint: Connect.tint;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-scale: face.pressed ? 0.94 : face.has-hover ? 1.04 : 1;
+                    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                }
+                Rectangle {
+                    border-radius: self.width / 2;
+                    background: #000000.with-alpha(face.has-hover ? 0.45 : 0);
+                    animate background { duration: Theme.short; }
+                    Text {
+                        text: @tr("Change");
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: #ffffff;
+                        opacity: face.has-hover ? 1 : 0;
+                        animate opacity { duration: Theme.short; }
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                face := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { Connect.pick-avatar(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: Connect.name;
+                        font-family: Type.serif;
+                        font-size: compact ? 28px : 36px;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    if Connect.plus: VerticalLayout {
+                        alignment: center;
+                        PlusBadge { }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+                Text {
+                    text: "@" + Connect.username + (Connect.synced != "" ? "  ·  " + Connect.synced : "");
+                    font-size: 13px;
+                    color: Theme.text-3;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                sync := Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: sync-touch.pressed ? Theme.text.with-alpha(0.12) : sync-touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+                    animate background { duration: Theme.short; }
+                    accessible-role: button;
+                    accessible-label: @tr("Sync now");
+                    accessible-action-default => { Connect.sync-now(); }
+                    Image {
+                        width: 22px;
+                        height: 22px;
+                        source: @image-url("icons/sync.svg");
+                        colorize: Connect.syncing ? Theme.accent : Theme.text-2;
+                        rotation-angle: Connect.syncing && !Theme.reduce-motion ? 360deg * mod(animation-tick() / 1ms, 1100) / 1100 : 0deg;
+                    }
+                    sync-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Connect.sync-now(); }
+                    }
+                }
+            }
+        }
+        Flickable {
+            height: 40px;
+            content-width: tabs.preferred-width;
+            interactive: tabs.preferred-width > self.width;
+            tabs := HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                height: 38px;
+                Tab {
+                    text: @tr("Profile");
+                    selected: Connect.section == 0;
+                    clicked => { Connect.section = 0; }
+                }
+                Tab {
+                    text: @tr("Friends");
+                    badge: Connect.incoming.length;
+                    selected: Connect.section == 1;
+                    clicked => { Connect.section = 1; }
+                }
+                Tab {
+                    text: @tr("Activity");
+                    selected: Connect.section == 2;
+                    clicked => { Connect.section = 2; }
+                }
+                Tab {
+                    text: @tr("Read together");
+                    selected: Connect.section == 3;
+                    clicked => { Connect.section = 3; }
+                }
+                Tab {
+                    text: @tr("Statistics");
+                    selected: Connect.section == 4;
+                    clicked => { Connect.section = 4; }
+                }
+            }
+        }
+    }
+
+    body := Flickable {
+        y: head.height;
+        width: root.width;
+        height: root.height - head.height;
+        content-height: page.preferred-height + 24px;
+        opacity: enter;
+        page := VerticalLayout {
+            x: pad + 28px * from * (1 - enter);
+            width: min(root.width - 2 * pad, 760px);
+            padding-top: 6px;
+            padding-bottom: 32px + inset-bottom;
+            spacing: 12px;
+            alignment: start;
+
+            // Profile.
+            if Connect.section == 0: VerticalLayout {
+                spacing: 12px;
+                // The saved name and words, again in the fields when they
+                // change on the server.
+                property <string> me-name: Connect.name;
+                property <string> me-bio: Connect.bio;
+                changed me-name => { name-entry.text = me-name; }
+                changed me-bio => { bio-entry.text = me-bio; }
+                Rectangle {
+                    border-radius: 20px;
+                    background: Theme.card;
+                    height: about.preferred-height;
+                    about := VerticalLayout {
+                        padding: 20px;
+                        spacing: 12px;
+                        name-entry := Entry {
+                            label: @tr("Name");
+                            init => { self.text = Connect.name; }
+                        }
+                        bio-entry := Entry {
+                            label: @tr("About you");
+                            placeholder: @tr("What you like to read, what you are looking for…");
+                            lines: true;
+                            limit: 600;
+                            init => { self.text = Connect.bio; }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            Pill {
+                                text: @tr("Save");
+                                filled: true;
+                                enabled: (name-entry.text != Connect.name || bio-entry.text != Connect.bio) && name-entry.text != "";
+                                clicked => { Connect.save-profile(name-entry.text, bio-entry.text); }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    border-radius: 20px;
+                    background: Theme.card;
+                    height: choices.preferred-height;
+                    choices := VerticalLayout {
+                        padding: 20px;
+                        spacing: 14px;
+                        HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: @tr("Public profile");
+                                    font-size: 15px;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: @tr("Off: only your friends see your favorites and what you read.");
+                                    font-size: 12px;
+                                    color: Theme.text-3;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Switch {
+                                    label: @tr("Public profile");
+                                    checked <=> Connect.public;
+                                    toggled(on) => { Connect.public-changed(on); }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: @tr("Favorites as a ranking");
+                                    font-size: 15px;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: @tr("Numbered from the one you love most; off, in no order.");
+                                    font-size: 12px;
+                                    color: Theme.text-3;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Switch {
+                                    label: @tr("Favorites as a ranking");
+                                    checked <=> Connect.ranked;
+                                    toggled(on) => { Connect.ranked-changed(on); }
+                                }
+                            }
+                        }
+                    }
+                }
+                Heading {
+                    text: @tr("Favorites");
+                    count: "\{Connect.favorites.length} / 12";
+                }
+                if Connect.favorites.length == 0: Hint {
+                    text: @tr("Mark books with the heart on their page, in your library or in Discover. Here you can order them and say why you love them.");
+                }
+                for fav[i] in Connect.favorites: FavEdit {
+                    fav: fav;
+                    index: i;
+                    count: Connect.favorites.length;
+                    ranked: Connect.ranked;
+                }
+                if Connect.ratings.length > 0: Heading {
+                    text: @tr("Your ratings");
+                    count: Connect.ratings.length;
+                }
+                for r in Connect.ratings: HorizontalLayout {
+                    spacing: 12px;
+                    height: 34px;
+                    Text {
+                        text: r.title;
+                        font-size: 14px;
+                        color: Theme.text;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    StarText {
+                        stars: r.stars;
+                        vertical-alignment: center;
+                    }
+                }
+                Heading {
+                    text: @tr("Account");
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Pill {
+                        text: @tr("Export my data");
+                        clicked => { Connect.export-data(); }
+                    }
+                    Pill {
+                        text: @tr("Sign out");
+                        clicked => { Connect.sign-out(); }
+                    }
+                    Pill {
+                        text: @tr("Delete account");
+                        content: #e5484d;
+                        clicked => { deleting = !deleting; }
+                    }
+                }
+                if deleting: Rectangle {
+                    border-radius: 16px;
+                    border-width: 1px;
+                    border-color: #e5484d80;
+                    height: gone.preferred-height;
+                    gone := VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        Text {
+                            text: @tr("This deletes your profile, your friends, your groups and your synced progress from the server. Your books and your reading on this device stay.");
+                            font-size: 13px;
+                            color: Theme.text-2;
+                            wrap: word-wrap;
+                        }
+                        confirm := Entry {
+                            label: @tr("Your password, to confirm");
+                            password: true;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Pill {
+                                text: @tr("Delete it forever");
+                                filled: true;
+                                container: #e5484d;
+                                content: #ffffff;
+                                enabled: confirm.text != "" && !Connect.busy;
+                                clicked => { Connect.delete-account(confirm.text); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Friends.
+            if Connect.section == 1: VerticalLayout {
+                spacing: 10px;
+                Entry {
+                    placeholder: @tr("Find readers by name or username");
+                    edited(text) => { Connect.search-people(text); }
+                    accepted(text) => { Connect.search-people(text); }
+                }
+                if Connect.found.length > 0: Heading {
+                    text: @tr("Readers");
+                }
+                if Connect.searched && Connect.found.length == 0: Hint {
+                    text: @tr("Nobody with that name. Usernames are lowercase, like ana.lopez.");
+                }
+                for p in Connect.found: PersonLine {
+                    person: p;
+                    primary: p.state == 3 ? @tr("Add") : p.state == 1 ? @tr("Accept") : "";
+                    secondary: p.state == 2 ? @tr("Requested") : p.state == 0 ? @tr("Friends") : "";
+                    act => { Connect.befriend(p.username); }
+                    act-2 => {
+                        if p.state == 2 {
+                            Connect.unfriend(p.username);
+                        } else {
+                            Connect.open-person(p.username);
+                        }
+                    }
+                }
+                if Connect.incoming.length > 0: Heading {
+                    text: @tr("Friend requests");
+                    count: Connect.incoming.length;
+                }
+                for p in Connect.incoming: PersonLine {
+                    person: p;
+                    primary: @tr("Accept");
+                    secondary: @tr("Decline");
+                    act => { Connect.befriend(p.username); }
+                    act-2 => { Connect.unfriend(p.username); }
+                }
+                Heading {
+                    text: @tr("Friends");
+                    count: Connect.friends.length;
+                }
+                if Connect.friends.length == 0: Hint {
+                    text: @tr("You haven't added friends yet. Find them by their username: you'll see what they read, compare and read books together.");
+                }
+                for p in Connect.friends: PersonLine {
+                    person: p;
+                }
+                if Connect.outgoing.length > 0: Heading {
+                    text: @tr("Requests sent");
+                }
+                for p in Connect.outgoing: PersonLine {
+                    person: p;
+                    secondary: @tr("Cancel");
+                    act-2 => { Connect.unfriend(p.username); }
+                }
+            }
+
+            // Activity.
+            if Connect.section == 2: VerticalLayout {
+                spacing: 4px;
+                if Connect.loading && Connect.feed.length == 0: HorizontalLayout {
+                    alignment: start;
+                    height: 48px;
+                    RibbonLoader {
+                        label: @tr("Loading");
+                    }
+                }
+                if !Connect.loading && Connect.feed.length == 0: Hint {
+                    text: @tr("When your friends start, finish, rate or recommend a book, it shows up here.");
+                }
+                for line in Connect.feed: FeedItem {
+                    line: line;
+                }
+            }
+
+            // Reading together.
+            if Connect.section == 3: VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    Text {
+                        text: @tr("A book with friends: each at their own pace, and you can see where everyone is. Your place in a group's book is its own, apart from your personal progress.");
+                        font-size: 14px;
+                        color: Theme.text-2;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FilledButton {
+                            text: @tr("New group");
+                            container: Theme.accent;
+                            content: Theme.on-accent;
+                            clicked => { Connect.new-group(); }
+                        }
+                    }
+                }
+                if Connect.groups.length == 0: Hint {
+                    text: @tr("No groups yet. Create one with a book of your library and invite your friends.");
+                }
+                for g in Connect.groups: GroupCard {
+                    group: g;
+                }
+            }
+
+            // Statistics.
+            if Connect.section == 4: Stats {
+                compact: root.compact;
+                shown: root.shown && enter > 0.2;
+            }
+        }
+    }
+}
+
+export component ConnectScreen inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> shown;
+    in property <length> inset-bottom;
+
+    // Back closes what is open.
+    public function back() -> bool {
+        if Connect.recommend-open {
+            Connect.recommend-open = false;
+            return true;
+        }
+        if Connect.person-open {
+            Connect.close-person();
+            return true;
+        }
+        if Connect.new-group-open {
+            Connect.new-group-open = false;
+            return true;
+        }
+        if Connect.group-open {
+            Connect.close-group();
+            return true;
+        }
+        false
+    }
+
+    if !Connect.signed-in: Welcome {
+        compact: root.compact;
+        shown: root.shown;
+    }
+    if Connect.signed-in: Account {
+        compact: root.compact;
+        shown: root.shown;
+        inset-bottom: root.inset-bottom;
+    }
+
+    // A group's page.
+    Sheet {
+        open: Connect.group-open;
+        compact: root.compact;
+        inset-bottom: root.inset-bottom;
+        close => { Connect.close-group(); }
+        property <int> days: 1;
+        property <float> goal: 50;
+        HorizontalLayout {
+            spacing: 18px;
+            alignment: start;
+            Hardcover {
+                width: 104px;
+                height: 156px;
+                art: Connect.group.art;
+                has-cover: Connect.group.has-art;
+                placeholder: Connect.group.placeholder;
+                title: Connect.group.title;
+            }
+            VerticalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: Connect.group.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: Connect.group.title;
+                    font-family: Type.serif;
+                    font-size: 28px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: Connect.group.author;
+                    font-size: 14px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                if Connect.target-text != "": Text {
+                    text: Connect.target-text;
+                    font-size: 13px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if !Connect.group.joined: HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Pill {
+                text: @tr("Join the group");
+                filled: true;
+                clicked => { Connect.join-group(Connect.group.id); }
+            }
+            Pill {
+                text: @tr("Decline");
+                clicked => { Connect.leave-group(Connect.group.id); }
+            }
+        }
+        if Connect.group.joined: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: start;
+                FilledButton {
+                    text: @tr("Read with the group");
+                    enabled: Connect.group-readable;
+                    container: Theme.accent;
+                    content: Theme.on-accent;
+                    clicked => { Connect.read-group(); }
+                }
+            }
+            if !Connect.group-readable: Text {
+                text: @tr("Add this book to your library to read it with the group.");
+                font-size: 13px;
+                color: Theme.text-3;
+                wrap: word-wrap;
+            }
+        }
+        Heading {
+            text: @tr("Where everyone is");
+        }
+        GroupTrack {
+            members: Connect.members;
+        }
+        for m in Connect.members: HorizontalLayout {
+            spacing: 12px;
+            height: 44px;
+            VerticalLayout {
+                alignment: center;
+                Avatar {
+                    size: 32px;
+                    picture: m.avatar;
+                    has-picture: m.has-avatar;
+                    initial: m.initial;
+                    tint: m.tint;
+                }
+            }
+            Text {
+                text: m.me ? @tr("You") : m.joined ? m.name : m.name + " · " + @tr("invited");
+                font-size: 14px;
+                font-weight: m.me ? 600 : 400;
+                color: m.joined ? Theme.text : Theme.text-3;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: "\{round(m.progress * 100)} %";
+                font-size: 14px;
+                color: Theme.text-2;
+                vertical-alignment: center;
+            }
+        }
+        if Connect.group.joined: VerticalLayout {
+            spacing: 8px;
+            Heading {
+                text: @tr("A goal for the group");
+            }
+            Text {
+                text: @tr("Up to {} % of the book", round(goal));
+                font-size: 14px;
+                color: Theme.text;
+            }
+            Slider {
+                minimum: 5;
+                maximum: 100;
+                step: 5;
+                value <=> goal;
+                label: @tr("Goal");
+            }
+            Segmented {
+                options: [@tr("In 3 days"), @tr("In a week"), @tr("In 2 weeks")];
+                current <=> days;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                Pill {
+                    text: @tr("Set the goal");
+                    filled: true;
+                    clicked => { Connect.set-target(goal / 100, days == 0 ? 3 : days == 1 ? 7 : 14); }
+                }
+                if Connect.target-text != "": Pill {
+                    text: @tr("No goal");
+                    clicked => { Connect.set-target(-1, 0); }
+                }
+            }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                alignment: start;
+                Pill {
+                    text: @tr("Leave the group");
+                    content: #e5484d;
+                    clicked => { Connect.leave-group(Connect.group.id); }
+                }
+            }
+        }
+    }
+
+    // A new group.
+    Sheet {
+        open: Connect.new-group-open;
+        compact: root.compact;
+        inset-bottom: root.inset-bottom;
+        close => { Connect.new-group-open = false; }
+        property <int> chosen: -1;
+        changed open => {
+            if self.open {
+                chosen = -1;
+                group-name.text = "";
+            }
+        }
+        Text {
+            text: @tr("New group");
+            font-family: Type.serif;
+            font-size: 30px;
+            color: Theme.text;
+        }
+        group-name := Entry {
+            label: @tr("Its name");
+            placeholder: @tr("The Sunday club");
+        }
+        Heading {
+            text: @tr("The book");
+        }
+        if Connect.pick-books.length == 0: Hint {
+            text: @tr("Your library is empty: add a book first.");
+        }
+        for b[i] in Connect.pick-books: Rectangle {
+            height: 52px;
+            border-radius: 12px;
+            background: i == chosen ? Theme.accent.with-alpha(0.18) : book-touch.has-hover ? Theme.text.with-alpha(0.05) : transparent;
+            animate background { duration: Theme.short; }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 10px;
+                        border-width: 2px;
+                        border-color: i == chosen ? Theme.accent : Theme.text-3;
+                        Rectangle {
+                            width: i == chosen ? 10px : 0;
+                            height: self.width;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: self.width / 2;
+                            background: Theme.accent;
+                            animate width { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: b.label;
+                        font-size: 14px;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: b.sub;
+                        font-size: 12px;
+                        color: Theme.text-3;
+                        overflow: elide;
+                    }
+                }
+            }
+            book-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { chosen = i; }
+            }
+        }
+        Heading {
+            text: @tr("Invite friends");
+        }
+        if Connect.pick-friends.length == 0: Hint {
+            text: @tr("Add friends in Connect to invite them. You can start the group alone, too.");
+        }
+        for f[i] in Connect.pick-friends: Rectangle {
+            height: 48px;
+            border-radius: 12px;
+            background: friend-touch.has-hover ? Theme.text.with-alpha(0.05) : transparent;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 5px;
+                        border-width: f.picked ? 0 : 2px;
+                        border-color: Theme.text-3;
+                        background: f.picked ? Theme.accent : transparent;
+                        animate background { duration: Theme.short; }
+                        Image {
+                            width: 16px;
+                            height: 16px;
+                            x: 2px;
+                            y: 2px;
+                            source: @image-url("icons/check.svg");
+                            colorize: Theme.on-accent;
+                            opacity: f.picked ? 1 : 0;
+                            transform-origin: { x: self.width / 2, y: self.height / 2 };
+                            transform-scale: f.picked ? 1 : 0.4;
+                            animate opacity { duration: Theme.short; }
+                            animate transform-scale { duration: 280ms; easing: cubic-bezier(0.34, 1.9, 0.5, 1); }
+                        }
+                    }
+                }
+                Text {
+                    text: f.label;
+                    font-size: 14px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Text {
+                    text: f.sub;
+                    font-size: 12px;
+                    color: Theme.text-3;
+                    vertical-alignment: center;
+                }
+            }
+            friend-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { Connect.toggle-friend(i); }
+            }
+        }
+        if Connect.problem != "": Text {
+            text: Connect.problem;
+            font-size: 13px;
+            color: #e5484d;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            FilledButton {
+                text: @tr("Create the group");
+                enabled: chosen >= 0 && group-name.text != "" && !Connect.busy;
+                container: Theme.accent;
+                content: Theme.on-accent;
+                clicked => { Connect.create-group(group-name.text, chosen); }
+            }
+        }
+    }
+
+    // Another reader's profile.
+    Sheet {
+        open: Connect.person-open;
+        compact: root.compact;
+        inset-bottom: root.inset-bottom;
+        close => { Connect.close-person(); }
+        property <bool> reporting;
+        property <int> chosen: -1;
+        changed open => {
+            reporting = false;
+        }
+        HorizontalLayout {
+            spacing: 18px;
+            alignment: start;
+            Avatar {
+                size: 88px;
+                picture: Connect.person.avatar;
+                has-picture: Connect.person.has-avatar;
+                initial: Connect.person.initial;
+                tint: Connect.person.tint;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: Connect.person.name;
+                        font-family: Type.serif;
+                        font-size: 30px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    if Connect.person.plus: VerticalLayout {
+                        alignment: center;
+                        PlusBadge { }
+                    }
+                }
+                Text {
+                    text: "@" + Connect.person.username + (Connect.person-finished != "" ? "  ·  " + Connect.person-finished : "");
+                    font-size: 13px;
+                    color: Theme.text-3;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if Connect.person.state != 4: HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            if Connect.person.state == 3: Pill {
+                text: @tr("Add as a friend");
+                filled: true;
+                clicked => { Connect.befriend(Connect.person.username); }
+            }
+            if Connect.person.state == 1: Pill {
+                text: @tr("Accept");
+                filled: true;
+                clicked => { Connect.befriend(Connect.person.username); }
+            }
+            if Connect.person.state == 2: Pill {
+                text: @tr("Cancel the request");
+                clicked => { Connect.unfriend(Connect.person.username); }
+            }
+            if Connect.person.state == 0: Pill {
+                text: @tr("Recommend a book");
+                filled: true;
+                clicked => {
+                    chosen = -1;
+                    Connect.open-recommend();
+                }
+            }
+        }
+        if Connect.recommend-open: Rectangle {
+            border-radius: 18px;
+            background: Theme.card;
+            height: pick.preferred-height;
+            pick := VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text {
+                    text: @tr("Which book?");
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                for b[i] in Connect.pick-books: Rectangle {
+                    height: 40px;
+                    border-radius: 10px;
+                    background: i == chosen ? Theme.accent.with-alpha(0.2) : pick-touch.has-hover ? Theme.text.with-alpha(0.05) : transparent;
+                    animate background { duration: Theme.short; }
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: b.label + "  ·  " + b.sub;
+                        font-size: 13px;
+                        color: Theme.text;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    pick-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { chosen = i; }
+                    }
+                }
+                why := Entry {
+                    placeholder: @tr("Why they'd like it (optional)");
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    Pill {
+                        text: @tr("Send");
+                        filled: true;
+                        enabled: chosen >= 0;
+                        clicked => {
+                            Connect.recommend(chosen, why.text);
+                            why.text = "";
+                        }
+                    }
+                    Pill {
+                        text: @tr("Cancel");
+                        clicked => { Connect.recommend-open = false; }
+                    }
+                }
+            }
+        }
+        if Connect.person-loading: HorizontalLayout {
+            alignment: start;
+            height: 48px;
+            RibbonLoader {
+                label: @tr("Loading");
+            }
+        }
+        if Connect.person-bio != "": Text {
+            text: Connect.person-bio;
+            font-size: 15px;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+        if !Connect.person-visible && !Connect.person-loading: Hint {
+            text: @tr("This profile is for friends only.");
+        }
+        if Connect.person-reading.length > 0: Heading {
+            text: @tr("Reading now");
+        }
+        for r in Connect.person-reading: HorizontalLayout {
+            spacing: 14px;
+            height: 72px;
+            Hardcover {
+                width: 44px;
+                height: 66px;
+                art: r.art;
+                has-cover: r.has-art;
+                placeholder: r.placeholder;
+                title: r.title;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: r.title;
+                    font-family: Type.serif;
+                    font-size: 17px;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Text {
+                    text: r.author;
+                    font-size: 12px;
+                    color: Theme.text-2;
+                    overflow: elide;
+                }
+                Track {
+                    progress: r.progress;
+                }
+            }
+        }
+        if Connect.person-favorites.length > 0: Heading {
+            text: @tr("Favorites");
+        }
+        for fav[i] in Connect.person-favorites: FavView {
+            fav: fav;
+            index: i;
+            ranked: Connect.person-ranked;
+        }
+        if Connect.person-shared.length > 0: Heading {
+            text: @tr("Side by side");
+        }
+        for s in Connect.person-shared: VerticalLayout {
+            spacing: 6px;
+            padding-bottom: 8px;
+            Text {
+                text: s.title;
+                font-family: Type.serif;
+                font-size: 17px;
+                color: Theme.text;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    width: 56px;
+                    text: @tr("You");
+                    font-size: 12px;
+                    color: Theme.text-2;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Track {
+                        progress: s.mine;
+                    }
+                }
+                StarText {
+                    width: 70px;
+                    stars: s.my-stars;
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    width: 56px;
+                    text: Connect.person.name;
+                    font-size: 12px;
+                    color: Theme.text-2;
+                    overflow: elide;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Track {
+                        progress: s.theirs;
+                        tint: Theme.text-2;
+                    }
+                }
+                StarText {
+                    width: 70px;
+                    stars: s.their-stars;
+                }
+            }
+        }
+        if Connect.person-ratings.length > 0: Heading {
+            text: @tr("Ratings");
+        }
+        for r in Connect.person-ratings: HorizontalLayout {
+            spacing: 12px;
+            height: 32px;
+            Text {
+                text: r.title;
+                font-size: 14px;
+                color: Theme.text;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            StarText {
+                stars: r.stars;
+                vertical-alignment: center;
+            }
+        }
+        if Connect.person.state != 4: VerticalLayout {
+            spacing: 10px;
+            padding-top: 16px;
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if Connect.person.state == 0: Pill {
+                    text: @tr("Remove friend");
+                    clicked => { Connect.unfriend(Connect.person.username); }
+                }
+                Pill {
+                    text: @tr("Block");
+                    content: #e5484d;
+                    clicked => { Connect.block(Connect.person.username); }
+                }
+                Pill {
+                    text: @tr("Report");
+                    content: #e5484d;
+                    clicked => { reporting = !reporting; }
+                }
+            }
+            if reporting: VerticalLayout {
+                spacing: 8px;
+                reason := Entry {
+                    label: @tr("What's wrong?");
+                    lines: true;
+                    limit: 600;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Pill {
+                        text: @tr("Send the report");
+                        filled: true;
+                        enabled: reason.text != "";
+                        clicked => {
+                            Connect.report(Connect.person.username, reason.text);
+                            reporting = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

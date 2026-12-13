@@ -88,6 +88,9 @@ impl Work {
 /// What a row or a page of Discover shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shelf {
+    /// Picked for the reader, from their taste and their friends': see
+    /// [`for_you`]. Not a request of its own.
+    ForYou,
     /// What Open Library's readers read most this week.
     Trending,
     BestRated,
@@ -140,6 +143,7 @@ impl Shelf {
     pub fn title(&self, spanish: bool) -> String {
         let t = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
         match self {
+            Shelf::ForYou => t("Elegidos para vos", "Picked for you"),
             Shelf::Trending => t("Lo más leído esta semana", "Most read this week"),
             Shelf::BestRated => t("Mejor valorados", "Best rated"),
             Shelf::New => t("Novedades", "New and notable"),
@@ -163,6 +167,7 @@ impl Shelf {
     /// ones only. `year` is this year, for the new ones.
     pub fn url(&self, spanish: bool, free: bool, offset: usize, limit: usize, year: i32) -> String {
         let (query, sort) = match self {
+            Shelf::ForYou => return String::new(),
             // The weekly list takes no filter: the search's own trending
             // order does the same with one.
             Shelf::Trending if !free => {
@@ -234,7 +239,7 @@ pub fn parse_list(json: &str, spanish: bool) -> Result<(Vec<Work>, Option<usize>
 }
 
 fn work(doc: &Value, spanish: bool) -> Option<Work> {
-    let text = |v: &Value| v.as_str().map(str::to_string);
+    let text = |v: &Value| v.as_str().map(compose);
     let first = |name: &str| doc.get(name).and_then(Value::as_array).and_then(|a| a.first()).and_then(text);
     let key = doc.get("key").and_then(text)?;
     let original = tidy(&doc.get("title").and_then(text)?);
@@ -273,6 +278,52 @@ fn work(doc: &Value, spanish: bool) -> Option<Work> {
         gutenberg: first("id_project_gutenberg"),
         standard_ebooks: first("id_standard_ebooks"),
     })
+}
+
+/// Accents written as a letter and a combining mark ("a" and U+0301), as
+/// some of Open Library's records have them, made one letter ("á").
+pub fn compose(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let mark = match c {
+            '\u{300}' => 0,
+            '\u{301}' => 1,
+            '\u{302}' => 2,
+            '\u{303}' => 3,
+            '\u{308}' => 4,
+            '\u{327}' => 5,
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        // Grave, acute, circumflex, tilde, diaeresis, cedilla.
+        const TABLE: [(char, [char; 6]); 12] = [
+            ('a', ['à', 'á', 'â', 'ã', 'ä', 'a']),
+            ('e', ['è', 'é', 'ê', 'e', 'ë', 'e']),
+            ('i', ['ì', 'í', 'î', 'i', 'ï', 'i']),
+            ('o', ['ò', 'ó', 'ô', 'õ', 'ö', 'o']),
+            ('u', ['ù', 'ú', 'û', 'u', 'ü', 'u']),
+            ('n', ['n', 'n', 'n', 'ñ', 'n', 'n']),
+            ('c', ['c', 'c', 'c', 'c', 'c', 'ç']),
+            ('A', ['À', 'Á', 'Â', 'Ã', 'Ä', 'A']),
+            ('E', ['È', 'É', 'Ê', 'E', 'Ë', 'E']),
+            ('O', ['Ò', 'Ó', 'Ô', 'Õ', 'Ö', 'O']),
+            ('U', ['Ù', 'Ú', 'Û', 'U', 'Ü', 'U']),
+            ('N', ['N', 'N', 'N', 'Ñ', 'N', 'N']),
+        ];
+        let base = out.chars().last();
+        let composed =
+            base.and_then(|b| TABLE.iter().find(|(l, _)| *l == b)).map(|(l, forms)| (*l, forms[mark]));
+        match composed {
+            Some((letter, form)) if form != letter => {
+                out.pop();
+                out.push(form);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// A title as a book's cover would not shout it: "FICCIONES" becomes
@@ -413,7 +464,9 @@ pub fn stores(work: &Work, spanish: bool) -> Vec<Store> {
 /// author's last name.
 pub fn match_key(title: &str, author: &str) -> String {
     let words = |s: &str| -> Vec<String> {
-        s.chars()
+        compose(s)
+            .chars()
+            .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
             .map(|c| crate::pages::fold(c.to_lowercase().next().unwrap_or(c)))
             .map(|c| if c.is_alphanumeric() { c } else { ' ' })
             .collect::<String>()
@@ -566,6 +619,182 @@ pub fn encode(s: &str) -> String {
     out
 }
 
+/// A book that says something about the reader's taste, and how much: a
+/// favorite most, then five stars, four, finished, started.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taste {
+    pub title: String,
+    pub author: String,
+    pub weight: f32,
+}
+
+/// Books to suggest: how many, and how many of each list.
+const PICKS: usize = 24;
+const BY_EACH: usize = 12;
+
+/// Subjects that say something about a taste, as Open Library names them;
+/// a book's subject counts when it holds one of these.
+const KINDS: [&str; 34] = [
+    "fantasy",
+    "science fiction",
+    "detective and mystery",
+    "mystery",
+    "thriller",
+    "romance",
+    "love stories",
+    "horror",
+    "ghost stories",
+    "historical fiction",
+    "short stories",
+    "poetry",
+    "philosophy",
+    "magic realism",
+    "magical realism",
+    "dystopias",
+    "adventure stories",
+    "war stories",
+    "humorous stories",
+    "biography",
+    "essays",
+    "argentine fiction",
+    "mexican fiction",
+    "colombian fiction",
+    "chilean fiction",
+    "latin american fiction",
+    "russian fiction",
+    "french fiction",
+    "japanese fiction",
+    "young adult fiction",
+    "children's fiction",
+    "graphic novels",
+    "psychological fiction",
+    "mythology",
+];
+
+/// Books picked for the reader: first what friends loved or recommended,
+/// then more by the authors and of the subjects of the books the reader
+/// loved most, one list and the other in turn. Books in `skip` (keys of
+/// [`match_key`]: what the reader read, started or has) are left out.
+pub fn for_you(
+    cache: &Cache,
+    spanish: bool,
+    taste: &[Taste],
+    friends: &[Taste],
+    skip: &std::collections::HashSet<String>,
+    fresh: Duration,
+) -> Result<Vec<Work>, String> {
+    use std::collections::{HashMap, HashSet};
+
+    let mut taste: Vec<&Taste> = taste.iter().filter(|t| t.weight > 0.0).collect();
+    taste.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    let own: HashSet<String> = taste.iter().map(|t| match_key(&t.title, &t.author)).collect();
+    let lookup = |t: &Taste, fields: &str| {
+        format!(
+            "{SEARCH}?q={}&limit=1&fields={fields}&lang={}",
+            encode(&format!("{} {}", t.title, t.author)),
+            lang(spanish)
+        )
+    };
+
+    // What friends loved, found in the catalog for its cover and key.
+    let mut lists: Vec<Vec<Work>> = Vec::new();
+    let mut failures = 0;
+    let mut friends_found = Vec::new();
+    for t in friends.iter().take(8) {
+        match cache.text(&lookup(t, FIELDS), fresh).and_then(|text| parse_list(&text, spanish)) {
+            Ok((works, _)) => friends_found.extend(works.into_iter().take(1)),
+            Err(_) => failures += 1,
+        }
+    }
+
+    // The reader's authors, and the subjects of the books they loved.
+    let mut authors: HashMap<String, f32> = HashMap::new();
+    for t in &taste {
+        let author = t.author.trim();
+        if !author.is_empty() {
+            *authors.entry(author.to_string()).or_default() += t.weight;
+        }
+    }
+    let mut subjects: HashMap<String, f32> = HashMap::new();
+    let mut shared: HashMap<String, usize> = HashMap::new();
+    let looked = taste.len().min(5);
+    for t in taste.iter().take(5) {
+        let Ok(text) = cache.text(&lookup(t, "key,subject"), fresh) else {
+            failures += 1;
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
+        let Some(list) = value["docs"][0]["subject"].as_array() else { continue };
+        // Each kind once a book, however many of its subjects hold it.
+        let held: HashSet<&str> = list
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_lowercase)
+            .flat_map(|subject| KINDS.iter().copied().filter(move |k| subject.contains(k)))
+            .collect();
+        for kind in held {
+            *subjects.entry(kind.to_string()).or_default() += t.weight;
+            *shared.entry(kind.to_string()).or_default() += 1;
+        }
+    }
+    let top = |map: HashMap<String, f32>, n: usize| {
+        let mut v: Vec<(String, f32)> = map.into_iter().collect();
+        v.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        v.into_iter().take(n).map(|(k, _)| k).collect::<Vec<_>>()
+    };
+    // A kind of book counts when more than one of the loved ones is of
+    // it, unless there is just one.
+    subjects.retain(|kind, _| looked < 2 || shared.get(kind).is_some_and(|n| *n >= 2));
+    let mut queries: Vec<(String, &str)> = Vec::new();
+    for author in top(authors, 3) {
+        queries.push((format!("author:\"{}\"", author.replace('"', "")), "readinglog"));
+    }
+    // The best rated of a kind, and not only the most read.
+    for subject in top(subjects, 2) {
+        queries.push((format!("subject:\"{}\" ratings_count:[50 TO *]", subject.replace('"', "")), "rating"));
+    }
+    log::debug!("for you: {queries:?}");
+    for (query, sort) in &queries {
+        let url = format!(
+            "{SEARCH}?q={}&sort={sort}&limit={BY_EACH}&fields={FIELDS}&lang={}",
+            encode(query),
+            lang(spanish)
+        );
+        match cache.text(&url, fresh).and_then(|text| parse_list(&text, spanish)) {
+            Ok((works, _)) => lists.push(works),
+            Err(_) => failures += 1,
+        }
+    }
+    if failures > 0 && lists.is_empty() && friends_found.is_empty() {
+        return Err("Open Library did not answer".into());
+    }
+
+    // Friends' first, then each list in turn.
+    let mut picked: Vec<Work> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut take = |work: Work, picked: &mut Vec<Work>| {
+        let keys = work.match_keys();
+        if keys.iter().any(|k| skip.contains(k) || own.contains(k) || seen.contains(k)) {
+            return;
+        }
+        seen.extend(keys);
+        picked.push(work);
+    };
+    for work in friends_found {
+        take(work, &mut picked);
+    }
+    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
+    for i in 0..longest {
+        for list in &lists {
+            if let Some(work) = list.get(i) {
+                take(work.clone(), &mut picked);
+            }
+        }
+    }
+    picked.truncate(PICKS);
+    Ok(picked)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -654,6 +883,8 @@ mod tests {
     #[test]
     fn titles_stop_shouting_and_descriptions_open_short() {
         assert_eq!(tidy("FICCIONES"), "Ficciones");
+        assert_eq!(compose("Pa\u{301}ramo, Bronte\u{308}, An\u{303}o"), "Páramo, Brontë, Año");
+        assert_eq!(match_key("Pa\u{301}ramo", "Rulfo"), match_key("Páramo", "Rulfo"));
         assert_eq!(tidy("IT"), "IT");
         assert_eq!(tidy("El Aleph"), "El Aleph");
         assert_eq!(opening("One. Two.\n\nThree.", 100), "One. Two.");
@@ -706,5 +937,27 @@ mod tests {
         }
         let details = parse_details(&fetch(&work_url("/works/OL27448W")).unwrap()).unwrap();
         assert!(!details.description.is_empty());
+    }
+
+    #[test]
+    #[ignore = "asks Open Library"]
+    fn picks_books_like_the_ones_loved() {
+        let dir = std::env::temp_dir().join(format!("colophon-foryou-{}", std::process::id()));
+        let cache = Cache::new(&dir);
+        let taste = [
+            Taste { title: "Ficciones".into(), author: "Jorge Luis Borges".into(), weight: 5.0 },
+            Taste { title: "Rayuela".into(), author: "Julio Cortázar".into(), weight: 4.0 },
+        ];
+        let friends = [Taste { title: "Pedro Páramo".into(), author: "Juan Rulfo".into(), weight: 3.0 }];
+        let skip = std::collections::HashSet::from([match_key("El Aleph", "Jorge Luis Borges")]);
+        let picks = for_you(&cache, true, &taste, &friends, &skip, Duration::from_secs(60)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        for w in &picks {
+            println!("{} · {}", w.title, w.author());
+        }
+        assert!(picks.len() >= 8);
+        assert_eq!(picks[0].match_keys()[0], match_key("Pedro Páramo", "Juan Rulfo"));
+        assert!(picks.iter().all(|w| !w.match_keys().iter().any(|k| skip.contains(k))));
+        assert!(!picks.iter().any(|w| w.title == "Ficciones"));
     }
 }

@@ -23,6 +23,8 @@ use crate::{pixel_buffer, with_state};
 const IDLE: Duration = Duration::from_secs(5 * 60);
 /// Books in the "also reading" row.
 const OTHERS: usize = 12;
+/// From here on, a book counts as read: the last page is rarely 100 %.
+pub const FINISHED: f32 = 0.99;
 
 #[derive(Default)]
 struct Journal {
@@ -31,6 +33,9 @@ struct Journal {
     days: BTreeMap<NaiveDate, u64>,
     /// How far each book is, by its key.
     progress: BTreeMap<String, f32>,
+    /// When each book's progress last changed, in seconds since 1970: the
+    /// newer of this device's and Connect's wins.
+    stamps: BTreeMap<String, i64>,
     last: Option<String>,
     /// Where each book was left: a document and a CFI inside it.
     places: BTreeMap<String, Place>,
@@ -63,6 +68,11 @@ impl Journal {
                         journal.progress.insert(book.to_string(), progress.clamp(0.0, 1.0));
                     }
                 }
+                (Some("stamp"), Some(book), Some(at)) => {
+                    if let Ok(at) = at.parse::<i64>() {
+                        journal.stamps.insert(book.to_string(), at);
+                    }
+                }
                 (Some("last"), Some(book), None) => journal.last = Some(book.to_string()),
                 (Some("place"), Some(book), Some(document)) => {
                     // The CFI is the rest of the line: its text assertions
@@ -88,6 +98,9 @@ impl Journal {
         }
         for (book, progress) in &self.progress {
             text.push_str(&format!("progress {book} {progress:.4}\n"));
+        }
+        for (book, at) in &self.stamps {
+            text.push_str(&format!("stamp {book} {at}\n"));
         }
         for (book, place) in &self.places {
             text.push_str(&format!("place {book} {} {}\n", place.document, place.cfi));
@@ -133,6 +146,7 @@ pub fn forget(key: &str) {
     JOURNAL.with(|j| {
         let mut j = j.borrow_mut();
         j.progress.remove(key);
+        j.stamps.remove(key);
         j.places.remove(key);
         if j.last.as_deref() == Some(key) {
             j.last = None;
@@ -147,11 +161,14 @@ pub fn place(key: &str) -> Option<Place> {
     JOURNAL.with(|j| j.borrow().places.get(key).cloned())
 }
 
-/// The reader opened the book with `key`.
-pub fn started(key: &str) {
+/// The reader opened the book with `key`: for the reader's own reading,
+/// or a group's (time counts, the book's place stays).
+pub fn started(key: &str, personal: bool) {
     JOURNAL.with(|j| {
         let mut j = j.borrow_mut();
-        j.last = Some(key.to_string());
+        if personal {
+            j.last = Some(key.to_string());
+        }
         j.place = None;
         j.mark = Some(Instant::now());
     });
@@ -169,16 +186,23 @@ pub fn turned(place: Option<Place>) {
 }
 
 /// The reader closed `book` (its place in the library, and its key) at
-/// `progress`.
-pub fn stopped(app: &App, book: usize, key: &str, progress: Option<f32>) {
+/// `progress`. A group's reading counts the time and leaves the book's own
+/// progress and place alone.
+pub fn stopped(app: &App, book: usize, key: &str, progress: Option<f32>, personal: bool) {
+    let progress = progress.filter(|_| personal);
     JOURNAL.with(|j| {
         let mut j = j.borrow_mut();
         j.count();
         j.mark = None;
         if let Some(progress) = progress {
-            j.progress.insert(key.to_string(), progress.clamp(0.0, 1.0));
+            let progress = progress.clamp(0.0, 1.0);
+            if j.progress.get(key) != Some(&progress) {
+                j.stamps.insert(key.to_string(), chrono::Utc::now().timestamp());
+            }
+            j.progress.insert(key.to_string(), progress);
         }
-        if let Some(place) = j.place.take() {
+        let place = j.place.take();
+        if let Some(place) = place.filter(|_| personal) {
             j.places.insert(key.to_string(), place);
         }
         j.write();
@@ -191,6 +215,49 @@ pub fn stopped(app: &App, book: usize, key: &str, progress: Option<f32>) {
         model.set_row_data(book, item);
     }
     refresh(app);
+}
+
+/// How far the book with `key` is, and since when (0: before Connect).
+pub fn progress_stamped(key: &str) -> Option<(f32, i64)> {
+    JOURNAL.with(|j| {
+        let j = j.borrow();
+        j.progress.get(key).map(|p| (*p, j.stamps.get(key).copied().unwrap_or(0)))
+    })
+}
+
+/// Another device read further, later: its progress replaces this one's,
+/// and the saved place goes, so the book opens there.
+pub fn adopt(key: &str, progress: f32, at: i64) {
+    JOURNAL.with(|j| {
+        let mut j = j.borrow_mut();
+        j.progress.insert(key.to_string(), progress.clamp(0.0, 1.0));
+        j.stamps.insert(key.to_string(), at);
+        j.places.remove(key);
+        j.write();
+    });
+}
+
+/// Seconds read each day.
+pub fn days() -> Vec<(NaiveDate, u64)> {
+    JOURNAL.with(|j| j.borrow().days.iter().map(|(d, s)| (*d, *s)).collect())
+}
+
+/// Days read on other devices: each day keeps the most.
+pub fn merge_days(days: &[(NaiveDate, u64)]) {
+    JOURNAL.with(|j| {
+        let mut j = j.borrow_mut();
+        let mut changed = false;
+        for (day, seconds) in days {
+            let mine = j.days.entry(*day).or_default();
+            if *seconds > *mine {
+                *mine = *seconds;
+                changed = true;
+            }
+        }
+        if changed {
+            j.write();
+        }
+    });
 }
 
 /// Everything Home shows, from the library and the journal.
@@ -226,7 +293,9 @@ pub fn refresh(app: &App) {
     others.truncate(OTHERS);
     app.set_home_others_recent(recent);
 
-    let started = books.iter().filter(|b| b.progress > 0.0 && b.progress < 1.0).count();
+    let started = books.iter().filter(|b| b.progress > 0.0 && b.progress < FINISHED).count();
+    app.set_books_started(started as i32);
+    app.set_books_finished(books.iter().filter(|b| b.progress >= FINISHED).count() as i32);
     app.set_library_count(books.len().to_string().into());
     app.set_greeting(greeting(spanish, Local::now().hour(), app.get_name().trim()).into());
     app.set_summary(summary(spanish, started).into());
@@ -372,11 +441,11 @@ fn summary(spanish: bool, started: usize) -> String {
     }
 }
 
-fn duration_text(minutes: u64) -> String {
+pub(crate) fn duration_text(minutes: u64) -> String {
     if minutes >= 60 { format!("{} h {} min", minutes / 60, minutes % 60) } else { format!("{minutes} min") }
 }
 
-fn week_note(spanish: bool, this_week: u64, last_week: u64) -> String {
+pub(crate) fn week_note(spanish: bool, this_week: u64, last_week: u64) -> String {
     let diff = duration_text(this_week.abs_diff(last_week));
     match (spanish, this_week.cmp(&last_week)) {
         (true, _) if this_week == 0 && last_week == 0 => "Leé un rato y aparece acá.".into(),
@@ -390,7 +459,7 @@ fn week_note(spanish: bool, this_week: u64, last_week: u64) -> String {
     }
 }
 
-fn streak_text(spanish: bool, streak: i32) -> String {
+pub(crate) fn streak_text(spanish: bool, streak: i32) -> String {
     match (spanish, streak) {
         (true, 0) => "Empezá una racha hoy".into(),
         (true, 1) => "Racha: 1 día".into(),

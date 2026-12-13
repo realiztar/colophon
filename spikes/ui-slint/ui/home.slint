@@ -125,6 +125,12 @@ component WeekCard inherits Rectangle {
     in property <int> streak;
     in property <string> streak-text;
     in property <bool> shown;
+    // Without Connect, the statistics stay with it: the card counts the
+    // books, and says where the rest is.
+    in property <bool> connected;
+    in property <int> finished;
+    in property <int> started;
+    callback connect();
 
     // The week's total, counted up from 0 as the screen appears.
     property <int> week-total: week[0] + week[1] + week[2] + week[3] + week[4] + week[5] + week[6];
@@ -136,7 +142,68 @@ component WeekCard inherits Rectangle {
     border-radius: 20px;
     background: Theme.card;
 
-    VerticalLayout {
+    if !connected: VerticalLayout {
+        padding: 24px;
+        spacing: 4px;
+        Text {
+            text: @tr("Your books");
+            font-size: 14px;
+            font-weight: 500;
+            color: Theme.text-2;
+        }
+        HorizontalLayout {
+            spacing: 28px;
+            alignment: start;
+            VerticalLayout {
+                Text {
+                    property <float> counted-finished: shown ? finished : 0;
+                    animate counted-finished { duration: Theme.reduce-motion ? 0ms : 900ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    text: round(counted-finished);
+                    font-family: Type.serif;
+                    font-size: 40px;
+                    color: Theme.text;
+                }
+                Text {
+                    text: @tr("finished");
+                    font-size: 13px;
+                    color: Theme.text-3;
+                }
+            }
+            VerticalLayout {
+                Text {
+                    property <float> counted-started: shown ? started : 0;
+                    animate counted-started { duration: Theme.reduce-motion ? 0ms : 900ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    text: round(counted-started);
+                    font-family: Type.serif;
+                    font-size: 40px;
+                    color: Theme.text;
+                }
+                Text {
+                    text: @tr("in progress");
+                    font-size: 13px;
+                    color: Theme.text-3;
+                }
+            }
+        }
+        Rectangle { height: 14px; }
+        Text {
+            text: @tr("Reading time, streaks and the statistics of each year come with Colophon Connect, along with your progress on every device.");
+            font-size: 13px;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: start;
+            QuietButton {
+                height: 38px;
+                text: @tr("About Connect");
+                clicked => { connect(); }
+            }
+        }
+    }
+
+    if connected: VerticalLayout {
         padding: 24px;
         spacing: 4px;
         Text {
@@ -231,6 +298,11 @@ export component Home inherits Rectangle {
     in property <string> week-note;
     in property <int> streak;
     in property <string> streak-text;
+    // Signed in to Connect: the week; otherwise the books, and the way in.
+    in property <bool> connected;
+    in property <int> finished;
+    in property <int> started;
+    callback connect();
     // On screen: the numbers count and the bars grow each time.
     in property <bool> shown;
     in property <length> inset-bottom;
@@ -426,6 +498,10 @@ export component Home inherits Rectangle {
                     week-note: root.week-note;
                     streak: root.streak;
                     streak-text: root.streak-text;
+                    connected: root.connected;
+                    finished: root.finished;
+                    started: root.started;
+                    connect => { root.connect(); }
                     shown: root.shown;
                 }
             }
@@ -442,6 +518,10 @@ export component Home inherits Rectangle {
                 week-note: root.week-note;
                 streak: root.streak;
                 streak-text: root.streak-text;
+                connected: root.connected;
+                finished: root.finished;
+                started: root.started;
+                connect => { root.connect(); }
                 shown: root.shown;
             }
         }

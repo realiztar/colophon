@@ -6,6 +6,7 @@
 
 mod assistant;
 mod bench;
+mod connect;
 #[cfg(not(target_os = "android"))]
 mod curl;
 mod discover;
@@ -233,6 +234,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     reading::connect(&app);
     assistant::connect(&app);
     discover::connect(&app, launch.cache.join("discover"));
+    connect::connect(&app, &data, launch.cache.join("connect"), !app.get_test_library());
     #[cfg(not(target_os = "android"))]
     {
         import::connect(&app);
@@ -301,6 +303,9 @@ fn connect(app: &App) {
 
     let weak = app.as_weak();
     app.on_book_opened(move |index| {
+        if let Some(app) = weak.upgrade() {
+            connect::detail_opened(&app, index.max(0) as usize);
+        }
         let Some(thumbnails) = with_state(|s| s.thumbnails.clone()) else { return };
         let weak = weak.clone();
         let index = index.max(0) as usize;
@@ -340,12 +345,20 @@ fn connect(app: &App) {
         assistant::reset(&app);
         if let Some((book, key)) = book {
             let progress = app.get_reader_progress();
-            with_state(|s| {
-                if let Some(b) = s.books.get_mut(book) {
-                    b.progress = progress;
-                }
-            });
-            home::stopped(&app, book, &key, (progress > 0.0).then_some(progress));
+            // A group's reading goes to the group, not to the book's own
+            // progress.
+            let personal = !connect::group_reading_closed(&app, progress);
+            if personal {
+                with_state(|s| {
+                    if let Some(b) = s.books.get_mut(book) {
+                        b.progress = progress;
+                    }
+                });
+            }
+            home::stopped(&app, book, &key, (progress > 0.0).then_some(progress), personal);
+            if personal {
+                connect::reading_closed(&app);
+            }
         }
         // A book opened from the 3D shelf closes there.
         #[cfg(not(target_os = "android"))]
@@ -395,6 +408,7 @@ fn connect(app: &App) {
             app.set_version(version_text(lang).into());
             refresh_texts(&app);
             discover::language_changed(&app);
+            connect::language_changed(&app);
         }
     });
 
@@ -740,6 +754,12 @@ pub(crate) fn pixel_buffer(pixels: &Pixels) -> SharedPixelBuffer<Rgba8Pixel> {
 }
 
 pub(crate) fn open_reader(app: &App, index: usize) {
+    open_reader_as(app, index, None);
+}
+
+/// Opens the book at `index`: where the reader left it, or with
+/// `Some(progress)`, at a group's place in it.
+pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     let Some((path, title, key)) = with_state(|s| {
         let book = s.books.get(index)?;
         Some((book.epub()?.to_path_buf(), book.title.clone(), book.key.clone()))
@@ -754,14 +774,18 @@ pub(crate) fn open_reader(app: &App, index: usize) {
     app.set_reader_location("".into());
     app.set_reader_progress(0.0);
     let settings = reading_settings(app);
-    // Where the book was left, if it was.
-    let at = home::place(&key);
+    // Where the book was left, if it was; a group's reading has its own
+    // place.
+    let at = if group.is_some() { None } else { home::place(&key) };
     let spread = app.get_reader_spread();
     with_state(|s| {
         s.reading = Some(index);
         s.location = None;
         // Without a saved place, the saved share of the book will do.
-        let progress = home::progress(&key).filter(|p| at.is_none() && *p > 0.0);
+        let progress = match group {
+            Some(progress) => Some(progress).filter(|p| *p > 0.0),
+            None => home::progress(&key).filter(|p| at.is_none() && *p > 0.0),
+        };
         s.pages.send(PageCommand::Open { path, settings, at, spread });
         if let Some(progress) = progress {
             s.pages.send(PageCommand::GoTo(colophon_spike_ui::worker::Target::Progress(progress)));
@@ -769,7 +793,10 @@ pub(crate) fn open_reader(app: &App, index: usize) {
     });
     reading::opened(app, &key);
     assistant::reset(app);
-    home::started(&key);
+    home::started(&key, group.is_none());
+    if group.is_none() {
+        connect::personal_reading();
+    }
 }
 
 /// The version CI built, like v0.2.42, for Settings.

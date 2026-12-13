@@ -1357,11 +1357,13 @@ version = "0.1.0"
 dependencies = [
  "android_logger",
  "chrono",
+ "colophon-connect-api",
  "colophon-epub",
  "colophon-spike-books3d",
  "colophon-spike-ui",
  "env_logger",
  "fontique 0.12.0",
+ "image",
  "keyring-core",
  "log",
  "rfd",

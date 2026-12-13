@@ -7,6 +7,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Type } from "theme.slint";
 import { Ripple, Press, FilledButton, QuietButton, IconButton, Hardcover, RibbonLoader, Ribbon } from "widgets.slint";
+import { RateStars, Heart } from "social.slint";
 
 export struct FoundBook {
     title: string,
@@ -64,8 +65,11 @@ export global Finds {
     in property <string> detail-subjects;
     in property <bool> detail-loading;
     in property <[StoreLink]> detail-stores;
-    // The reader is signed in to Colophon Connect.
+    // The reader is signed in to Colophon Connect: the book's page has
+    // their stars and heart.
     in property <bool> signed-in;
+    in property <int> detail-stars;
+    in property <bool> detail-favorite;
 
     callback row-shown(int);
     callback see-all(int);
@@ -78,6 +82,8 @@ export global Finds {
     callback visible(int, int);
     callback retry(int);
     callback read-owned();
+    callback rate(int);
+    callback favorite(bool);
     callback connect();
     callback open-link(string);
 }
@@ -757,6 +763,33 @@ component FoundDetail inherits Rectangle {
                     }
                 }
 
+                if Finds.signed-in: HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: @tr("Your rating");
+                            font-size: 12px;
+                            color: Theme.text-3;
+                        }
+                        RateStars {
+                            stars: Finds.detail-stars;
+                            size: 26px;
+                            rated(stars) => { Finds.rate(stars); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Heart {
+                            on: Finds.detail-favorite;
+                            label: @tr("Favorite");
+                            toggled(on) => { Finds.favorite(on); }
+                        }
+                    }
+                }
+
                 if Finds.detail-loading: HorizontalLayout {
                     alignment: start;
                     height: 48px;
@@ -990,7 +1023,7 @@ export component Discover inherits Rectangle {
         opacity: 1 - listing;
         visible: listing < 1;
         for row[r] in Finds.rows: Rectangle {
-            height: row.kind == 1 ? 210px : row-height;
+            height: row.kind == 1 ? 210px : row.kind == 2 ? 150px : row-height;
             init => { Finds.row-shown(r); }
             if row.kind == 0: BookRow {
                 line: row;
@@ -1004,6 +1037,34 @@ export component Discover inherits Rectangle {
             if row.kind == 1: Invitation {
                 pad: pad;
                 connect => { Finds.connect(); }
+            }
+            if row.kind == 2: Rectangle {
+                Text {
+                    x: pad;
+                    y: 18px;
+                    text: row.title;
+                    font-family: Type.serif;
+                    font-size: 24px;
+                    color: Theme.text;
+                }
+                Rectangle {
+                    x: pad;
+                    y: 58px;
+                    width: parent.width - 2 * pad;
+                    height: 72px;
+                    border-radius: 16px;
+                    border-width: 1px;
+                    border-color: Theme.hairline;
+                    Text {
+                        x: 18px;
+                        width: parent.width - 36px;
+                        text: @tr("Rate books or mark your favorites with the heart, and Discover will pick books for you here.");
+                        font-size: 14px;
+                        color: Theme.text-3;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
             }
         }
     }

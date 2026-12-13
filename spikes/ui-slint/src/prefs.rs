@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Timer, TimerMode};
 
-use crate::ui::{App, Assistant, Theme};
+use crate::ui::{App, Assistant, Connect, Theme};
 
 thread_local! {
     static PREFS: RefCell<Prefs> = RefCell::new(Prefs::default());
@@ -46,6 +46,7 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("page-turn", app.get_page_turn().to_string()),
         ("shelf-style", app.get_shelf_style().to_string()),
         ("discover", app.get_discover_enabled().to_string()),
+        ("connect-server", app.global::<Connect>().get_server().trim().to_string()),
     ])
 }
 
@@ -97,6 +98,7 @@ pub fn load(app: &App, dir: &Path) -> Option<i32> {
             "page-turn" => int().into_iter().for_each(|v| app.set_page_turn(v.clamp(0, 2))),
             "shelf-style" => int().into_iter().for_each(|v| app.set_shelf_style(v.clamp(0, 2))),
             "discover" => bool().into_iter().for_each(|v| app.set_discover_enabled(v)),
+            "connect-server" => app.global::<Connect>().set_server(value.into()),
             _ => {}
         }
     }
