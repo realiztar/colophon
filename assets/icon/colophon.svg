@@ -1,8 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <!-- Colophon: a page with its corner turning and a ribbon to keep your
-       place, on Colophon's blue. -->
-  <rect width="256" height="256" rx="56" fill="#2C4A78"/>
-  <path d="M76 44H158L194 80V200a12 12 0 0 1-12 12H76a12 12 0 0 1-12-12V56a12 12 0 0 1 12-12Z" fill="#F4EEDF"/>
-  <path d="M158 44V70a10 10 0 0 0 10 10H194Z" fill="#CFC3A6"/>
-  <path d="M96 32H124V156L110 142L96 156Z" fill="#E5533A"/>
+  <!-- Colophon: the ribbon of the intro beside the C of the wordmark
+       (Instrument Serif), on the warm dark of the app. -->
+  <rect width="256" height="256" rx="56" fill="#1d1b18"/>
+  <path d="M58 0H82V200L70 188L58 200Z" fill="#e3a857"/>
+  <path transform="translate(108.16 200) scale(0.21600 -0.21600)" fill="#efe9de" d="M286 -9Q212 -9 156.5 37.0Q101 83 70.5 166.5Q40 250 40 364Q40 474 73.5 556.5Q107 639 163.5 684.5Q220 730 289 730Q330 730 361.0 722.5Q392 715 416 703Q428 696 428 682L431 530Q431 513 419 513Q408 513 405 526L395 563Q374 641 346.5 671.0Q319 701 281 701Q211 701 164.5 614.5Q118 528 118 364Q118 252 141.5 175.0Q165 98 202.5 59.0Q240 20 282 20Q327 20 354.5 48.0Q382 76 401 156L413 205Q416 220 429 218Q440 216 440 201L436 39Q436 25 423 18Q399 6 366.5 -1.5Q334 -9 286 -9Z"/>
 </svg>

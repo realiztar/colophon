@@ -6,8 +6,8 @@
 # all of them; "[android]" for the Android jobs alone, which saves the
 # Windows minutes GitHub bills twice; "[desktop]" for the Windows and Linux
 # ones; "[windows]" for Windows alone. "[release]" builds for Windows and
-# publishes the build as a GitHub release: Setup.exe, which installs the
-# app, and the packages the installed app updates itself from. A tag
+# publishes the build as a GitHub release: Colophon-Setup.exe, the
+# installer, which the installed app also downloads to update itself. A tag
 # elsewhere in the message, say in its explanation, asks for nothing.
 #
 # They build experiment B's Slint test app (spikes/ui-slint). Run by hand,
@@ -305,7 +305,9 @@ jobs:
       - name: Build
         run: |
           COLOPHON_BUILD="$(git describe --always --dirty)"
-          export COLOPHON_BUILD
+          # The version a release publishes this build as.
+          COLOPHON_VERSION="0.1.${{ github.run_number }}"
+          export COLOPHON_BUILD COLOPHON_VERSION
           cargo build --profile dist -p "${{ matrix.package }}"
       - run: tools/desktop/package.sh "out/${{ matrix.artifact }}"
       # The reader's scripted session with no window: screenshots of every
@@ -377,9 +379,10 @@ jobs:
             exit 1
           fi
 
-  # Setup.exe and the update packages (Velopack), published as a GitHub
-  # pre-release from the Windows build: the installed app finds the
-  # newest one in Settings, "Check for updates".
+  # Colophon-Setup.exe, the installer (Inno Setup: the classic wizard),
+  # published as a GitHub pre-release from the Windows build. The installed
+  # app finds the newest one in Settings, "Check for updates", and runs it
+  # silently over itself.
   release:
     name: Release (Windows installer)
     needs: [books, desktop]
@@ -393,7 +396,6 @@ jobs:
         shell: bash
     env:
       VERSION: 0.1.${{ github.run_number }}
-      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -401,19 +403,21 @@ jobs:
         with:
           name: colophon-spike-slint-windows
           path: out/colophon-spike-slint-windows
-      - name: Velopack's packer
-        run: dotnet tool install -g vpk --version 1.2.161
-      # The newest release, if there is one, so that updates from it can
-      # download only what changed.
-      - name: The release before
-        run: vpk download github --repoUrl "$REPO_URL" --token "$GH_TOKEN" --pre || echo "no release before"
-      - name: Setup.exe and the update packages
+      # The runner images usually carry it; if not, from Chocolatey.
+      - name: Inno Setup
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [[ ! -x "$iscc" ]]; then choco install innosetup -y --no-progress; fi
+          "$iscc" /? | head -2 || true
+      - name: Colophon-Setup.exe
         run: >-
-          vpk pack --packId Colophon --packVersion "$VERSION" --packTitle Colophon
-          --packAuthors Colophon --packDir out/colophon-spike-slint-windows
-          --mainExe colophon-spike-slint.exe --icon assets/icon/colophon.ico
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          "/DVersion=$VERSION"
+          "/DSource=$(cygpath -w "$PWD/out/colophon-spike-slint-windows")"
+          "/DOutput=$(cygpath -w "$PWD/out")"
+          tools/windows/colophon.iss
       - name: Publish
         run: >-
-          vpk upload github --repoUrl "$REPO_URL" --token "$GH_TOKEN" --publish --pre
-          --releaseName "Colophon $VERSION (prueba)" --tag "v$VERSION"
-          --targetCommitish "$GITHUB_SHA"
+          gh release create "v$VERSION" out/Colophon-Setup.exe --prerelease
+          --title "Colophon $VERSION (prueba)" --target "$GITHUB_SHA"
+          --notes "Instalador de prueba. Descargá Colophon-Setup.exe y abrilo."
