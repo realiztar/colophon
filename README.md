@@ -41,6 +41,7 @@ It reads DRM-free EPUB. It ships no books, needs no account and sends nothing an
 - **Reader**: pages laid out by Colophon's own engine, with hyphenation in Spanish and English and animated page turns (slide or page curl).
 - **Shelf**: your books in 3D, standing on wooden ledges and turning toward the pointer, with a flat version for more modest hardware.
 - **Discover**: millions of books from [Open Library](https://openlibrary.org)'s open catalog, in rows (most read this week, best rated, new, in Spanish, free classics, subjects), with search and a "Free only" filter. A book's page shows its description, rating and where to get it: free public-domain editions from Standard Ebooks and Project Gutenberg first, then ebook stores. Colophon sells nothing, and books you already have are marked.
+- **Colophon Connect** (optional, free): an account that syncs each book's progress and your reading time between devices, and adds the social side. Your statistics (time read, streaks, best day, books finished each year), a profile with your favorite books (ranked or not, each with a note on why you love it), star ratings, friends and their activity, comparing progress side by side, and **reading together**: a group reads one book, each at their own pace, with a place in the book kept apart from your personal progress and an optional shared goal. Your ratings, favorites and your friends' picks feed a **Picked for you** row in Discover. Without Connect you still see your books' progress and how many you have finished.
 - **Color**: takes your system's accent color (Material You on Android, the Windows accent or your Linux desktop's) and falls back to Colophon's amber. Each book tints its page with the colors of its cover.
 - **English and Spanish**, light and dark themes, and respect for the reduce-motion setting.
 - **A classic Windows installer** (choose the folder, shortcuts, just you or everyone) that updates from inside the app.
@@ -52,14 +53,15 @@ It reads DRM-free EPUB. It ships no books, needs no account and sends nothing an
 | **1. First release** | A reader that feels like a book (two pages side by side, a table of contents, bookmarks and highlights), text settings and themes, and a 3D library. |
 | **2. Reading better** | Reading statistics and sessions, notes exportable to Markdown, search, collections and polished 3D books. |
 | **3. Optional AI** | Explain, translate, summarize without spoilers and chat about the book, with your own API key. Also read-aloud. |
-| **4. Further** | Sync between your devices, OPDS catalogs, widgets and PDF. |
+| **4. Further** | OPDS catalogs, widgets and PDF. Connect on Android, profile pictures from the phone, and a supporter tier. |
 
 ## Privacy
 
 - **No telemetry.** Colophon does not track what you do or send statistics.
-- **No accounts.** You never need to sign up.
+- **No account required.** Colophon Connect is optional, and everything else works without it.
 - **Your data is local.** Your library, progress and notes stay on your device.
 - **AI is optional and on your terms.** It uses your own key, kept in the system's secure store, and text is sent only when you ask.
+- **Connect keeps only what it needs.** Your books never leave your device: Connect stores each book's title, author and progress, your reading time per day, your profile and your friends. Profiles are for friends only unless you make yours public. You can export your data or delete the account from the app at any time. The session key is kept in the system's secure store.
 - **Discover asks only while it is open.** It contacts openlibrary.org (and the free libraries' covers) only while you have Discover open, never sends what is in your library, and can be turned off in Settings.
 - **DRM-free books only.** Colophon does not bypass protections or link to pirate download sites. For free and legal books we recommend [Standard Ebooks](https://standardebooks.org) and [Project Gutenberg](https://www.gutenberg.org).
 
@@ -109,6 +111,8 @@ Colophon is written in **Rust**, with no browser hidden inside.
 - `crates/colophon-epub`: reads EPUB (metadata, spine, resources, language) and handles EPUB CFI positions.
 - `crates/colophon-layout`: lays out chapters with Blitz, paginates, hyphenates and draws pages.
 - `crates/colophon-theme`: Material 3 color schemes, reading themes and colors from covers.
+- `crates/colophon-connect-api`: what the app and the Connect server say to each other, and the app's client.
+- `server`: the Colophon Connect server (package `colophon-connect`): a small JSON API over SQLite. See [server/README.md](server/README.md).
 - `spikes/ui-slint`: the Colophon app itself (package `colophon`), built with Slint.
 - `spikes/ui-dioxus`: the same app built with Dioxus Native, for comparison.
 - `spikes/ui-common`: what the two share (pages, strings, test data).
@@ -134,6 +138,8 @@ Found a bug or have an idea? Open an [issue](https://github.com/realiztar/coloph
 ## License
 
 Colophon is free software under the [GNU General Public License v3.0 or later](LICENSE). You can use, study, change and share it; if you distribute a modified version, it must stay free under the same license.
+
+The Colophon Connect server in `server/` is under the [GNU Affero General Public License v3.0 or later](server/LICENSE): anyone who runs a modified version as a service must offer its source to the people who use it.
 
 The [Instrument Sans](https://github.com/Instrument/instrument-sans) and Instrument Serif typefaces are by Instrument, under the [SIL Open Font License 1.1](assets/fonts/OFL-InstrumentSans.txt).
 

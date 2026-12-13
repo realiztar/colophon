@@ -599,3 +599,344 @@ msgstr "No se encontraron libros. Probá con otras palabras."
 
 msgid "Books from Open Library's open catalog. It contacts openlibrary.org only while Discover is open, and never sends what is in your library. Off, the tab goes away."
 msgstr "Libros del catálogo abierto de Open Library. Solo se conecta a openlibrary.org mientras Descubrir está abierto, y nunca envía qué hay en tu biblioteca. Apagado, la pestaña desaparece."
+
+# Colophon Connect.
+
+msgid "Your reading on every device, and with your friends. Optional, and free."
+msgstr "Tu lectura en todos tus dispositivos, y con tus amigos. Opcional y gratis."
+
+msgid "Your progress, everywhere"
+msgstr "Tu progreso, en todos lados"
+
+msgid "Each book where you left it, on your computer and your phone."
+msgstr "Cada libro donde lo dejaste, en tu compu y en tu celular."
+
+msgid "Statistics"
+msgstr "Estadísticas"
+
+msgid "Time read, streaks, and the books of each year."
+msgstr "Tiempo de lectura, rachas y los libros de cada año."
+
+msgid "Friends"
+msgstr "Amigos"
+
+msgid "See what they read, compare and recommend books."
+msgstr "Mirá qué leen, compará y recomendá libros."
+
+msgid "Read together"
+msgstr "Leer juntos"
+
+msgid "One book, a group: each at their own pace, on the same page."
+msgstr "Un libro, un grupo: cada uno a su ritmo, en la misma página."
+
+msgid "Discover learns from your favorites and your ratings."
+msgstr "Descubrir aprende de tus favoritos y tus calificaciones."
+
+msgid "Sign in"
+msgstr "Entrar"
+
+msgid "Create account"
+msgstr "Crear cuenta"
+
+msgid "Username"
+msgstr "Usuario"
+
+msgid "Your name, as others see it"
+msgstr "Tu nombre, como lo ven los demás"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "8 characters or more"
+msgstr "8 caracteres o más"
+
+msgid "One moment…"
+msgstr "Un momento…"
+
+msgid "Your books never leave your device. Connect keeps your progress, your reading time, your profile and your friends; no ads and no tracking. You can take your data or delete the account at any time."
+msgstr "Tus libros nunca salen de tu dispositivo. Connect guarda tu progreso, tu tiempo de lectura, tu perfil y tus amigos; sin anuncios y sin rastreo. Podés llevarte tus datos o borrar la cuenta cuando quieras."
+
+msgid "Connect server"
+msgstr "Servidor de Connect"
+
+msgid "This build has no server yet: write the address of a Colophon Connect server."
+msgstr "Esta versión todavía no trae servidor: escribí la dirección de un servidor de Colophon Connect."
+
+msgid "The address of the Colophon Connect server you use."
+msgstr "La dirección del servidor de Colophon Connect que usás."
+
+msgid "Why do you love it? Write a note"
+msgstr "¿Por qué te encanta? Escribí una nota"
+
+msgid "Note"
+msgstr "Nota"
+
+msgid "Remove from favorites"
+msgstr "Quitar de favoritos"
+
+msgid "Move up"
+msgstr "Subir"
+
+msgid "Move down"
+msgstr "Bajar"
+
+msgid "Invitation"
+msgstr "Invitación"
+
+msgid "Total time"
+msgstr "Tiempo total"
+
+msgid "A day, on average"
+msgstr "Por día, en promedio"
+
+msgid "The last 30 days"
+msgstr "Los últimos 30 días"
+
+msgid "Finished this year"
+msgstr "Terminados este año"
+
+msgid "Best streak"
+msgstr "Mejor racha"
+
+msgid "Books started"
+msgstr "Libros empezados"
+
+msgid "Books finished"
+msgstr "Libros terminados"
+
+msgid "Your best day"
+msgstr "Tu mejor día"
+
+msgid "Books finished each year"
+msgstr "Libros terminados por año"
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Sync now"
+msgstr "Sincronizar ahora"
+
+msgid "Activity"
+msgstr "Actividad"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "About you"
+msgstr "Sobre vos"
+
+msgid "What you like to read, what you are looking for…"
+msgstr "Qué te gusta leer, qué estás buscando…"
+
+msgid "Public profile"
+msgstr "Perfil público"
+
+msgid "Off: only your friends see your favorites and what you read."
+msgstr "Apagado: solo tus amigos ven tus favoritos y lo que leés."
+
+msgid "Favorites as a ranking"
+msgstr "Favoritos como ranking"
+
+msgid "Numbered from the one you love most; off, in no order."
+msgstr "Numerados desde el que más te gusta; apagado, sin orden."
+
+msgid "Favorites"
+msgstr "Favoritos"
+
+msgid "Mark books with the heart on their page, in your library or in Discover. Here you can order them and say why you love them."
+msgstr "Marcá libros con el corazón en su página, en tu biblioteca o en Descubrir. Acá podés ordenarlos y contar por qué te encantan."
+
+msgid "Your ratings"
+msgstr "Tus calificaciones"
+
+msgid "Account"
+msgstr "Cuenta"
+
+msgid "Export my data"
+msgstr "Exportar mis datos"
+
+msgid "Sign out"
+msgstr "Cerrar sesión"
+
+msgid "Delete account"
+msgstr "Borrar la cuenta"
+
+msgid "This deletes your profile, your friends, your groups and your synced progress from the server. Your books and your reading on this device stay."
+msgstr "Esto borra del servidor tu perfil, tus amigos, tus grupos y tu progreso sincronizado. Tus libros y tu lectura en este dispositivo se quedan."
+
+msgid "Your password, to confirm"
+msgstr "Tu contraseña, para confirmar"
+
+msgid "Delete it forever"
+msgstr "Borrarla para siempre"
+
+msgid "Find readers by name or username"
+msgstr "Buscá lectores por nombre o usuario"
+
+msgid "Readers"
+msgstr "Lectores"
+
+msgid "Nobody with that name. Usernames are lowercase, like ana.lopez."
+msgstr "Nadie con ese nombre. Los usuarios van en minúsculas, como ana.lopez."
+
+msgid "Add"
+msgstr "Agregar"
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "Requested"
+msgstr "Pedido"
+
+msgid "Friend requests"
+msgstr "Solicitudes de amistad"
+
+msgid "Decline"
+msgstr "Rechazar"
+
+msgid "You haven't added friends yet. Find them by their username: you'll see what they read, compare and read books together."
+msgstr "Todavía no agregaste amigos. Buscalos por su usuario: vas a ver qué leen, comparar y leer libros juntos."
+
+msgid "Requests sent"
+msgstr "Solicitudes enviadas"
+
+msgid "When your friends start, finish, rate or recommend a book, it shows up here."
+msgstr "Cuando tus amigos empiecen, terminen, califiquen o recomienden un libro, aparece acá."
+
+msgid "A book with friends: each at their own pace, and you can see where everyone is. Your place in a group's book is its own, apart from your personal progress."
+msgstr "Un libro con amigos: cada uno a su ritmo, y ves por dónde va cada uno. Tu lugar en el libro del grupo es aparte de tu progreso personal."
+
+msgid "New group"
+msgstr "Nuevo grupo"
+
+msgid "No groups yet. Create one with a book of your library and invite your friends."
+msgstr "Todavía no hay grupos. Creá uno con un libro de tu biblioteca e invitá a tus amigos."
+
+msgid "Join the group"
+msgstr "Unirme al grupo"
+
+msgid "Read with the group"
+msgstr "Leer con el grupo"
+
+msgid "Add this book to your library to read it with the group."
+msgstr "Agregá este libro a tu biblioteca para leerlo con el grupo."
+
+msgid "Where everyone is"
+msgstr "Por dónde va cada uno"
+
+msgid "You"
+msgstr "Vos"
+
+msgid "invited"
+msgstr "invitado"
+
+msgid "A goal for the group"
+msgstr "Una meta para el grupo"
+
+msgid "Up to {} % of the book"
+msgstr "Hasta el {} % del libro"
+
+msgid "Goal"
+msgstr "Meta"
+
+msgid "In 3 days"
+msgstr "En 3 días"
+
+msgid "In a week"
+msgstr "En una semana"
+
+msgid "In 2 weeks"
+msgstr "En 2 semanas"
+
+msgid "Set the goal"
+msgstr "Poner la meta"
+
+msgid "No goal"
+msgstr "Sin meta"
+
+msgid "Leave the group"
+msgstr "Salir del grupo"
+
+msgid "Its name"
+msgstr "Su nombre"
+
+msgid "The Sunday club"
+msgstr "El club del domingo"
+
+msgid "The book"
+msgstr "El libro"
+
+msgid "Your library is empty: add a book first."
+msgstr "Tu biblioteca está vacía: primero agregá un libro."
+
+msgid "Invite friends"
+msgstr "Invitar amigos"
+
+msgid "Add friends in Connect to invite them. You can start the group alone, too."
+msgstr "Agregá amigos en Connect para invitarlos. También podés empezar el grupo solo."
+
+msgid "Create the group"
+msgstr "Crear el grupo"
+
+msgid "Add as a friend"
+msgstr "Agregar como amigo"
+
+msgid "Cancel the request"
+msgstr "Cancelar la solicitud"
+
+msgid "Recommend a book"
+msgstr "Recomendar un libro"
+
+msgid "Which book?"
+msgstr "¿Qué libro?"
+
+msgid "Why they'd like it (optional)"
+msgstr "Por qué le gustaría (opcional)"
+
+msgid "This profile is for friends only."
+msgstr "Este perfil es solo para amigos."
+
+msgid "Side by side"
+msgstr "Lado a lado"
+
+msgid "Ratings"
+msgstr "Calificaciones"
+
+msgid "Remove friend"
+msgstr "Quitar amigo"
+
+msgid "Block"
+msgstr "Bloquear"
+
+msgid "Report"
+msgstr "Denunciar"
+
+msgid "What's wrong?"
+msgstr "¿Qué pasa?"
+
+msgid "Send the report"
+msgstr "Enviar la denuncia"
+
+msgid "Your rating"
+msgstr "Tu calificación"
+
+msgid "Favorite"
+msgstr "Favorito"
+
+msgid "Rate books or mark your favorites with the heart, and Discover will pick books for you here."
+msgstr "Calificá libros o marcá tus favoritos con el corazón, y Descubrir va a elegir libros para vos acá."
+
+msgid "Your books"
+msgstr "Tus libros"
+
+msgid "finished"
+msgstr "terminados"
+
+msgid "in progress"
+msgstr "en curso"
+
+msgid "Reading time, streaks and the statistics of each year come with Colophon Connect, along with your progress on every device."
+msgstr "El tiempo de lectura, las rachas y las estadísticas de cada año vienen con Colophon Connect, junto con tu progreso en todos tus dispositivos."
+
+msgid "About Connect"
+msgstr "Sobre Connect"

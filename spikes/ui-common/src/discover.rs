@@ -749,9 +749,17 @@ pub fn for_you(
     for author in top(authors, 3) {
         queries.push((format!("author:\"{}\"", author.replace('"', "")), "readinglog"));
     }
-    // The best rated of a kind, and not only the most read.
+    // The best rated of a kind, and not only the most read; children's
+    // books are tagged with the same kinds, and are not what an adult's
+    // favorites ask for.
     for subject in top(subjects, 2) {
-        queries.push((format!("subject:\"{}\" ratings_count:[50 TO *]", subject.replace('"', "")), "rating"));
+        queries.push((
+            format!(
+                "subject:\"{}\" ratings_count:[50 TO *] -subject:\"juvenile fiction\" -subject:\"picture books\"",
+                subject.replace('"', "")
+            ),
+            "rating",
+        ));
     }
     log::debug!("for you: {queries:?}");
     for (query, sort) in &queries {
