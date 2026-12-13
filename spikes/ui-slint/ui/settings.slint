@@ -4,7 +4,7 @@
 // a list that opens each one. Everything applies at once.
 
 import { Theme, Type } from "theme.slint";
-import { FilledButton, Segmented, Switch } from "widgets.slint";
+import { FilledButton, Segmented, Switch, Picker } from "widgets.slint";
 import { Assistant } from "assistant.slint";
 import { Connect } from "social.slint";
 
@@ -388,6 +388,8 @@ export component Settings inherits Rectangle {
     in property <length> inset-bottom;
     in-out property <string> name;
     in-out property <int> language;
+    // The languages, each in itself.
+    in property <[string]> languages;
     in-out property <bool> system-color;
     in-out property <bool> cover-colors;
     in-out property <int> reading-theme;
@@ -581,10 +583,11 @@ export component Settings inherits Rectangle {
                             hint: @tr("Books keep their own language.");
                             also: "idioma language español english";
                             control-width: 240px;
-                            control-height: 40px;
+                            control-height: 42px;
                             last: true;
-                            Segmented {
-                                options: ["Español", "English"];
+                            Picker {
+                                label: @tr("Language of the app");
+                                options: root.languages;
                                 current <=> root.language;
                                 selected(index) => { language-changed(index); }
                             }

@@ -162,6 +162,7 @@ export component App inherits Window {
     // Settings.
     in-out property <string> name;
     in-out property <int> language;
+    in property <[string]> languages;
     in-out property <bool> system-color: true;
     in-out property <bool> cover-colors: true;
     // Sepia: warmer than white on the dark desk.
@@ -679,49 +680,58 @@ export component App inherits Window {
                 }
             }
 
-            // The selection, sliding to the chosen place: it stretches as it
-            // leaves, overshoots a little and settles, and its mark of
-            // color grows in.
+            // The selection, sliding to the chosen place. Its two edges move
+            // apart: the leading one quickly, the trailing one a little
+            // later, so it stretches on the way and lands without a bounce.
+            // To or from a place outside the menu (friends, statistics,
+            // settings, Connect) it doesn't travel: it fades out where it
+            // was, or fades in where it lands.
             Rectangle {
-                // The last place of the menu chosen: the selection stays
-                // there while it fades for the card's pages.
                 property <int> now: slot;
-                property <int> held: max(0, slot);
-                changed now => {
-                    if now >= 0 {
-                        held = now;
-                    }
+                property <int> last;
+                // Positions in places of the menu, 0 the first.
+                property <float> top-at;
+                property <float> bottom-at;
+                property <bool> down;
+                property <bool> jump: true;
+                init => {
+                    last = slot;
+                    top-at = max(0, slot);
+                    bottom-at = max(0, slot);
                 }
-                opacity: slot >= 0 ? 1 : 0;
-                animate opacity { duration: Theme.medium; }
-                property <length> target: nav.y + held * (nav-item-height + 2px);
-                property <length> stretch: 0;
-                property <duration> stretch-time: 0ms;
-                animate stretch { duration: stretch-time; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-                property <length> moved-from: target;
+                animate top-at {
+                    duration: jump || Theme.reduce-motion ? 0ms : down ? 400ms : 250ms;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                }
+                animate bottom-at {
+                    duration: jump || Theme.reduce-motion ? 0ms : down ? 250ms : 400ms;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                }
                 property <float> mark: 1;
                 property <duration> mark-time: 0ms;
-                animate mark { duration: mark-time; easing: cubic-bezier(0.34, 1.7, 0.5, 1); }
-                changed target => {
-                    if !Theme.reduce-motion {
-                        stretch-time = 0ms;
-                        stretch = min(abs(target - moved-from) * 0.35, 28px);
-                        stretch-time = 460ms;
-                        stretch = 0;
-                        mark-time = 0ms;
-                        mark = 0;
-                        mark-time = 560ms;
-                        mark = 1;
+                animate mark { duration: mark-time; easing: cubic-bezier(0.34, 1.4, 0.5, 1); }
+                changed now => {
+                    if now >= 0 {
+                        jump = last < 0;
+                        down = now > top-at;
+                        top-at = now;
+                        bottom-at = now;
+                        if !Theme.reduce-motion {
+                            mark-time = 0ms;
+                            mark = 0;
+                            mark-time = 420ms;
+                            mark = 1;
+                        }
                     }
-                    moved-from = target;
+                    last = now;
                 }
-                property <length> glide: target;
-                animate glide { duration: Theme.long; easing: cubic-bezier(0.34, 1.25, 0.64, 1); }
+                opacity: slot >= 0 ? 1 : 0;
+                animate opacity { duration: Theme.reduce-motion ? 0ms : 180ms; easing: ease-out; }
+                property <length> step: nav-item-height + 2px;
                 x: inset-left + (side ? 12px : 8px);
                 width: rail-width - (side ? 24px : 16px);
-                // The stretch trails behind, on the side it came from.
-                y: glide - (glide > target ? 0 : stretch);
-                height: nav-item-height + stretch;
+                y: nav.y + top-at * step;
+                height: nav-item-height + (bottom-at - top-at) * step;
                 border-radius: 10px;
                 background: Theme.raised;
                 Rectangle {
@@ -974,6 +984,7 @@ export component App inherits Window {
                 inset-bottom: compact ? 0 : inset-bottom;
                 name <=> root.name;
                 language <=> root.language;
+                languages: root.languages;
                 system-color <=> root.system-color;
                 cover-colors <=> root.cover-colors;
                 reading-theme <=> root.reading-theme;

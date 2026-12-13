@@ -349,6 +349,122 @@ export component Segmented inherits Rectangle {
     }
 }
 
+// A choice among many: a button with the one chosen that opens the list
+// under it. For lists that grow, like the languages.
+export component Picker inherits Rectangle {
+    in property <[string]> options;
+    // A second line under each option, when it says something.
+    in property <[string]> details;
+    in-out property <int> current;
+    in property <string> label;
+    callback selected(int);
+
+    height: 42px;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Theme.text.with-alpha(0.11) : touch.has-hover ? Theme.text.with-alpha(0.09) : Theme.text.with-alpha(0.06);
+    border-width: 1px;
+    border-color: Theme.text.with-alpha(0.07);
+    animate background { duration: Theme.short; }
+    accessible-role: combobox;
+    accessible-label: label;
+    accessible-value: current >= 0 && current < options.length ? options[current] : "";
+    accessible-action-default => { list.show(); }
+
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 14px;
+        spacing: 8px;
+        Text {
+            text: current >= 0 && current < options.length ? options[current] : "";
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/chevron-up.svg");
+            colorize: Theme.text-2;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-rotation: 180deg;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { list.show(); }
+    }
+
+    list := PopupWindow {
+        x: 0;
+        y: root.height + 6px;
+        width: max(root.width, 220px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            border-radius: 16px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-color: #00000070;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                for option[index] in options: Rectangle {
+                    height: index < details.length && details[index] != "" ? 52px : 40px;
+                    border-radius: 11px;
+                    background: item.has-hover ? Theme.text.with-alpha(0.07) : transparent;
+                    accessible-role: list-item;
+                    accessible-label: option;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: index == current;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: option;
+                                color: Theme.text;
+                                font-size: 14px;
+                                font-weight: index == current ? 600 : 500;
+                                overflow: elide;
+                            }
+                            if index < details.length && details[index] != "": Text {
+                                text: details[index];
+                                color: Theme.text-3;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                        }
+                        if index == current: Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 18px;
+                            height: 18px;
+                            source: @image-url("icons/check.svg");
+                            colorize: Theme.accent;
+                        }
+                    }
+                    item := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            current = index;
+                            selected(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // An outlined text field. The text input is Slint's own, so the system
 // keyboard, composition (accents, ñ) and selection handles come from the
 // backend.
@@ -569,16 +685,16 @@ export component SideItem inherits Rectangle {
     // Chosen: the icon dips, then springs up past its size and settles.
     property <float> pop: 1;
     property <duration> pop-time: 0ms;
-    animate pop { duration: pop-time; easing: cubic-bezier(0.34, 1.9, 0.5, 1); }
+    animate pop { duration: pop-time; easing: cubic-bezier(0.34, 1.5, 0.5, 1); }
     changed selected => {
         if selected && !Theme.reduce-motion {
             pop-time = 0ms;
             pop = 0;
-            pop-time = 520ms;
+            pop-time = 420ms;
             pop = 1;
         }
     }
-    property <float> icon-scale: (0.72 + 0.28 * pop) * (touch.pressed ? 0.88 : touch.has-hover ? 1.06 : 1);
+    property <float> icon-scale: (0.86 + 0.14 * pop) * (touch.pressed ? 0.9 : touch.has-hover ? 1.06 : 1);
     accessible-role: tab;
     accessible-label: label;
     accessible-item-selectable: true;

@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Timer, TimerMode};
 
+use colophon_spike_ui::strings::Lang;
+
 use crate::ui::{App, Assistant, Connect, Theme};
 
 thread_local! {
@@ -31,7 +33,7 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("assistant-provider", assistant.get_provider().to_string()),
         ("assistant-model", assistant.get_model().trim().to_string()),
         ("assistant-address", assistant.get_base_url().trim().to_string()),
-        ("language", app.get_language().to_string()),
+        ("lang", Lang::at(app.get_language()).tag().to_string()),
         ("appearance", theme.get_mode().to_string()),
         ("system-color", app.get_system_color().to_string()),
         ("cover-colors", app.get_cover_colors().to_string()),
@@ -66,8 +68,9 @@ fn text(values: &BTreeMap<&'static str, String>) -> String {
 }
 
 /// Reads the settings in `dir` and applies them; then watches for changes.
-/// Returns the language chosen, if one was.
-pub fn load(app: &App, dir: &Path) -> Option<i32> {
+/// Returns the language: the one chosen, or on the first start the
+/// system's, if the app speaks it, and English otherwise.
+pub fn load(app: &App, dir: &Path) -> Lang {
     let file = dir.join("settings.txt");
     let saved = std::fs::read_to_string(&file).unwrap_or_default();
     let mut language = None;
@@ -83,11 +86,14 @@ pub fn load(app: &App, dir: &Path) -> Option<i32> {
             "assistant-provider" => int().into_iter().for_each(|v| assistant.set_provider(v.clamp(0, 1))),
             "assistant-model" => assistant.set_model(value.into()),
             "assistant-address" => assistant.set_base_url(value.into()),
+            // The language by its tag; "language" was 0 Spanish, 1 English.
+            "lang" => language = Lang::from_tag(value).or(language),
             "language" => {
-                if let Some(v) = int() {
-                    app.set_language(v.clamp(0, 1));
-                    language = Some(v.clamp(0, 1));
-                }
+                language = language.or(match int() {
+                    Some(0) => Some(Lang::Es),
+                    Some(1) => Some(Lang::En),
+                    _ => None,
+                })
             }
             "appearance" => int().into_iter().for_each(|v| theme.set_mode(v.clamp(0, 2))),
             "system-color" => bool().into_iter().for_each(|v| app.set_system_color(v)),
@@ -118,7 +124,11 @@ pub fn load(app: &App, dir: &Path) -> Option<i32> {
             _ => {}
         }
     }
-    let written = text(&snapshot(app));
+    let language = language.or_else(Lang::system).unwrap_or_default();
+    app.set_language(language.index() as i32);
+    // What the file holds: a language just picked from the system's is
+    // written at the first look, so later starts keep it.
+    let written = saved;
     let timer = Timer::default();
     let weak = app.as_weak();
     // Cheaper than a callback on each control: a look every second.

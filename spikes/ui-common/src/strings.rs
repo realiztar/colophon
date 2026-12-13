@@ -2,16 +2,52 @@
 //! here; the Slint app uses Slint's own translations (`@tr` and gettext
 //! catalogs), which is part of what experiment B compares.
 
+/// A language the app speaks. Another one takes a variant here, its name
+/// in [`Lang::native_name`], and a catalog in `spikes/ui-slint/lang`; the
+/// texts made in Rust fall back to English where they have no translation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Lang {
     #[default]
-    Es,
     En,
+    Es,
 }
 
 impl Lang {
+    /// Every language, in the order Settings lists them.
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::Es];
+
     pub fn is_spanish(self) -> bool {
         self == Lang::Es
+    }
+
+    /// Its name in itself, as the list of languages shows it.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Es => "Español",
+        }
+    }
+
+    /// Its place in [`Lang::ALL`].
+    pub fn index(self) -> usize {
+        Lang::ALL.iter().position(|l| *l == self).unwrap_or(0)
+    }
+
+    /// The language at `index` in [`Lang::ALL`], English when there is none.
+    pub fn at(index: i32) -> Lang {
+        usize::try_from(index).ok().and_then(|i| Lang::ALL.get(i)).copied().unwrap_or_default()
+    }
+
+    /// The language of a BCP 47 tag or a POSIX locale ("es-AR", "es_AR.UTF-8"),
+    /// if the app speaks it.
+    pub fn from_tag(tag: &str) -> Option<Lang> {
+        let primary = tag.split(['-', '_', '.', '@']).next()?.to_ascii_lowercase();
+        Lang::ALL.into_iter().find(|l| l.tag() == primary)
+    }
+
+    /// The first of the system's languages the app speaks.
+    pub fn system() -> Option<Lang> {
+        sys_locale::get_locales().find_map(|tag| Lang::from_tag(&tag))
     }
 
     /// BCP 47 tag.
@@ -208,5 +244,16 @@ mod tests {
         assert_eq!(Lang::En.texts().greet("  "), "");
         assert_eq!(Lang::Es.texts().percent(0.124), "Leído: 12 %");
         assert_eq!(Lang::En.texts().percent(1.0), "Read: 100%");
+    }
+
+    #[test]
+    fn languages_from_system_tags() {
+        assert_eq!(Lang::from_tag("es-AR"), Some(Lang::Es));
+        assert_eq!(Lang::from_tag("es_AR.UTF-8"), Some(Lang::Es));
+        assert_eq!(Lang::from_tag("EN"), Some(Lang::En));
+        assert_eq!(Lang::from_tag("fr-FR"), None);
+        assert_eq!(Lang::at(1), Lang::Es);
+        assert_eq!(Lang::at(9), Lang::En);
+        assert_eq!(Lang::Es.index(), 1);
     }
 }

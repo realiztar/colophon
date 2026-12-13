@@ -139,10 +139,17 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     home::load(&data);
     reading::load(&data);
     // The test library keeps the defaults, for measurements that compare.
-    let lang = match library.is_some().then(|| prefs::load(&app, &data)).flatten() {
-        Some(1) => Lang::En,
-        _ => Lang::Es,
+    // The test library keeps Spanish, for measurements that compare.
+    let lang = match library {
+        Some(_) => prefs::load(&app, &data),
+        None => {
+            app.set_language(Lang::Es.index() as i32);
+            Lang::Es
+        }
     };
+    app.set_languages(ModelRc::new(VecModel::from(
+        Lang::ALL.iter().map(|l| slint::SharedString::from(l.native_name())).collect::<Vec<_>>(),
+    )));
     select_language(lang);
     for book in &mut books {
         if let Some(progress) = home::progress(&book.key) {
@@ -425,7 +432,7 @@ fn connect(app: &App) {
 
     let weak = app.as_weak();
     app.on_language_changed(move |index| {
-        let lang = if index == 0 { Lang::Es } else { Lang::En };
+        let lang = Lang::at(index);
         select_language(lang);
         with_state(|s| s.lang = lang);
         if let Some(app) = weak.upgrade() {
@@ -479,7 +486,7 @@ fn connect(app: &App) {
 
 fn select_language(lang: Lang) {
     // English is the language of the sources.
-    let tag = if lang == Lang::Es { "es" } else { "" };
+    let tag = if lang == Lang::En { "" } else { lang.tag() };
     if let Err(e) = slint::select_bundled_translation(tag) {
         log::error!("language {tag}: {e}");
     }

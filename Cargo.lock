@@ -1517,6 +1517,7 @@ dependencies = [
  "log",
  "resvg",
  "serde_json",
+ "sys-locale",
  "ureq",
  "windows",
  "zbus",

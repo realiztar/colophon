@@ -24,6 +24,8 @@ log.workspace = true
 # The reading assistant: the providers' HTTP APIs, with rustls.
 ureq = "3"
 serde_json = "1"
+# The system's language, to pick the app's on the first start.
+sys-locale = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
