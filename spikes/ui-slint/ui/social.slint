@@ -493,6 +493,12 @@ export component Entry inherits VerticalLayout {
     public function focus-input() {
         input.focus();
     }
+    // A text put in from outside, another book's, starts at its top.
+    changed text => {
+        if !input.has-focus {
+            scroller.content-y = 0;
+        }
+    }
     spacing: 6px;
     if label != "": HorizontalLayout {
         Text {
@@ -509,7 +515,9 @@ export component Entry inherits VerticalLayout {
         }
     }
     box := Rectangle {
-        min-height: lines ? 96px : 48px;
+        // Several lines grow with the text up to a point, then scroll
+        // inside the field.
+        min-height: lines ? clamp(input.preferred-height + 24px, 96px, 240px) : 48px;
         border-radius: 12px;
         background: Theme.card;
         border-width: input.has-focus ? 2px : 1px;
@@ -532,23 +540,41 @@ export component Entry inherits VerticalLayout {
             wrap: lines ? word-wrap : no-wrap;
             overflow: elide;
         }
-        input := TextInput {
+        scroller := Flickable {
             x: 14px;
             y: lines ? 12px : 0;
             width: parent.width - 28px;
-            height: lines ? max(parent.height - 24px, self.preferred-height) : parent.height;
-            vertical-alignment: lines ? top : center;
-            single-line: !lines;
-            wrap: lines ? word-wrap : no-wrap;
-            input-type: password ? InputType.password : InputType.text;
-            color: Theme.text;
-            selection-background-color: Theme.accent.with-alpha(0.3);
-            selection-foreground-color: Theme.text;
-            font-size: 15px;
-            accessible-label: label != "" ? label : placeholder;
-            accessible-placeholder-text: placeholder;
-            accepted => { root.accepted(self.text); }
-            edited => { root.edited(self.text); }
+            height: lines ? parent.height - 24px : parent.height;
+            interactive: lines;
+            content-height: max(self.height, input.height);
+            input := TextInput {
+                width: scroller.width;
+                height: lines ? max(scroller.height, self.preferred-height) : scroller.height;
+                vertical-alignment: lines ? top : center;
+                single-line: !lines;
+                wrap: lines ? word-wrap : no-wrap;
+                input-type: password ? InputType.password : InputType.text;
+                color: Theme.text;
+                selection-background-color: Theme.accent.with-alpha(0.3);
+                selection-foreground-color: Theme.text;
+                font-size: 15px;
+                page-height: scroller.height;
+                accessible-label: label != "" ? label : placeholder;
+                accessible-placeholder-text: placeholder;
+                accepted => { root.accepted(self.text); }
+                edited => { root.edited(self.text); }
+                // Keeps the line being written in view.
+                cursor-position-changed(at) => {
+                    if !lines {
+                        return;
+                    }
+                    if at.y + scroller.content-y < 0 {
+                        scroller.content-y = min(0px, -at.y);
+                    } else if at.y + scroller.content-y > scroller.height - 20px {
+                        scroller.content-y = min(0px, max(scroller.height - self.height, scroller.height - at.y - 20px));
+                    }
+                }
+            }
         }
         TouchArea {
             mouse-cursor: MouseCursor.text;

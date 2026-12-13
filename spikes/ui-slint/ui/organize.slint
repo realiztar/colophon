@@ -543,16 +543,18 @@ export component BookMenu inherits Rectangle {
                     text: Organize.started ? @tr("Continue reading") : @tr("Start reading");
                     icon: @image-url("icons/book-open.svg");
                     clicked => {
-                        menu.close();
                         read(Organize.book);
+                        // Last: closing first drops the rest.
+                        menu.close();
                     }
                 }
                 MenuItem {
                     text: @tr("Book details");
                     icon: @image-url("icons/info.svg");
                     clicked => {
-                        menu.close();
                         details(Organize.book);
+                        // Last: closing first drops the rest.
+                        menu.close();
                     }
                 }
                 MenuLine { }
@@ -586,8 +588,9 @@ export component BookMenu inherits Rectangle {
                     text: @tr("Tags");
                     icon: @image-url("icons/tag.svg");
                     clicked => {
-                        menu.close();
                         Organize.dialog = 2;
+                        // Last: closing first drops the rest.
+                        menu.close();
                     }
                 }
                 if signed-in && social: MenuLine { }
@@ -595,8 +598,9 @@ export component BookMenu inherits Rectangle {
                     text: @tr("Read together");
                     icon: @image-url("icons/people.svg");
                     clicked => {
-                        menu.close();
                         together(Organize.book);
+                        // Last: closing first drops the rest.
+                        menu.close();
                     }
                 }
                 if signed-in && social && Connect.friends-on: MenuItem {
@@ -674,8 +678,9 @@ export component BookMenu inherits Rectangle {
                     text: @tr("New collection…");
                     icon: @image-url("icons/plus.svg");
                     clicked => {
-                        menu.close();
                         Organize.dialog = 3;
+                        // Last: closing first drops the rest.
+                        menu.close();
                     }
                 }
             }
