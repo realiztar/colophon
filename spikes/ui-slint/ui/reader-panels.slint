@@ -533,3 +533,376 @@ export component TextPanel inherits Panel {
         }
     }
 }
+
+export struct ChatLine {
+    // The reader's words, or the assistant's.
+    mine: bool,
+    text: string,
+}
+
+// A field of the assistant's settings.
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> secret;
+    in-out property <string> text <=> input.text;
+    spacing: 6px;
+    Text {
+        text: label;
+        color: Theme.text-2;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    Rectangle {
+        height: 42px;
+        border-radius: 10px;
+        background: Theme.raised;
+        border-width: input.has-focus ? 2px : 0;
+        border-color: Theme.accent;
+        Text {
+            x: 12px;
+            width: parent.width - 24px;
+            text: placeholder;
+            color: Theme.text-3;
+            font-size: 14px;
+            vertical-alignment: center;
+            visible: input.text == "";
+            overflow: elide;
+        }
+        input := TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            single-line: true;
+            input-type: secret ? InputType.password : InputType.text;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            selection-background-color: Theme.accent.with-alpha(0.3);
+            accessible-label: label;
+        }
+    }
+}
+
+// A button of the assistant: filled for the main action.
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 40px;
+    min-width: label.preferred-width + 32px;
+    border-radius: 20px;
+    background: !enabled ? Theme.text.with-alpha(0.08)
+        : primary ? (touch.pressed ? Theme.accent.darker(0.15) : touch.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : (touch.pressed ? Theme.text.with-alpha(0.16) : touch.has-hover ? Theme.text.with-alpha(0.1) : Theme.raised);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if enabled { clicked(); } }
+    label := Text {
+        text: root.text;
+        color: !enabled ? Theme.text-3 : primary ? Theme.on-accent : Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The reading assistant: explains, recaps, translates and talks about the
+// book, with the reader's own key, and shows what it will send first.
+export component AssistantPanel inherits Panel {
+    // A provider is set up and has a key.
+    in property <bool> ready;
+    // Showing the settings.
+    in-out property <bool> setup;
+    in property <string> kept-where;
+    in-out property <int> provider;
+    in-out property <string> model;
+    in-out property <string> base-url;
+    in-out property <string> key;
+    in property <bool> has-key;
+    in property <[ChatLine]> chat;
+    in property <bool> busy;
+    in property <string> error;
+    // Before anything is sent: what, to whom, and the book's text.
+    in property <bool> confirming;
+    in property <string> confirm-what;
+    in property <string> confirm-to;
+    in property <string> confirm-size;
+    in property <string> confirm-start;
+    in property <string> confirm-end;
+    in property <string> confirm-all;
+    callback save-setup();
+    callback forget-key();
+    callback act(int, string);
+    callback send();
+    callback cancel-send();
+    callback stop();
+    callback new-chat();
+
+    property <bool> see-all;
+    changed confirming => { see-all = false; }
+
+    title: @tr("Assistant");
+
+    // Settings: the provider, the model and the key.
+    if setup || !ready: Flickable {
+        viewport-height: form.preferred-height;
+        form := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-bottom: 20px;
+            spacing: 16px;
+            Text {
+                text: @tr("Ask about what you read: a word, a passage, the story so far. Colophon only contacts the AI when you ask, shows you the text first, and sends nothing in the background. You use your own key, from the provider you choose.");
+                color: Theme.text-2;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: @tr("Provider");
+                    color: Theme.text-2;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                Segmented {
+                    options: ["Anthropic", @tr("OpenAI-compatible")];
+                    current <=> root.provider;
+                }
+            }
+            Field {
+                label: @tr("Model");
+                placeholder: provider == 0 ? "claude-opus-5-5" : @tr("The model's name at your provider");
+                text <=> root.model;
+            }
+            if provider == 1: Field {
+                label: @tr("Address");
+                placeholder: "https://api.openai.com/v1";
+                text <=> root.base-url;
+            }
+            Field {
+                label: @tr("Key");
+                placeholder: has-key ? @tr("Saved. Type a new one to replace it.") : provider == 0 ? "sk-ant-…" : "sk-…";
+                secret: true;
+                text <=> root.key;
+            }
+            Text {
+                text: kept-where;
+                color: Theme.text-3;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Action {
+                    text: @tr("Save");
+                    primary: true;
+                    clicked => { save-setup(); }
+                }
+                if has-key: Action {
+                    text: @tr("Forget the key");
+                    clicked => { forget-key(); }
+                }
+                if ready: Action {
+                    text: @tr("Back");
+                    clicked => { setup = false; }
+                }
+            }
+        }
+    }
+
+    // What will be sent, for the reader to approve.
+    if !setup && ready && confirming: Flickable {
+        viewport-height: approve.preferred-height;
+        approve := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-bottom: 20px;
+            spacing: 12px;
+            Text {
+                text: @tr("Before sending");
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 600;
+            }
+            Text {
+                text: confirm-what;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: @tr("To: {}", confirm-to);
+                color: Theme.text-2;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            if confirm-size != "": Rectangle {
+                border-radius: 12px;
+                background: Theme.raised;
+                height: excerpt.preferred-height + 24px;
+                excerpt := VerticalLayout {
+                    x: 14px;
+                    y: 12px;
+                    width: parent.width - 28px;
+                    spacing: 8px;
+                    Text {
+                        text: confirm-size;
+                        color: Theme.accent;
+                        font-size: 12px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: see-all || confirm-end == "" ? confirm-all : confirm-start + "\n[…]\n" + confirm-end;
+                        color: Theme.text-2;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    if confirm-end != "": Text {
+                        text: see-all ? @tr("Show less") : @tr("Show all of it");
+                        color: Theme.accent;
+                        font-size: 13px;
+                        font-weight: 600;
+                        TouchArea {
+                            clicked => { see-all = !see-all; }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Action {
+                    text: @tr("Send");
+                    primary: true;
+                    clicked => { send(); }
+                }
+                Action {
+                    text: @tr("Cancel");
+                    clicked => { cancel-send(); }
+                }
+            }
+        }
+    }
+
+    // The conversation, and what to ask.
+    property <bool> chatting: !setup && ready && !confirming;
+    if chatting: HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        Action {
+            text: @tr("Explain");
+            enabled: !busy;
+            clicked => { act(0, ""); }
+        }
+        Action {
+            text: @tr("Recap");
+            enabled: !busy;
+            clicked => { act(1, ""); }
+        }
+        Action {
+            text: @tr("Translate");
+            enabled: !busy;
+            clicked => { act(2, ""); }
+        }
+        Rectangle { }
+        IconButton {
+            icon: @image-url("icons/settings.svg");
+            label: @tr("Assistant settings");
+            tint: Theme.text-2;
+            clicked => { setup = true; }
+        }
+    }
+    if chatting: Flickable {
+        vertical-stretch: 1;
+        viewport-height: talk.preferred-height;
+        viewport-y: min(0, self.height - talk.preferred-height);
+        talk := VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 12px;
+            spacing: 10px;
+            if chat.length == 0: Text {
+                text: @tr("Explain the pages you are on, recap the story so far, translate them, or ask anything below. Answers never go past the page you are on.");
+                color: Theme.text-3;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            for line in chat: Rectangle {
+                height: words.preferred-height + 20px;
+                border-radius: 14px;
+                background: line.mine ? Theme.accent.with-alpha(0.16) : transparent;
+                words := Text {
+                    x: line.mine ? 12px : 2px;
+                    y: 10px;
+                    width: parent.width - self.x - 12px;
+                    text: line.text == "" ? "…" : line.text;
+                    color: line.mine ? Theme.text : Theme.text;
+                    font-size: line.mine ? 14px : 15px;
+                    wrap: word-wrap;
+                }
+            }
+            if error != "": Text {
+                text: error;
+                color: #e5484d;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            // No upper bound on the height, which the Flickable takes from
+            // its content: so it fills the panel however short the chat.
+            Rectangle { }
+        }
+    }
+    if chatting: HorizontalLayout {
+        padding: 12px;
+        spacing: 8px;
+        Rectangle {
+            height: 44px;
+            border-radius: 22px;
+            background: Theme.raised;
+            border-width: question.has-focus ? 2px : 0;
+            border-color: Theme.accent;
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                text: @tr("Ask about the book");
+                color: Theme.text-3;
+                font-size: 14px;
+                vertical-alignment: center;
+                visible: question.text == "";
+            }
+            question := TextInput {
+                x: 16px;
+                width: parent.width - 32px;
+                single-line: true;
+                color: Theme.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                enabled: !busy;
+                accessible-label: @tr("Ask about the book");
+                accepted => {
+                    if self.text != "" {
+                        act(3, self.text);
+                        self.text = "";
+                    }
+                }
+            }
+        }
+        if busy: Action {
+            text: @tr("Stop");
+            clicked => { stop(); }
+        }
+        if !busy && chat.length > 0: Action {
+            text: @tr("New");
+            clicked => { new-chat(); }
+        }
+    }
+}

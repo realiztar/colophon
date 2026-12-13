@@ -4,6 +4,7 @@
 //! texts in Spanish and English.
 
 pub mod accent;
+pub mod assistant;
 pub mod catalog;
 pub mod covers;
 pub mod device;

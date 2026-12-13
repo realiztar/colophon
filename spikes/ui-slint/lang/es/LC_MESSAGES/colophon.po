@@ -329,3 +329,78 @@ msgstr "Volver a la biblioteca"
 
 msgid "Bookmark this page"
 msgstr "Marcar esta página"
+
+msgid "Assistant"
+msgstr "Asistente"
+
+msgid "Ask about what you read: a word, a passage, the story so far. Colophon only contacts the AI when you ask, shows you the text first, and sends nothing in the background. You use your own key, from the provider you choose."
+msgstr "Preguntá sobre lo que leés: una palabra, un pasaje, la historia hasta acá. Colophon solo se comunica con la IA cuando vos lo pedís, te muestra antes el texto y no envía nada en segundo plano. Usás tu propia clave, del proveedor que elijas."
+
+msgid "Provider"
+msgstr "Proveedor"
+
+msgid "OpenAI-compatible"
+msgstr "Compatible con OpenAI"
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "The model's name at your provider"
+msgstr "El nombre del modelo en tu proveedor"
+
+msgid "Address"
+msgstr "Dirección"
+
+msgid "Key"
+msgstr "Clave"
+
+msgid "Saved. Type a new one to replace it."
+msgstr "Guardada. Escribí otra para reemplazarla."
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Forget the key"
+msgstr "Olvidar la clave"
+
+msgid "Before sending"
+msgstr "Antes de enviar"
+
+msgid "To: {}"
+msgstr "A: {}"
+
+msgid "Show less"
+msgstr "Mostrar menos"
+
+msgid "Show all of it"
+msgstr "Mostrar todo"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Explain"
+msgstr "Explicar"
+
+msgid "Recap"
+msgstr "Resumir"
+
+msgid "Translate"
+msgstr "Traducir"
+
+msgid "Assistant settings"
+msgstr "Ajustes del asistente"
+
+msgid "Explain the pages you are on, recap the story so far, translate them, or ask anything below. Answers never go past the page you are on."
+msgstr "Explicá las páginas en las que estás, resumí la historia hasta acá, traducilas o preguntá lo que quieras abajo. Las respuestas nunca pasan de la página en la que estás."
+
+msgid "Ask about the book"
+msgstr "Preguntá sobre el libro"
+
+msgid "Stop"
+msgstr "Detener"
+
+msgid "New"
+msgstr "Nueva"

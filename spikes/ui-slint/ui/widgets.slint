@@ -197,7 +197,7 @@ export component Segmented inherits Rectangle {
 
     HorizontalLayout {
         for option[index] in options: Rectangle {
-            background: index == current ? Theme.s.secondary-container : touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
+            background: index == current ? Theme.accent.with-alpha(0.24) : touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
             accessible-role: radio-button;
             accessible-label: option;
             accessible-checkable: true;
@@ -211,9 +211,9 @@ export component Segmented inherits Rectangle {
                 x: 8px;
                 width: parent.width - 16px;
                 text: option;
-                color: index == current ? Theme.s.on-secondary-container : Theme.s.on-surface;
+                color: Theme.s.on-surface;
                 font-size: 14px;
-                font-weight: 500;
+                font-weight: index == current ? 650 : 500;
                 overflow: elide;
                 horizontal-alignment: center;
                 vertical-alignment: center;
