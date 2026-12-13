@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyrender_skia::SkiaImageRenderer;
 use blitz_dom::FontContext;
 use colophon_epub::cfi::dom::{generate, resolve};
-use colophon_epub::cfi::{Offset, Step};
+use colophon_epub::cfi::{Cfi, CfiPath, Offset, Step};
 use colophon_layout::{Chapter, Error, Settings, Theme};
 use colophon_theme::ReadingTheme;
 
@@ -75,6 +75,14 @@ pub fn settings_for(width: f32, height: f32, scale: f32, font_size: f32, theme: 
     }
 }
 
+/// A place in a book that survives new typography: the spine item, and a
+/// CFI inside its document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub document: usize,
+    pub cfi: String,
+}
+
 impl BookPages {
     /// Opens the EPUB at `path` at its first page.
     pub fn open(path: &Path, settings: Settings, fonts: &FontContext) -> Result<Self, Error> {
@@ -94,6 +102,34 @@ impl BookPages {
             renderer: <SkiaImageRenderer as anyrender::ImageRenderer>::new(width, height),
             last_layout,
         })
+    }
+
+    /// Opens the EPUB at `path` where `place` says: a document of the
+    /// spine and a CFI inside it, as `place()` gives them. The first page
+    /// if the place is gone (another edition of the file, say).
+    pub fn open_at(
+        path: &Path,
+        settings: Settings,
+        fonts: &FontContext,
+        place: &Place,
+    ) -> Result<Self, Error> {
+        let mut pages = Self::open(path, settings, fonts)?;
+        if place.document > 0 && place.document < pages.book.spine().len() {
+            pages.load(place.document, fonts)?;
+        }
+        if let Ok(cfi) = place.cfi.parse::<Cfi>()
+            && let Some(steps) = cfi.path.segments.first()
+        {
+            pages.page = pages.page_of(steps, cfi.path.offset.as_ref()).unwrap_or(0);
+        }
+        Ok(pages)
+    }
+
+    /// Where the page on screen starts, to open the book there again.
+    pub fn place(&self) -> Option<Place> {
+        let (steps, offset) = self.position()?;
+        let cfi = Cfi::position(CfiPath::new(vec![steps], offset)).to_string();
+        Some(Place { document: self.document, cfi })
     }
 
     pub fn settings(&self) -> &Settings {

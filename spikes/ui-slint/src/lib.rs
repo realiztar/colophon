@@ -502,10 +502,12 @@ pub(crate) fn open_reader(app: &App, index: usize) {
     app.set_reader_location("".into());
     app.set_reader_progress(0.0);
     let settings = reading_settings(app);
+    // Where the book was left, if it was.
+    let at = home::place(index);
     with_state(|s| {
         s.reading = Some(index);
         s.location = None;
-        s.pages.send(PageCommand::Open { path, settings });
+        s.pages.send(PageCommand::Open { path, settings, at });
     });
     home::started(index);
 }
@@ -549,7 +551,7 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     if !reading {
         return;
     }
-    home::turned();
+    home::turned(event.place.clone());
     #[cfg(not(target_os = "android"))]
     curl::page_arrived(app, &buffer, event.forward);
     let image = Image::from_rgba8_premultiplied(buffer);

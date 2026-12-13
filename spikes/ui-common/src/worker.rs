@@ -9,13 +9,15 @@ use std::time::{Duration, Instant};
 
 use colophon_layout::Settings;
 
-use crate::pages::{BookPages, PageImage};
+use crate::pages::{BookPages, PageImage, Place};
 
 #[derive(Debug)]
 pub enum PageCommand {
+    /// At `at`, else at the first page.
     Open {
         path: PathBuf,
         settings: Settings,
+        at: Option<Place>,
     },
     /// True forward, false back.
     Turn(bool),
@@ -31,6 +33,8 @@ pub struct PageEvent {
     /// (document, documents, page, pages), counted from 1.
     pub location: (usize, usize, usize, usize),
     pub progress: f32,
+    /// Where the page starts, to come back to it.
+    pub place: Option<Place>,
     /// The turn that brought this page, if any: true forward.
     pub forward: Option<bool>,
     /// Layout of the document on screen, when this command laid it out.
@@ -88,7 +92,10 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
         let mut close = false;
         while let Some(command) = next.take() {
             match command {
-                PageCommand::Open { path, settings } => match BookPages::open(&path, settings, &fonts) {
+                PageCommand::Open { path, settings, at } => match match &at {
+                    Some(place) => BookPages::open_at(&path, settings, &fonts, place),
+                    None => BookPages::open(&path, settings, &fonts),
+                } {
                     Ok(pages) => {
                         laid_out = Some(pages.last_layout);
                         forward = None;
@@ -142,6 +149,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                 title: pages.title.clone(),
                 location: pages.location(),
                 progress: pages.progress(),
+                place: pages.place(),
                 forward,
                 layout: laid_out,
                 latency: start.elapsed(),

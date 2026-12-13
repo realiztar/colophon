@@ -1,7 +1,8 @@
 //! Home: the book to continue, the others started, and the week's reading.
 //!
 //! The app keeps a small journal of its own in the cache folder: minutes
-//! read per day, where each book of the corpus is, and the last one read.
+//! read per day, how far each book of the corpus is and where it was
+//! left (a CFI, so it survives new typography), and the last one read.
 //! It never leaves the device. Time counts while the reader is open and
 //! pages turn; a pause longer than `IDLE` counts as `IDLE`.
 
@@ -12,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, NaiveDate, Timelike};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
+
+use colophon_spike_ui::pages::Place;
 
 use crate::ui::{App, BookItem};
 use crate::{pixel_buffer, with_state};
@@ -29,6 +32,10 @@ struct Journal {
     /// How far each book is, by its place in the library.
     progress: BTreeMap<usize, f32>,
     last: Option<usize>,
+    /// Where each book was left: a document and a CFI inside it.
+    places: BTreeMap<usize, Place>,
+    /// The page on screen now, while the reader is open.
+    place: Option<Place>,
     /// While the reader is open: since when time counts.
     mark: Option<Instant>,
     /// The book the hero's color was taken from.
@@ -57,6 +64,16 @@ impl Journal {
                     }
                 }
                 (Some("last"), Some(book), None) => journal.last = book.parse().ok(),
+                (Some("place"), Some(book), Some(document)) => {
+                    // The CFI is the rest of the line: its text assertions
+                    // may hold spaces.
+                    let cfi = line.splitn(4, ' ').nth(3).unwrap_or_default().trim();
+                    if let (Ok(book), Ok(document)) = (book.parse(), document.parse())
+                        && !cfi.is_empty()
+                    {
+                        journal.places.insert(book, Place { document, cfi: cfi.to_string() });
+                    }
+                }
                 _ => {}
             }
         }
@@ -71,6 +88,9 @@ impl Journal {
         }
         for (book, progress) in &self.progress {
             text.push_str(&format!("progress {book} {progress:.4}\n"));
+        }
+        for (book, place) in &self.places {
+            text.push_str(&format!("place {book} {} {}\n", place.document, place.cfi));
         }
         if let Some(last) = self.last {
             text.push_str(&format!("last {last}\n"));
@@ -109,18 +129,30 @@ pub fn load(cache: &Path, model: &VecModel<BookItem>) {
     JOURNAL.with(|j| *j.borrow_mut() = journal);
 }
 
+/// Where `book` was left, to open it there.
+pub fn place(book: usize) -> Option<Place> {
+    JOURNAL.with(|j| j.borrow().places.get(&book).cloned())
+}
+
 /// The reader opened `book`.
 pub fn started(book: usize) {
     JOURNAL.with(|j| {
         let mut j = j.borrow_mut();
         j.last = Some(book);
+        j.place = None;
         j.mark = Some(Instant::now());
     });
 }
 
-/// A page turned: the reading goes on.
-pub fn turned() {
-    JOURNAL.with(|j| j.borrow_mut().count());
+/// A page is on screen: the reading goes on, from there.
+pub fn turned(place: Option<Place>) {
+    JOURNAL.with(|j| {
+        let mut j = j.borrow_mut();
+        j.count();
+        if place.is_some() {
+            j.place = place;
+        }
+    });
 }
 
 /// The reader closed `book` at `progress`.
@@ -131,6 +163,9 @@ pub fn stopped(app: &App, book: usize, progress: Option<f32>) {
         j.mark = None;
         if let Some(progress) = progress {
             j.progress.insert(book, progress.clamp(0.0, 1.0));
+        }
+        if let Some(place) = j.place.take() {
+            j.places.insert(book, place);
         }
         j.write();
     });
@@ -352,11 +387,13 @@ mod tests {
         j.days.insert(NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(), 1500);
         j.progress.insert(0, 0.38);
         j.last = Some(2);
+        j.places.insert(0, Place { document: 7, cfi: "epubcfi(/4/2[c1]/10/1:42[a b,c d])".into() });
         j.write();
         let back = Journal::read(path);
         assert_eq!(back.days.values().copied().collect::<Vec<_>>(), [1500]);
         assert!((back.progress[&0] - 0.38).abs() < 1e-4);
         assert_eq!(back.last, Some(2));
+        assert_eq!(back.places[&0], Place { document: 7, cfi: "epubcfi(/4/2[c1]/10/1:42[a b,c d])".into() });
         let _ = std::fs::remove_dir_all(dir);
     }
 
