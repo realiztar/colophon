@@ -31,7 +31,13 @@ impl Shot {
     }
 }
 
+/// One GPU device at a time. Mesa's software Vulkan on CI sometimes crashes
+/// when tests create and drop devices on several threads at once.
+static GPU_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn draw(books: &[Book], scene: &Scene, samples: u32) -> Option<Shot> {
+    // Declared first so it is dropped last, after the device.
+    let _one_at_a_time = GPU_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(gpu) = Gpu::new() else {
         eprintln!("no GPU adapter: skipped");
         return None;
