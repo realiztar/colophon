@@ -1,59 +1,58 @@
-# Lector de prueba (Fase 0, experimento A)
+# Test reader (Phase 0, experiment A)
 
-Una app mínima para medir el motor EPUB (Blitz + `colophon-layout`) en cada
-dispositivo y revisar a ojo cómo dibuja. Usa el mismo código en escritorio
-(una ventana de winit) y en Android (NativeActivity, sin Java). Sus pantallas
-también son páginas HTML que maqueta y dibuja Blitz: no depende de ningún
-framework de interfaz. El framework se elige en el experimento B.
+A minimal app to measure the EPUB engine (Blitz + `colophon-layout`) on each
+device and to check by eye how it draws. It uses the same code on desktop
+(a winit window) and on Android (NativeActivity, no Java). Its screens are
+also HTML pages laid out and drawn by Blitz: it depends on no UI framework.
+The framework was chosen in experiment B.
 
-## Qué hace
+## What it does
 
-1. Al abrirse, mide en segundo plano con los libros incluidos:
-   - la primera página en frío;
-   - cada libro entero (maquetar y paginar todos los documentos);
-   - la memoria;
-   - el dibujo de 21 páginas con Vello y con Skia, los dos en la CPU.
-2. Muestra los resultados. Lo que tiene un objetivo en el plan aparece en
-   verde si lo cumple y en rojo si no.
-3. Vello en la GPU se mide aparte, con un botón: si el controlador gráfico
-   falla, se cierra toda la app y ningún manejador de pánico lo puede
-   evitar.
-4. Después es un lector mínimo:
-   - Tocar a la derecha o deslizar avanza, tocar a la izquierda vuelve, y
-     tocar en el centro abre el menú.
-   - El menú ofrece tamaño de letra, tema (papel, sepia, noche), guiones,
-     justificado y cambio de libro. También muestra el CFI de la página.
-   - Al cambiar la letra, la página sigue empezando por el mismo texto.
+1. On launch, it measures in the background with the bundled books:
+   - the first page from a cold start;
+   - each whole book (laying out and paginating every document);
+   - memory;
+   - drawing 21 pages with Vello and with Skia, both on the CPU.
+2. It shows the results. Anything with a target in the plan shows green if
+   it meets it and red if not.
+3. Vello on the GPU is measured separately, with a button: if the graphics
+   driver fails, the whole app closes and no panic handler can prevent it.
+4. After that it is a minimal reader:
+   - Tapping the right side or swiping moves forward, tapping the left side
+     goes back, and tapping the center opens the menu.
+   - The menu offers font size, theme (paper, sepia, night), hyphenation,
+     justification and switching books. It also shows the page's CFI.
+   - When the font size changes, the page still starts at the same text.
 
-Teclado (escritorio):
+Keyboard (desktop):
 
-| Tecla | Acción |
+| Key | Action |
 | --- | --- |
-| Flechas, Re Pág, Av Pág, espacio | Pasar páginas |
-| Escape | Volver |
-| Enter o M | Menú |
-| `+` / `-` | Tamaño de letra |
-| T | Tema |
-| H | Guiones |
-| J | Justificado |
-| B | Otro libro |
-| L | Leer |
-| G | Medir Vello en la GPU |
-| R | Repetir la medición |
+| Arrows, Page Up, Page Down, Space | Turn pages |
+| Escape | Back |
+| Enter or M | Menu |
+| `+` / `-` | Font size |
+| T | Theme |
+| H | Hyphenation |
+| J | Justification |
+| B | Another book |
+| L | Read |
+| G | Measure Vello on the GPU |
+| R | Measure again |
 
-También se puede arrastrar un EPUB a la ventana. En Android, Atrás en la
-primera pantalla cierra la app.
+You can also drag an EPUB onto the window. On Android, Back on the first
+screen closes the app.
 
-## Libros
+## Books
 
-`books.txt` lista los libros incluidos, todos de dominio público (Standard
-Ebooks y Project Gutenberg). `tools/corpus/fetch.sh` los descarga en
-`corpus/`. Nada de eso entra al repositorio.
+`books.txt` lists the bundled books, all in the public domain (Standard
+Ebooks and Project Gutenberg). `tools/corpus/fetch.sh` downloads them into
+`corpus/`. None of it goes into the repository.
 
-## Escritorio
+## Desktop
 
-En Linux, Skia necesita los paquetes de desarrollo de fontconfig y FreeType
-para compilar. En Debian y Ubuntu:
+On Linux, Skia needs the fontconfig and FreeType development packages to
+build. On Debian and Ubuntu:
 
 ```bash
 sudo apt-get install libfontconfig-dev libfreetype-dev
@@ -67,18 +66,18 @@ tools/corpus/fetch.sh
 cargo run --release -p colophon-spike-reader
 ```
 
-Sin ventana, el programa mide y recorre las pantallas con un guion. Guarda
-una captura PNG de cada pantalla:
+Without a window, the program measures and walks through the screens from a
+script. It saves a PNG screenshot of each screen:
 
 ```bash
 cargo run --release -p colophon-spike-reader -- --headless out/headless --size 1080x2400@2.625
 ```
 
-`tools/desktop/package.sh DIR` arma una carpeta con el programa y sus libros
-para llevar a otra computadora. Usa el perfil `dist`:
-- **Compilar:** `cargo build --profile dist -p colophon-spike-reader`.
-- **Diferencia con release:** usa LTO completo, así que el binario sale un
-  18 % más chico, pero compilar tarda varios minutos más.
+`tools/desktop/package.sh DIR` builds a folder with the program and its
+books to take to another computer. It uses the `dist` profile:
+- **Build:** `cargo build --profile dist -p colophon-spike-reader`.
+- **Difference from release:** it uses full LTO, so the binary is 18 %
+  smaller, but building takes several minutes longer.
 
 ## Android
 
@@ -86,58 +85,58 @@ para llevar a otra computadora. Usa el perfil `dist`:
 tools/android/build-apk.sh
 ```
 
-El script arma `out/android/colophon-spike-reader.apk` sin Gradle, porque la
-app no tiene código Java:
-- `cargo-ndk` compila la biblioteca;
-- `aapt2` empaqueta el manifiesto, el ícono y los libros;
-- `zipalign` alinea la biblioteca a 16 KB, lo que exigen los teléfonos con
-  páginas de memoria de 16 KB;
-- `apksigner` firma con una clave de desarrollo, que se crea la primera vez.
+The script builds `out/android/colophon-spike-reader.apk` without Gradle,
+because the app has no Java code:
+- `cargo-ndk` builds the library;
+- `aapt2` packages the manifest, the icon and the books;
+- `zipalign` aligns the library to 16 KB, which phones with 16 KB memory
+  pages require;
+- `apksigner` signs with a development key, created the first time.
 
-Necesita el SDK y el NDK de Android, un JDK, `cargo-ndk` y el target
-`aarch64-linux-android`. Los comentarios del script explican cómo los
-encuentra.
+It needs the Android SDK and NDK, a JDK, `cargo-ndk` and the
+`aarch64-linux-android` target. The script's comments explain how it finds
+them.
 
-Por defecto compila con el perfil `dist`. Para iterar más rápido, usá
-`COLOPHON_PROFILE=release`. Con `COLOPHON_STRIP=debug`, la biblioteca
-conserva la tabla de símbolos: unos MB más, pero las pilas de una app trabada
-muestran nombres de funciones.
+By default it builds with the `dist` profile. To iterate faster, use
+`COLOPHON_PROFILE=release`. With `COLOPHON_STRIP=debug`, the library keeps
+its symbol table: a few MB more, but the stacks of a hung app show function
+names.
 
-`tools/android/smoke-test.sh` prueba un APK en un emulador o en un teléfono
-conectado con `adb`:
-- instala la app y espera la medición;
-- lee unas páginas y gira la pantalla;
-- pasa el sistema al tema oscuro y a otra barra de navegación: la app tiene
-  que seguir en el mismo proceso, sin que Android la vuelva a crear;
-- sale y vuelve a entrar;
-- prueba la GPU;
-- la arranca varias veces más, en frío;
-- solo en la CI, reinicia el emulador con «No conservar actividades» y abre
-  la app enseguida. Justo después de arrancar, Android aplica temas
-  superpuestos, y eso una vez la trabó: la app tiene que seguir en el mismo
-  proceso. Después la manda al fondo: el sistema destruye la actividad, y
-  la app tiene que cerrar su proceso, no trabarse;
-- guarda capturas, todo el registro de la app y lo que hizo el sistema con
-  ella (`events.txt`);
-- si falla, guarda también la pila de cada hilo de la app;
-- al final, vuelve a dejar la configuración del dispositivo como estaba.
+`tools/android/smoke-test.sh` tests an APK on an emulator or on a phone
+connected with `adb`:
+- installs the app and waits for the measurement;
+- reads a few pages and rotates the screen;
+- switches the system to the dark theme and to another navigation bar: the
+  app has to stay in the same process, without Android recreating it;
+- leaves and comes back;
+- tests the GPU;
+- launches it several more times, cold;
+- on CI only, restarts the emulator with "Don't keep activities" and opens
+  the app right away. Just after boot, Android applies overlay themes, and
+  that once hung the app: it has to stay in the same process. Then it sends
+  the app to the background: the system destroys the activity, and the app
+  has to close its process, not hang;
+- saves screenshots, the app's full log and what the system did with it
+  (`events.txt`);
+- if it fails, also saves the stack of every app thread;
+- at the end, restores the device settings as they were.
 
 ## CI
 
-Qué hace `.github/workflows/ci.yml`:
-- En cada push revisa el formato, corre clippy y los tests.
-- Si la primera línea del mensaje del commit dice `[build]`:
-  - arma el APK y las versiones de Windows y Linux de la app de prueba de
-    Slint, y las deja como artefactos para descargar;
-  - corre la prueba de Android en un emulador x86_64 (API 34, Pixel 6) y la
-    de Windows en el escritorio de la máquina de GitHub.
-- `[android]` hace solo la parte de Android; `[desktop]`, solo Windows y
-  Linux; `[windows]`, solo Windows. GitHub cobra el doble los minutos de
-  Windows.
-- `[dioxus]` suma la app de prueba de Dioxus Native, y `[reader]`, este
-  lector.
+What `.github/workflows/ci.yml` does:
+- On every push it checks formatting and runs clippy and the tests.
+- If the first line of the commit message says `[build]`:
+  - it builds the APK and the Windows and Linux versions of the Slint test
+    app, and keeps them as downloadable artifacts;
+  - it runs the Android test on an x86_64 emulator (API 34, Pixel 6) and
+    the Windows test on the desktop of GitHub's machine.
+- `[android]` does only the Android part; `[desktop]`, only Windows and
+  Linux; `[windows]`, only Windows. GitHub bills Windows minutes double.
+- `[dioxus]` adds the Dioxus Native test app, and `[reader]`, this reader.
+- `[release]` builds the Windows installer and publishes it as a GitHub
+  pre-release.
 
-Las pruebas de Android y de Windows también escriben el registro de la app y
-las capturas en el log del job, por si no se pueden bajar los artefactos.
-`tools/android/screenshots-from-log.py LOG DIR` las vuelve a armar. El log se
-baja con `gh api repos/OWNER/REPO/actions/jobs/ID/logs`.
+The Android and Windows tests also write the app's log and the screenshots
+into the job log, in case the artifacts cannot be downloaded.
+`tools/android/screenshots-from-log.py LOG DIR` rebuilds them. Download the
+log with `gh api repos/OWNER/REPO/actions/jobs/ID/logs`.

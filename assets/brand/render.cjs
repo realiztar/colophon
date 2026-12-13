@@ -7,7 +7,6 @@ const { chromium } = require('playwright');
   const browser = await chromium.launch();
   const cards = [
     ['banner', 2, 'banner.png'],
-    ['banner-en', 2, 'banner-en.png'],
     ['social', 1, 'social-preview.png'],
   ];
   for (const [id, scale, out] of cards) {

@@ -423,5 +423,5 @@ jobs:
       - name: Publish
         run: >-
           gh release create "v$VERSION" out/Colophon-Setup.exe --prerelease
-          --title "Colophon $VERSION (prueba)" --target "$GITHUB_SHA"
-          --notes "Instalador de prueba. Descargá Colophon-Setup.exe y abrilo."
+          --title "Colophon $VERSION (preview)" --target "$GITHUB_SHA"
+          --notes "Preview build for Windows. Download Colophon-Setup.exe and run it."

@@ -1,143 +1,143 @@
-# Prueba D: libros en 3D
+# Experiment D: 3D books
 
-Dibuja los libros de la biblioteca como libros de tapa dura en 3D: tapa con
-la portada real, lomo, hojas y contratapa. Es una biblioteca de Rust sin
-interfaz propia: dibuja en una imagen que la app de Slint muestra en su
-lugar (ver `spikes/ui-slint`).
+Draws the library's books as 3D hardcovers: a front cover with the real
+cover art, a spine, page edges and a back cover. It is a Rust library with
+no interface of its own: it draws into an image that the Slint app shows in
+place (see `spikes/ui-slint`).
 
-Cómo lo hace:
+How it works:
 
-- Todos los libros usan la misma forma (`src/mesh.rs`): la GPU la dibuja
-  una vez por libro, con un solo pedido para todos (*instancing*).
-- Las portadas van juntas en una sola textura con capas, con versiones más
-  chicas para los libros que se ven pequeños.
-- Una luz suave desde arriba a la izquierda. Un libro quieto muestra su
-  portada tal cual es: la luz solo cambia los libros inclinados.
-- Cada libro proyecta una sombra suave bajo su contorno; se aleja y se
-  difumina cuando el libro se levanta.
-- Bordes suavizados con *multisampling* (4 muestras por píxel).
-- Solo dibuja los libros que caen dentro de la imagen.
-- Cada libro tiene su propia perspectiva, como en CSS: se ve igual en
-  cualquier lugar de la cuadrícula.
-- La tapa gira sobre el lomo para abrirse.
+- Every book uses the same shape (`src/mesh.rs`): the GPU draws it once per
+  book, in a single call for all of them (*instancing*).
+- The covers share one layered texture, with smaller versions for books
+  that appear small.
+- A soft light from the top left. A book at rest shows its cover exactly as
+  it is: the light only changes tilted books.
+- Each book casts a soft shadow under its outline; the shadow moves away and
+  blurs as the book lifts.
+- Edges are smoothed with *multisampling* (4 samples per pixel).
+- Only the books inside the image are drawn.
+- Each book has its own perspective, as in CSS: it looks the same anywhere
+  in the grid.
+- The cover swings open on the spine.
 
-Las posiciones están en píxeles de la imagen: cada libro cae donde la
-interfaz puso su portada.
+Positions are in image pixels: each book lands where the interface put its
+cover.
 
-## Probarlo
+## Trying it
 
 ```bash
 cargo run -p colophon-spike-books3d --example render -- out/books3d
 ```
 
-Dibuja escenas de prueba en PNG (libros quietos, inclinados, abriéndose,
-levantados y cuadrículas de 12, 30 y 100) y mide el tiempo de cada cuadro.
-Funciona sin placa de video con una GPU por software (lavapipe de Mesa en
-Linux: `apt-get install mesa-vulkan-drivers`).
+It draws test scenes as PNG files (books at rest, tilted, opening, lifted,
+and grids of 12, 30 and 100) and times each frame. It works without a
+graphics card through a software GPU (Mesa's lavapipe on Linux:
+`apt-get install mesa-vulkan-drivers`).
 
-Los tests (`cargo test -p colophon-spike-books3d`) dibujan libros y
-revisan píxeles: la portada sin cambios en reposo, el lomo al girar hacia
-un lado, las hojas hacia el otro, la primera página con el libro abierto y
-la sombra del lado opuesto a la luz. Sin ninguna GPU, se saltean.
+The tests (`cargo test -p colophon-spike-books3d`) draw books and check
+pixels: the cover unchanged at rest, the spine when turned one way, the
+pages when turned the other, the first page when the book is open, and the
+shadow on the side away from the light. Without any GPU they are skipped.
 
-## En la app
+## In the app
 
-La app de Slint tiene una pestaña **3D** en Windows y Linux (Android
-queda para más adelante). Slint dibuja la interfaz con wgpu y le presta a
-la app su misma placa de video: antes de cada cuadro, los libros se dibujan
-en una textura que la pantalla muestra como una imagen (dos texturas que se
-turnan: una en pantalla mientras se dibuja la otra).
+The Slint app has a **3D** tab on Windows and Linux (Android comes later).
+Slint draws the interface with wgpu and lends the app its own GPU device:
+before each frame, the books are drawn into a texture that the screen shows
+as an image (two textures take turns: one on screen while the other is
+drawn).
 
-- Los primeros 12, 30 o 100 libros de la biblioteca, en una cuadrícula que
-  ocupa el lugar disponible. Las portadas salen de las miniaturas de la app
-  y caen en cascada.
-- El libro bajo el puntero se levanta y se inclina hacia él; con "Inclinar
-  todos", los demás también lo siguen un poco.
-- Un clic abre el libro: viene al centro, crece y la tapa se abre. Si tiene
-  texto, el lector crece desde las páginas abiertas, como una hoja que llena
-  la ventana; al volver, la hoja se achica hasta las páginas, y el libro se
-  cierra y vuelve a su lugar.
-- Todo se mueve con resortes (un poco de rebote) y solo se dibuja mientras
-  algo se mueve. Con "Reducir movimiento" no hay animaciones ni inclinación
-  general.
-- Arriba a la derecha: cuadros por segundo, el p95 del tiempo entre
-  cuadros, lo que tarda en dibujar los libros y la memoria de video.
+- The library's first 12, 30 or 100 books, in a grid that fills the
+  available space. The covers come from the app's thumbnails and arrive in
+  a cascade.
+- The book under the pointer lifts and tilts toward it; with "Tilt all",
+  the others follow it a little too.
+- A click opens the book: it comes to the center, grows and its cover
+  opens. If it has text, the reader grows from the open pages, like a sheet
+  filling the window; on the way back the sheet shrinks into the pages, and
+  the book closes and returns to its place.
+- Everything moves on springs (a little bounce) and is only drawn while
+  something moves. With "Reduce motion" there are no animations and no
+  group tilt.
+- Top right: frames per second, the p95 time between frames, the time spent
+  drawing the books, and video memory.
 
-### Libros planos
+### Flat books
 
-Cuando el 3D no conviene, los mismos libros quedan planos, en la misma
-cuadrícula, con una sombra suave. Los dibuja Slint, sin la placa de video
-de la app: el de abajo del puntero se levanta un poco y su sombra se
-agranda, y con un clic la portada se levanta y el lector crece desde ella
-(al volver, el lector se achica y vuelve a ser la portada).
-El subtítulo de la pestaña dice por qué están planos. Quedan planos:
+When 3D is not a good idea, the same books lie flat in the same grid, with
+a soft shadow. Slint draws them, without the app's GPU device: the book
+under the pointer lifts a little and its shadow grows, and a click lifts
+the cover and grows the reader from it (on the way back the reader shrinks
+and becomes the cover again). The tab's subtitle says why they are flat.
+They are flat:
 
-- si Slint no consiguió wgpu (una computadora sin Vulkan ni Direct3D 12);
-- con "Reducir movimiento" o con el ahorro de batería de la computadora: en
-  Windows, el ahorro de energía (antes, ahorro de batería); en Linux, el
-  perfil de energía "ahorro de energía", que avisa el portal de escritorio
-  (XDG). La app se entera cuando cambia;
-- si en Ajustes, "Libros en 3D", se eligió "Planos";
-- en "Automático" (lo que viene elegido), si el 3D va lento: mientras los
-  libros se mueven, la app junta 60 cuadros, y si el del medio tardó más de
-  25 ms (menos de 40 fps), los acuesta. No vuelve sola al 3D: se elige
-  "En 3D" en Ajustes.
+- if Slint could not get wgpu (a computer without Vulkan or Direct3D 12);
+- with "Reduce motion" or the computer's battery saver: on Windows, energy
+  saver (formerly battery saver); on Linux, the "power saver" power
+  profile, reported by the desktop portal (XDG). The app notices when it
+  changes;
+- if "Flat" was chosen in Settings, "3D books";
+- in "Automatic" (the default), if 3D is slow: while the books move, the
+  app collects 60 frames, and if the median took more than 25 ms (under
+  40 fps) it lays them flat. It does not go back to 3D on its own: choose
+  "3D" in Settings.
 
-Cada libro plano son dos dibujos, la sombra y la portada. La sombra del
-lomo viene pintada en la imagen de la portada. Con cuatro dibujos por libro
-(fondo, portada, lomo y sombra) los 100 libros planos iban a 33 fps en
-lavapipe, más lentos que en 3D; con dos, a 55.
+Each flat book is two draws, the shadow and the cover. The spine shading is
+painted into the cover image. With four draws per book (background, cover,
+spine and shadow) the 100 flat books ran at 33 fps on lavapipe, slower than
+in 3D; with two, at 55.
 
-### Medidas
+### Measurements
 
-"Medir rendimiento" también mide los libros: con 12, 30 y 100, mueve el
-puntero sobre ellos 4 segundos en 3D, y otros 4 con los libros planos,
-pasando de libro en libro cada 90 ms. Después abre y cierra un libro 3D dos
-veces, y dice qué haría "Automático" con la tanda de 100 libros. Mide en 3D
-y planos sea cual sea el ajuste.
+"Measure performance" measures the books too: with 12, 30 and 100, it moves
+the pointer over them for 4 seconds in 3D and another 4 with flat books,
+moving from book to book every 90 ms. Then it opens and closes a 3D book
+twice, and reports what "Automatic" would do with the batch of 100 books.
+It measures both 3D and flat whatever the setting.
 
-En una máquina sin placa de video (Linux con lavapipe, que dibuja con el
-procesador, 4 núcleos, ventana de 1100×760, compilación de desarrollo):
+On a machine without a graphics card (Linux with lavapipe, which draws on
+the CPU, 4 cores, 1100×760 window, debug build):
 
-| Libros | En 3D | Planos |
-|-------:|------:|-------:|
+| Books | 3D | Flat |
+|------:|---:|-----:|
 | 12 | 36 fps | 58 fps |
 | 30 | 38 fps | 58 fps |
 | 100 | 33 fps | 55 fps |
 
-Con 100 libros 3D usa 51 MB de memoria de video, y "Automático" los acuesta
-(34 fps, menos de 40). Son números de una GPU por software: los de una
-placa de video de verdad faltan.
+With 100 books, 3D uses 51 MB of video memory, and "Automatic" lays them
+flat (34 fps, under 40). These are software-GPU numbers: real graphics card
+numbers are still missing.
 
-## Pasar la página
+## Turning the page
 
-`src/curl.rs` y `src/curl.wgsl` curvan la página al pasarla, como el
-papel. Pasada una línea de doblez, la hoja se enrolla sobre un cilindro que
-cruza la página. Lo que ya pasó por arriba queda dado vuelta, con la letra
-apenas transparentada, y deja ver la página siguiente con una sombra suave.
-Es una sola pasada que calcula cada píxel con dos texturas: la página que
-se va y la que llega.
+`src/curl.rs` and `src/curl.wgsl` curl the page as it turns, like paper.
+Past a fold line, the sheet rolls over a cylinder that crosses the page.
+What has already rolled over the top is shown back side up, with the print
+faintly showing through, and reveals the next page under a soft shadow. It
+is a single pass that computes every pixel from two textures: the leaving
+page and the arriving one.
 
-- Hacia adelante se levanta primero la esquina de abajo a la derecha, y el
-  doblez se endereza mientras cruza.
-- Hacia atrás es lo mismo al revés: la página anterior vuelve desde la
-  izquierda.
-- Los bordes se suavizan sin *multisampling*: cada píxel calcula cuánto lo
-  cubre la hoja.
+- Forward, the bottom right corner lifts first, and the fold straightens as
+  it crosses.
+- Backward is the same in reverse: the previous page comes back from the
+  left.
+- Edges are smoothed without *multisampling*: each pixel computes how much
+  of it the sheet covers.
 
-El ejemplo dibuja cinco momentos de una vuelta y uno hacia atrás en
-`06-page-curl.png`, y mide cada cuadro. Con lavapipe tarda 15 ms con una
-página de teléfono (1080×2100) y 8 ms con una de escritorio (900×1200).
+The example draws five moments of a turn and one backward turn into
+`06-page-curl.png`, and times each frame. On lavapipe it takes 15 ms for a
+phone page (1080×2100) and 8 ms for a desktop page (900×1200).
 
-En la app de Slint es la animación de página «Curvar» de Ajustes, en
-Windows y Linux. Usa la misma placa de video que la interfaz, como los
-libros: cuando llega la página nueva, las dos páginas suben a la GPU y,
-durante 650 ms, cada cuadro dibuja la vuelta en una textura que el lector
-muestra encima. Con "Reducir movimiento" la página cambia sin animación.
-"Medir rendimiento" pasa 20 páginas así. Con lavapipe da 49 fps, con un
-p95 de 26 ms.
+In the Slint app it is the "Curl" page animation in Settings, on Windows
+and Linux. It uses the same GPU device as the interface, like the books:
+when the new page arrives, both pages are uploaded to the GPU and, for
+650 ms, each frame draws the turn into a texture that the reader shows on
+top. With "Reduce motion" the page changes without animation. "Measure
+performance" turns 20 pages this way. On lavapipe it runs at 49 fps, with a
+p95 of 26 ms.
 
-Los tests de `tests/curl.rs` revisan que la vuelta empiece en la página que
-se va y termine en la que llega. También que a mitad de camino se vean el
-dorso de la hoja y la sombra, y que hacia atrás la página entre desde la
-izquierda.
+The tests in `tests/curl.rs` check that the turn starts on the leaving page
+and ends on the arriving one. They also check that halfway through the back
+of the sheet and the shadow show, and that a backward turn brings the page
+in from the left.

@@ -1,25 +1,23 @@
-name: Tengo una idea
-description: Proponer una función o una mejora / Suggest a feature or improvement
+name: I have an idea
+description: Suggest a feature or an improvement
 labels: ["idea"]
 body:
   - type: markdown
     attributes:
-      value: |
-        Antes de proponer algo, mirá si ya está en la hoja de ruta del [README](https://github.com/realiztar/colophon#lo-que-viene).
-        Before suggesting something, check the roadmap in the [README](https://github.com/realiztar/colophon/blob/HEAD/README.en.md#whats-next).
+      value: Before suggesting something, check the roadmap in the [README](https://github.com/realiztar/colophon#whats-next).
   - type: textarea
     id: problem
     attributes:
-      label: ¿Qué te gustaría poder hacer? / What would you like to do?
-      description: Contá la situación. Por ejemplo, "cuando leo de noche quiero...".
+      label: What would you like to be able to do?
+      description: Describe the situation. For example, "when I read at night I want to...".
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: ¿Cómo te lo imaginás? / How do you picture it?
+      label: How do you picture it?
   - type: textarea
     id: extra
     attributes:
-      label: Algo más / Anything else
-      description: Ejemplos de otras apps, bocetos o capturas.
+      label: Anything else
+      description: Examples from other apps, sketches or screenshots.
