@@ -14,19 +14,19 @@
 It reads DRM-free EPUB. It ships no books, needs no account and sends nothing anywhere.
 
 > [!NOTE]
-> Colophon is young: the Windows version is the first to ship, and Linux and Android follow. The screenshots show its library with a few public-domain books.
+> Colophon is young: the Windows version is the first to ship, and Linux and Android follow. The screenshots show a library of public-domain books and test accounts on a local Connect server.
 
 <p align="center">
-  <img src="docs/images/home.png" alt="Colophon's home screen on desktop: the book you are reading, your other started books and your reading week." width="100%">
+  <img src="docs/images/home.png" alt="Colophon's Home on desktop: the book you are reading with its chapter and time left, your week, your streak and the books you have finished." width="100%">
 </p>
 
 <table>
   <tr>
-    <td width="68%"><img src="docs/images/library.png" alt="The library with a book's detail pane open beside it."></td>
-    <td width="32%"><img src="docs/images/phone-home.png" alt="The home screen on a phone."></td>
+    <td width="68%"><img src="docs/images/library.png" alt="The library with its search, filters, collections and tags, and a book's card open beside the covers."></td>
+    <td width="32%"><img src="docs/images/phone-home.png" alt="Home on a phone."></td>
   </tr>
   <tr>
-    <td align="center"><sub>The library, with the book's detail beside it</sub></td>
+    <td align="center"><sub>The library, with a book's card beside it</sub></td>
     <td align="center"><sub>Home on a phone</sub></td>
   </tr>
 </table>
@@ -36,33 +36,66 @@ It reads DRM-free EPUB. It ships no books, needs no account and sends nothing an
 ### Today
 
 - **Your library**: add EPUB files with **Add books**, by dropping files or folders onto the window, or with "Open with Colophon". Colophon keeps a copy, so a book stays readable wherever the original goes, and never adds the same book twice.
-- **Home**: the book you are reading, with a button to pick up exactly where you left off; your other started books; and your reading week, with your streak of days.
-- **Library**: a cover grid that adapts to the window size, with each book's progress marked by a ribbon.
-- **Reader**: pages laid out by Colophon's own engine, with hyphenation in Spanish and English and animated page turns (slide or page curl).
+- **Home**: the book you are reading, tinted with its cover's colors, with the chapter you are in, the time left and a button to pick up exactly where you left off. Below it: the books you have finished and, with Connect, your week of reading and your streak; the other books you have started; the ones you added last; your collections; what your friends are doing; your favorites; and a way into Discover.
+- **Library**: a cover grid that adapts to the window, each book's progress marked by a ribbon. Search by title or author, filter by **In progress**, **Not started**, **Finished** or **Favorites**, and sort by last added, last read, title, author or progress. Group books in **collections** (a saga, a course, the summer's reading) and give them **tags** of your own that cut across collections; filter by one or several. On a wide window, a book's card stands beside the grid with its description, progress and actions.
+- **Everything in one menu**: right-click a book (or use its ⋯ button) to continue reading, open its page, edit its details, change its cover, mark it as a favorite, put it in a collection, tag it, read it with friends, recommend it, show it in its folder, export or replace the file, reset its progress, leave it out of sync, or remove it.
+- **Edit details**: change a book's title, author, series and description for Colophon alone; the EPUB file stays as it is. If Connect takes a book for the wrong one, look it up in Open Library and choose the right edition.
+- **A book's page**: the cover, your progress and the time left, what the book is about and its subjects, its details (published, publisher, language, length in pages and hours, chapters, file), the collections and tags you gave it, your review, and what your friends think of it. It opens inside the window, beside the menu.
+- **Reader**: pages laid out by Colophon's own engine, with hyphenation in Spanish and English. One page at a time or two side by side like an open book, turning with a slide, a leaf or a page curl. Contents, bookmarks, search inside the book, and text settings (font, size, line spacing, line length, justified text and page color).
+- **Assistant** (optional): explain the pages you are on, recap the story so far, translate them, or ask anything about the book. Answers never go past the page you are on. It uses your own key, from Anthropic or any service that speaks OpenAI's API (a local one included), and shows you the text before anything is sent.
 - **Shelf**: your books in 3D, standing on wooden ledges and turning toward the pointer, with a flat version for more modest hardware.
-- **Discover**: millions of books from [Open Library](https://openlibrary.org)'s open catalog, in rows (most read this week, best rated, new, in Spanish, free classics, subjects), with search and a "Free only" filter. A book's page shows its description, rating and where to get it: free public-domain editions from Standard Ebooks and Project Gutenberg first, then ebook stores. Colophon sells nothing, and books you already have are marked.
-- **Colophon Connect** (optional, free): an account that syncs each book's progress and your reading time between devices, and adds the social side. Your statistics (time read, streaks, best day, books finished each year), a profile with your favorite books (ranked or not, each with a note on why you love it), star ratings, friends and their activity, comparing progress side by side, and **reading together**: a group reads one book, each at their own pace, with a place in the book kept apart from your personal progress and an optional shared goal. Your ratings, favorites and your friends' picks feed a **Picked for you** row in Discover. Without Connect you still see your books' progress and how many you have finished.
+- **Discover**: millions of books from [Open Library](https://openlibrary.org)'s open catalog, in rows (most read this week, best rated, new, in Spanish, free classics, subjects), with search and filters: **Free only**, the book's **language**, when it was **published** (from before 1800 to the last five years), its **length**, and the **order** of a list (most read, best rated, newest, oldest). Covers come from a cache on disk and over shared connections, nearest rows first, so they appear quickly. A book's page shows its description, rating and where to get it: free public-domain editions from Standard Ebooks and Project Gutenberg first, then ebook stores. Colophon sells nothing, and books you already have are marked.
+- **Colophon Connect** (optional, free): an account that syncs each book's progress and your reading time between devices, and adds the social side. You choose what syncs, and with the social side off Connect only syncs. Your statistics (time read, streaks, best day, books finished each year), a profile with your favorite books (ranked or not, each with a note on why you love it), **reviews** with stars and a few words, friends and their activity, comparing progress side by side, recommending a book to a friend, and **reading together**: a group reads one book, each at their own pace, with a place in the book kept apart from your personal progress and an optional shared goal. Your ratings, favorites and your friends' picks feed a **Picked for you** row in Discover. Without Connect you still see your books' progress and how many you have finished.
 - **Color**: takes your system's accent color (Material You on Android, the Windows accent or your Linux desktop's) and falls back to Colophon's amber. Each book tints its page with the colors of its cover.
-- **English and Spanish**, light and dark themes, and respect for the reduce-motion setting.
+- **Languages**: English and Spanish. Colophon starts in English, or in your system's language the first time it opens if it speaks it; you can choose another from the list in Settings at any time. Light and dark themes, and respect for the reduce-motion setting.
 - **A classic Windows installer** (choose the folder, shortcuts, just you or everyone) that updates from inside the app.
+
+### A closer look
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/book-page.png" alt="A book's page: the cover, progress, time left, actions, description and details."></td>
+    <td width="50%"><img src="docs/images/book-page-friends.png" alt="Further down a book's page: your review and your friends' ratings and recommendations."></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>A book's page</sub></td>
+    <td align="center"><sub>Your review, and what your friends think</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/book-menu.png" alt="The menu that opens with a right click on a book, its actions in groups."></td>
+    <td width="50%"><img src="docs/images/edit-details.png" alt="Editing a book's title, author, series and description, and finding it in Open Library."></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Right-click a book for everything you can do with it</sub></td>
+    <td align="center"><sub>Edit its details without touching the file</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/tags.png" alt="Giving a book tags of your own."></td>
+    <td width="50%"><img src="docs/images/reader.png" alt="A page of Moby Dick in the reader, on a paper-colored page."></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Tags of your own</sub></td>
+    <td align="center"><sub>The reader</sub></td>
+  </tr>
+</table>
 
 ### What's next
 
 | Phase | What it brings |
 | --- | --- |
-| **1. First release** | A reader that feels like a book (two pages side by side, a table of contents, bookmarks and highlights), text settings and themes, and a 3D library. |
-| **2. Reading better** | Reading statistics and sessions, notes exportable to Markdown, search, collections and polished 3D books. |
-| **3. Optional AI** | Explain, translate, summarize without spoilers and chat about the book, with your own API key. Also read-aloud. |
-| **4. Further** | OPDS catalogs, widgets and PDF. Connect on Android, profile pictures from the phone, and a supporter tier. |
+| **1. First release** | Highlights and notes, a scrolling mode, and the Android bridge (opening and sharing books, the secure key store) so the phone version is complete. |
+| **2. Reading better** | Reading sessions and a fuller statistics screen (a calendar of your reading, a yearly goal), notes exported to Markdown, and polished 3D books. |
+| **3. More AI, and voice** | Asking about a selected passage, study cards, recommendations checked against Open Library, and reading aloud in English and Spanish. |
+| **4. Further** | OPDS catalogs, widgets, PDF and other formats, Connect on Android, profile pictures from the phone, and a supporter tier. |
 
 ## Privacy
 
 - **No telemetry.** Colophon does not track what you do or send statistics.
 - **No account required.** Colophon Connect is optional, and everything else works without it.
-- **Your data is local.** Your library, progress and notes stay on your device.
+- **Your data is local.** Your library, its collections and tags, your progress and notes stay on your device. Editing a book's details never changes its file.
 - **AI is optional and on your terms.** It uses your own key, kept in the system's secure store, and text is sent only when you ask.
-- **Connect keeps only what it needs.** Your books never leave your device: Connect stores each book's title, author and progress, your reading time per day, your profile and your friends. Profiles are for friends only unless you make yours public. You can export your data or delete the account from the app at any time. The session key is kept in the system's secure store.
-- **Discover asks only while it is open.** It contacts openlibrary.org (and the free libraries' covers) only while you have Discover open, never sends what is in your library, and can be turned off in Settings.
+- **Connect keeps only what it needs.** Your books never leave your device: Connect stores each book's title, author and progress, your reading time per day, your profile (with your favorites, ratings and reviews) and your friends. Profiles are for friends only unless you make yours public. You can export your data or delete the account from the app at any time. The session key is kept in the system's secure store.
+- **Discover asks only while it is open.** It contacts openlibrary.org (and the free libraries' covers) only while you have Discover open, never sends what is in your library, and can be turned off in Settings. Looking a book up in **Edit details** asks Open Library only when you press **Find**.
 - **DRM-free books only.** Colophon does not bypass protections or link to pirate download sites. When you add a book with DRM (Adobe, Readium LCP or Apple), it says which lock the book has and which authorized app opens it, and leaves the book out of the library. For free and legal books we recommend [Standard Ebooks](https://standardebooks.org) and [Project Gutenberg](https://www.gutenberg.org).
 
 ## Download
@@ -113,7 +146,7 @@ Colophon is written in **Rust**, with no browser hidden inside.
 - `crates/colophon-theme`: Material 3 color schemes, reading themes and colors from covers.
 - `crates/colophon-connect-api`: what the app and the Connect server say to each other, and the app's client.
 - `server`: the Colophon Connect server (package `colophon-connect`): a small JSON API over SQLite. See [server/README.md](server/README.md).
-- `spikes/ui-slint`: the Colophon app itself (package `colophon`), built with Slint.
+- `spikes/ui-slint`: the Colophon app itself (package `colophon`), built with Slint. Its Spanish translation is in `spikes/ui-slint/lang`.
 - `spikes/ui-dioxus`: the same app built with Dioxus Native, for comparison.
 - `spikes/ui-common`: what the two share (pages, strings, test data).
 - `spikes/books3d`: the 3D shelf and the page curl.

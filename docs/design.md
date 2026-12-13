@@ -71,23 +71,52 @@ book) a small ribbon drops, stays and goes back up, in a 1.3 s cycle.
 ## Layout
 
 - Wide windows (960 px or more): side menu with the name, Home, Library,
-  Shelf and Measurements, the books you are reading, and Settings at
-  the bottom. The content goes in a rounded panel.
+  Discover and Shelf, the books you are reading, Friends and Statistics
+  when you use Connect, and your account card at the bottom, whose menu
+  holds Settings. The content goes in a rounded panel.
 - Medium windows (600 to 960 px): a column of icons with their names.
 - Phones: navigation bar at the bottom.
-- The library shows the detail next to the grid from 1180 px.
+- The library shows a book's card next to the grid from 1180 px.
+- A book's page opens inside the content panel, so the side menu stays
+  in reach.
 
 ## Home
 
-- Greeting based on the time of day and the name you set in Settings.
+- The date, a greeting based on the time of day and the name you set in
+  Settings, and how many books you have in progress.
 - "Continue reading": the last book you opened, tinted with the color of
-  its cover, with the progress, "Continue" (opens the book growing from
-  the cover) and "See the book".
-- "Also reading": the other started books.
-- "This week": minutes read per day, compared with last week, and the
-  streak of consecutive days.
+  its cover, with the chapter you are in, the progress, the time left,
+  "Continue" (opens the book growing from the cover) and "See the book".
+- Three cards: "This week" (minutes read per day, compared with last
+  week), the streak of consecutive days and the books finished. Without
+  Connect, a card that presents it takes the place of the first two.
+- "Keep reading": the other started books.
+- "Recently added", "Your collections", "From your friends" (with
+  Connect), "Favorites" and "Finished", each shown only when it has
+  something.
+- "Find your next book", a way into Discover.
 
 Reading time is stored only on the device, in a text file in the app's
-cache folder (`reading-journal.txt`): minutes per day, where each book is
+data folder (`reading-journal.txt`): seconds per day, where each book is
 up to, and which one was last. It counts while the reader is open and
 pages are turning; a pause longer than five minutes counts as five.
+
+## Library
+
+- A search box, and filters by status (all, in progress, not started,
+  finished, favorites), by collection and by tag; a picker sorts.
+- A right click on a cover, or its ⋯ button, opens the book's menu. Its
+  parts stand apart with thin lines: reading, the book's details and
+  where it goes, friends, the file, and at the end, in red, what removes
+  something.
+- Edits to a book (title, author, series, description, cover, tags) are
+  Colophon's own and live in `shelves.json`; the EPUB file is not
+  touched.
+
+## A book's page
+
+The cover, title and author over the colors of the cover; the progress,
+the time left and when it was last read; the actions (continue,
+favorite, recommend, read together). Below, what the book is about and
+its subjects, a table of details, its collections and tags, your review,
+and what your friends did with it.
