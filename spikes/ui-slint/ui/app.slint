@@ -17,8 +17,9 @@ import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant } 
 import { Settings, Swatch, SettingsSearch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
+import { Discover, Finds, FoundBook, DiscoverRow, StoreLink } from "discover.slint";
 
-export { Theme, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant }
+export { Theme, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink }
 
 export component App inherits Window {
     title: "Colophon";
@@ -200,8 +201,19 @@ export component App inherits Window {
     changed shelf-calm => { shelf-mode-changed(); }
     changed shelf-style => { shelf-mode-changed(); }
 
+    // Discover: Open Library's catalog, while the reader wants it.
+    in-out property <bool> discover-enabled: true;
+    property <bool> discover-on: tab == 5 && !reading;
+    callback discover-shown(bool);
+    changed discover-on => { discover-shown(discover-on); }
+    changed discover-enabled => {
+        if !discover-enabled && tab == 5 {
+            tab = 4;
+        }
+    }
+
     // Results. Tabs: 0 library, 1 settings, 2 results, 3 the 3D books,
-    // 4 home, where the app starts.
+    // 4 home, where the app starts, 5 discover.
     in-out property <int> tab: 4;
     in property <[ResultLine]> results;
     in property <bool> measuring;
@@ -246,7 +258,10 @@ export component App inherits Window {
 
     // The side menu's places, top to bottom, and the selection that
     // slides between them.
-    property <int> slot: tab == 4 ? 0 : tab == 0 ? 1 : tab == 3 ? 2 : tab == 2 ? (shelf-enabled ? 3 : 2) : -1;
+    property <int> discover-slot: discover-enabled ? 1 : 0;
+    property <int> slot: tab == 4 ? 0 : tab == 0 ? 1 : tab == 5 ? 2
+        : tab == 3 ? 2 + discover-slot
+        : tab == 2 ? 2 + discover-slot + (shelf-enabled ? 1 : 0) : -1;
     property <length> inset-top: root.safe-area-insets.top;
     property <length> inset-bottom: root.safe-area-insets.bottom;
     property <length> inset-left: root.safe-area-insets.left;
@@ -342,6 +357,8 @@ export component App inherits Window {
     changed page-width => { page-area(page-width, page-height); }
     changed page-height => { page-area(page-width, page-height); }
 
+    out property <int> discover-first-visible: discover.first-visible;
+    out property <int> discover-last-visible: discover.last-visible;
     out property <int> first-visible: library.first-visible;
     out property <int> last-visible: library.last-visible;
     changed first-visible => { visible-books(first-visible, last-visible); }
@@ -441,6 +458,8 @@ export component App inherits Window {
             }
         } else if selected >= 0 {
             close-detail();
+        } else if tab == 5 && discover.back() {
+            // Discover went back within itself.
         } else if tab == 1 && settings.back() {
             // Settings went back within itself.
         } else if tab == 3 && shelf-hero-open {
@@ -573,6 +592,14 @@ export component App inherits Window {
                     count: root.library-count;
                     selected: tab == 0;
                     clicked => { tab = 0; }
+                }
+                if discover-enabled: SideItem {
+                    height: nav-item-height;
+                    narrow: !side;
+                    icon: @image-url("icons/discover.svg");
+                    label: @tr("Discover");
+                    selected: tab == 5;
+                    clicked => { tab = 5; }
                 }
                 if shelf-enabled: SideItem {
                     height: nav-item-height;
@@ -766,6 +793,7 @@ export component App inherits Window {
                 reading-font <=> root.reading-font;
                 justify <=> root.justify;
                 page-layout <=> root.page-layout;
+                discover-enabled <=> root.discover-enabled;
                 version: root.version;
                 data-folder: root.data-folder;
                 can-open-folder: root.can-open-folder;
@@ -812,6 +840,14 @@ export component App inherits Window {
                 area-changed(x, y, width, height) => { root.shelf-area(x, y, width, height); }
             }
 
+            discover := Discover {
+                y: rise;
+                opacity: enter;
+                visible: tab == 5;
+                inset-bottom: compact ? 0 : inset-bottom;
+                touch-screen: compact;
+            }
+
             Results {
                 y: rise;
                 opacity: enter;
@@ -851,6 +887,12 @@ export component App inherits Window {
                     label: @tr("Library");
                     selected: tab == 0;
                     clicked => { tab = 0; }
+                }
+                if discover-enabled: NavItem {
+                    icon: @image-url("icons/discover.svg");
+                    label: @tr("Discover");
+                    selected: tab == 5;
+                    clicked => { tab = 5; }
                 }
                 if shelf-enabled: NavItem {
                     icon: @image-url("icons/shelf.svg");

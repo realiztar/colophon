@@ -8,6 +8,7 @@ mod assistant;
 mod bench;
 #[cfg(not(target_os = "android"))]
 mod curl;
+mod discover;
 mod home;
 #[cfg(not(target_os = "android"))]
 mod import;
@@ -231,6 +232,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     connect(&app);
     reading::connect(&app);
     assistant::connect(&app);
+    discover::connect(&app, launch.cache.join("discover"));
     #[cfg(not(target_os = "android"))]
     {
         import::connect(&app);
@@ -392,6 +394,7 @@ fn connect(app: &App) {
             app.set_swatch_names(swatch_names(lang));
             app.set_version(version_text(lang).into());
             refresh_texts(&app);
+            discover::language_changed(&app);
         }
     });
 
@@ -691,6 +694,7 @@ fn library_changed(app: &App) {
     app.set_library_empty(with_state(|s| s.books.is_empty()).unwrap_or(true));
     refresh_texts(app);
     show_covers(app);
+    discover::library_changed(app);
     #[cfg(not(target_os = "android"))]
     shelf::library_changed(app);
 }

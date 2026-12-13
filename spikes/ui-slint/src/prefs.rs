@@ -45,6 +45,7 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("two-pages", (app.get_page_layout() == 1).to_string()),
         ("page-turn", app.get_page_turn().to_string()),
         ("shelf-style", app.get_shelf_style().to_string()),
+        ("discover", app.get_discover_enabled().to_string()),
     ])
 }
 
@@ -95,6 +96,7 @@ pub fn load(app: &App, dir: &Path) -> Option<i32> {
             "two-pages" => bool().into_iter().for_each(|v| app.set_page_layout(i32::from(v))),
             "page-turn" => int().into_iter().for_each(|v| app.set_page_turn(v.clamp(0, 2))),
             "shelf-style" => int().into_iter().for_each(|v| app.set_shelf_style(v.clamp(0, 2))),
+            "discover" => bool().into_iter().for_each(|v| app.set_discover_enabled(v)),
             _ => {}
         }
     }
