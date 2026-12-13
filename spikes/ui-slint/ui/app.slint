@@ -167,6 +167,17 @@ export component App inherits Window {
     in-out property <int> shelf-count;
     in-out property <bool> shelf-parallax: true;
     in property <bool> shelf-hero-open;
+    // The measurements' controls: how many books, the tilt, the numbers.
+    in property <bool> shelf-tools;
+    // The rows: the tops of the ledges, their left end and length, a
+    // book's width, and the height of it all, scrolled by `shelf-scroll`.
+    in property <[length]> shelf-ledges;
+    in property <length> shelf-ledge-x;
+    in property <length> shelf-ledge-width;
+    in property <length> shelf-book-width;
+    in property <length> shelf-content-height;
+    in property <length> shelf-scroll;
+    callback shelf-scrolled(length);
     callback shelf-count-changed(int);
     callback shelf-parallax-changed(bool);
     callback shelf-pointer(length, length);
@@ -524,7 +535,7 @@ export component App inherits Window {
                     height: nav-item-height;
                     narrow: !side;
                     icon: @image-url("icons/shelf.svg");
-                    label: @tr("3D shelf");
+                    label: @tr("Shelf");
                     selected: tab == 3;
                     clicked => { tab = 3; }
                 }
@@ -739,6 +750,15 @@ export component App inherits Window {
                 subtitle: root.shelf-subtitle;
                 count-index <=> root.shelf-count;
                 parallax <=> root.shelf-parallax;
+                tools: root.shelf-tools;
+                empty: root.library-empty;
+                ledges: root.shelf-ledges;
+                ledge-x: root.shelf-ledge-x;
+                ledge-width: root.shelf-ledge-width;
+                book-width: root.shelf-book-width;
+                content-height: root.shelf-content-height;
+                scroll: root.shelf-scroll;
+                scrolled(dy) => { root.shelf-scrolled(dy); }
                 inset-bottom: compact ? 0 : inset-bottom;
                 count-changed(index) => { root.shelf-count-changed(index); }
                 parallax-changed(on) => { root.shelf-parallax-changed(on); }

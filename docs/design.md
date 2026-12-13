@@ -71,7 +71,7 @@ book) a small ribbon drops, stays and goes back up, in a 1.3 s cycle.
 ## Layout
 
 - Wide windows (960 px or more): side menu with the name, Home, Library,
-  3D shelf and Measurements, the books you are reading, and Settings at
+  Shelf and Measurements, the books you are reading, and Settings at
   the bottom. The content goes in a rounded panel.
 - Medium windows (600 to 960 px): a column of icons with their names.
 - Phones: navigation bar at the bottom.

@@ -129,9 +129,6 @@ msgstr "Pasá el puntero sobre los libros y hacé clic en uno para abrirlo."
 msgid "Curl"
 msgstr "Curvar"
 
-msgid "Books"
-msgstr "Libros"
-
 msgid "In 3D"
 msgstr "En 3D"
 
@@ -150,8 +147,8 @@ msgstr "Buscar actualizaciones"
 msgid "Home"
 msgstr "Inicio"
 
-msgid "3D shelf"
-msgstr "Estante 3D"
+msgid "Shelf"
+msgstr "Estante"
 
 msgid "Measurements"
 msgstr "Mediciones"
@@ -530,3 +527,9 @@ msgstr "Hecho con"
 
 msgid "No setting matches “{}”."
 msgstr "Ningún ajuste coincide con «{}»."
+
+msgid "Your shelf is empty"
+msgstr "Tu estante está vacío"
+
+msgid "Books you add to the library stand here."
+msgstr "Los libros que sumes a la biblioteca se paran acá."

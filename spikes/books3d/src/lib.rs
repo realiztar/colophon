@@ -34,6 +34,9 @@ pub struct Book {
     /// Turn about the horizontal axis: positive brings the head (the top)
     /// toward the viewer.
     pub pitch: f32,
+    /// Turn in the plane of the cover, about its centre: positive turns it
+    /// clockwise on the target.
+    pub roll: f32,
     /// How far the front cover is open, in radians: 0 closed, π flat.
     pub open: f32,
     /// How far the book rises toward the viewer, in pixels.
@@ -50,6 +53,7 @@ impl Default for Book {
             size: [120.0, 180.0, 24.0],
             yaw: 0.0,
             pitch: 0.0,
+            roll: 0.0,
             open: 0.0,
             lift: 0.0,
             opacity: 1.0,
@@ -121,19 +125,23 @@ struct Instance {
 
 impl Instance {
     fn new(book: &Book) -> Instance {
-        // Pitch first, then yaw. Book space: x right, y down, z toward the
-        // viewer.
+        // Roll first, then pitch, then yaw. Book space: x right, y down, z
+        // toward the viewer.
         let (sy, cy) = book.yaw.sin_cos();
         let (sp, cp) = book.pitch.sin_cos();
+        let (sr, cr) = book.roll.sin_cos();
         // Yaw: z' = -x sin + z cos, so the spine (x < 0) comes forward.
         // Pitch: z' = -y sin + z cos, so the head (y < 0) comes forward.
-        let yaw = [[cy, 0.0, -sy], [0.0, 1.0, 0.0], [sy, 0.0, cy]];
-        let pitch = [[1.0, 0.0, 0.0], [0.0, cp, -sp], [0.0, sp, cp]];
-        let column = |c: usize| -> [f32; 3] {
-            // (yaw × pitch) column c = yaw × (pitch column c)
-            let p = pitch[c];
-            std::array::from_fn(|row| (0..3).map(|k| yaw[k][row] * p[k]).sum())
+        // Roll: y' = x sin + y cos, clockwise with y down.
+        // Rows of each matrix.
+        let yaw = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
+        let pitch = [[1.0, 0.0, 0.0], [0.0, cp, sp], [0.0, -sp, cp]];
+        let roll = [[cr, -sr, 0.0], [sr, cr, 0.0], [0.0, 0.0, 1.0]];
+        let product = |a: [[f32; 3]; 3], b: [[f32; 3]; 3]| -> [[f32; 3]; 3] {
+            std::array::from_fn(|r| std::array::from_fn(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum()))
         };
+        let m = product(yaw, product(pitch, roll));
+        let column = |c: usize| -> [f32; 3] { std::array::from_fn(|r| m[r][c]) };
         Instance {
             center: book.center,
             size: book.size,
@@ -612,14 +620,11 @@ impl Renderer {
         let [x, y, z] = scene.light;
         let length = (x * x + y * y + z * z).sqrt().max(1e-6);
         let light = [x / length, y / length, z / length];
-        // A cover facing the viewer gets this much light: the shader divides
-        // by it, so at rest the art shows as it is.
-        let rest = 0.55 + 0.45 * light[2].max(0.0);
         let globals = Globals {
             viewport: [width as f32, height as f32],
             eye: scene.eye.max(1.0),
             shared_eye: scene.shared_eye,
-            light: [light[0], light[1], light[2], rest],
+            light: [light[0], light[1], light[2], 0.0],
             shadow: [scene.shadow, scene.softness, mesh::BOARD, 0.0],
         };
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));

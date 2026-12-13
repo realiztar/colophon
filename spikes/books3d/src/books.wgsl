@@ -12,8 +12,7 @@ struct Globals {
     // 0: each book seen from in front of it; 1: all from the viewport's
     // centre, like a photograph of a shelf.
     shared_eye: f32,
-    // Toward the light, normalised; w: the light a cover gets at rest, so
-    // a book at rest shows its cover as it is.
+    // Toward the light, normalised; w: unused.
     light: vec4<f32>,
     // x: shadow strength, y: softness, z: board, w: unused.
     shadow: vec4<f32>,
@@ -23,8 +22,12 @@ struct Globals {
 @group(0) @binding(1) var covers: texture_2d_array<f32>;
 @group(0) @binding(2) var cover_sampler: sampler;
 
-const AMBIENT: f32 = 0.55;
-const DIFFUSE: f32 = 0.45;
+// The room's light is a little cool,
+// the lamp's warm: lit faces warm up, faces turned away cool down.
+const AMBIENT: f32 = 0.45;
+const DIFFUSE: f32 = 0.55;
+const AMBIENT_TINT: vec3<f32> = vec3<f32>(0.97, 0.98, 1.0);
+const LAMP_TINT: vec3<f32> = vec3<f32>(1.0, 0.95, 0.86);
 
 struct Instance {
     // The centre of the book at rest, in pixels.
@@ -73,6 +76,9 @@ struct BookOut {
     @location(4) @interpolate(flat) opacity: f32,
     // Position across the thickness, in pixels: the lines of the pages.
     @location(5) depth_px: f32,
+    // Toward the eye, for the gloss: it moves across a cover as the book
+    // turns, and differs from book to book along the shelf.
+    @location(6) view: vec3<f32>,
 };
 
 @vertex
@@ -108,6 +114,8 @@ fn vs_book(
     out.layer = i32(i.params.w);
     out.opacity = i.params.z;
     out.depth_px = position.z * i.size.z;
+    let origin = mix(i.center, globals.viewport * 0.5, globals.shared_eye);
+    out.view = vec3<f32>(origin - (i.center + p.xy), globals.eye - p.z);
     return out;
 }
 
@@ -121,7 +129,7 @@ fn fs_book(in: BookOut) -> @location(0) vec4<f32> {
     var gloss = 0.0;
     switch in.material {
         case 0u: {
-            gloss = 0.06;
+            gloss = 1.0;
         }
         case 1u: {
             albedo = art * 0.8;
@@ -141,7 +149,7 @@ fn fs_book(in: BookOut) -> @location(0) vec4<f32> {
         }
         case 5u: {
             albedo = art * 0.9;
-            gloss = 0.04;
+            gloss = 0.6;
         }
         case 6u: {
             // The smallest mip level: the cover's average colour.
@@ -152,10 +160,15 @@ fn fs_book(in: BookOut) -> @location(0) vec4<f32> {
 
     let n = normalize(in.normal);
     let l = globals.light.xyz;
-    let light = (AMBIENT + DIFFUSE * max(dot(n, l), 0.0)) / globals.light.w;
-    let half_way = normalize(l + vec3<f32>(0.0, 0.0, 1.0));
-    let shine = pow(max(dot(n, half_way), 0.0), 40.0) * gloss;
-    let color = min(albedo * light + vec3<f32>(shine), vec3<f32>(1.0));
+    // Divided by what a cover facing the viewer gets, colour by colour: at
+    // rest the art shows as it is, and turning it warms or cools it.
+    let rest = AMBIENT * AMBIENT_TINT + DIFFUSE * max(l.z, 0.0) * LAMP_TINT;
+    let light = (AMBIENT * AMBIENT_TINT + DIFFUSE * max(dot(n, l), 0.0) * LAMP_TINT) / rest;
+    let half_way = normalize(l + normalize(in.view));
+    let facing = max(dot(n, half_way), 0.0);
+    // A laminated jacket: a broad sheen and a tighter highlight.
+    let shine = (0.05 * pow(facing, 16.0) + 0.14 * pow(facing, 70.0)) * gloss;
+    let color = min(albedo * light + shine * LAMP_TINT, vec3<f32>(1.0));
     // Premultiplied alpha.
     return vec4<f32>(color * in.opacity, in.opacity);
 }

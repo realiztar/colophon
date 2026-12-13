@@ -1,16 +1,19 @@
-//! Experiment D in the app: the library's first books as hardcovers in 3D.
+//! The shelf: the library's books as hardcovers in 3D, standing in rows on
+//! wooden ledges, seen from the middle of the screen as in a photograph,
+//! so the books at the sides show their edges. Many books scroll.
 //!
 //! The `books3d` spike draws them with the device Slint renders with, into
-//! a texture that the shelf screen shows as an image; desktop only, for
-//! now. The books follow the pointer: the one under it rises and tilts
-//! toward it, and with "tilt them all" the others lean toward it too. A
-//! click opens a book: it comes to the middle, its cover swings open, and
-//! a book the reader can open goes on to the reader.
+//! a transparent texture over the wall and ledges the screen draws itself;
+//! desktop only, for now. The books follow the pointer: the one under it
+//! rises and tilts toward it, and the others lean toward it too. A click
+//! opens a book: it comes to the middle, its cover swings open, and it goes
+//! on to the reader. The measurements' books keep their own controls: how
+//! many, the tilt, the numbers.
 //!
-//! When 3D will not do, the same books lie flat in the same grid, with
-//! shadows, and Slint draws them: without a wgpu device, with reduce
-//! motion or battery saver, when the setting says so, or, on automatic,
-//! when the 3D books run slow.
+//! When 3D will not do, the same books stand flat on the same ledges, and
+//! Slint draws them: without a wgpu device, with reduce motion or battery
+//! saver, when the setting says so, or, on automatic, when the 3D books run
+//! slow.
 
 use std::cell::RefCell;
 use std::f32::consts::PI;
@@ -28,15 +31,23 @@ use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecM
 use crate::ui::{App, FlatBook, Theme};
 use crate::with_state;
 
-/// How many books the screen offers.
+/// How many books the measurements offer.
 pub const COUNTS: [usize; 3] = [12, 30, 100];
+
+/// The most books a reader's own shelf holds: their covers stay near 40 MB.
+const MOST: usize = 200;
+
+/// How far the eye stands from the books, as a part of the area's longer
+/// side: near enough that the books at the sides show their edges.
+const EYE: f32 = 1.2;
 
 /// Covers of fewer books are sharper: the memory stays near 30 MB.
 fn cover_size(count: usize) -> [u32; 2] {
     match count {
         0..=12 => [320, 480],
         13..=30 => [256, 384],
-        _ => [192, 288],
+        31..=100 => [192, 288],
+        _ => [160, 240],
     }
 }
 
@@ -166,6 +177,8 @@ struct Shelf {
     area: [f32; 2],
     origin: [f32; 2],
     pointer: Option<[f32; 2]>,
+    /// How far the shelf is scrolled down, in logical pixels.
+    scroll: Spring,
     parallax: bool,
     hero: Option<Hero>,
     shown: bool,
@@ -187,6 +200,10 @@ struct Shelf {
     /// The measurements show the books flat (`Some(true)`) or in 3D,
     /// whatever the setting, reduce motion or battery saver say.
     forced: Option<bool>,
+    /// The reader's own library, not the measurements' books.
+    real: bool,
+    /// The tops of the ledges, for the screen to draw.
+    ledges: Rc<VecModel<f32>>,
 }
 
 /// The book that opens: it comes to the middle and its cover swings open.
@@ -232,6 +249,7 @@ impl Spring {
 struct Motion {
     yaw: Spring,
     pitch: Spring,
+    roll: Spring,
     lift: Spring,
     /// 0 before its cover arrives, 1 in place: books drop in.
     appear: Spring,
@@ -245,6 +263,9 @@ struct Motion {
     dim: Spring,
     /// Of the cover's width.
     thickness: f32,
+    /// How it stands at rest: no two books quite alike.
+    rest_yaw: f32,
+    rest_roll: f32,
     /// A book the reader can open.
     real: bool,
 }
@@ -252,20 +273,29 @@ struct Motion {
 impl Motion {
     fn new(index: usize, real: bool) -> Motion {
         // Books of different thickness, the same on every start.
-        let jitter = (index as u32).wrapping_mul(2_654_435_761) % 1000;
+        let hash = |salt: u32| {
+            let h = (index as u32 ^ salt).wrapping_mul(2_654_435_761);
+            (h >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let (rest_yaw, rest_roll) = (0.22 * (hash(0x9e37) - 0.5), 0.022 * (hash(0x85eb) - 0.5));
         Motion {
             grow: Spring::at(1.0),
-            thickness: 0.15 + 0.09 * jitter as f32 / 1000.0,
+            thickness: 0.19 + 0.12 * hash(0),
+            yaw: Spring::at(rest_yaw),
+            roll: Spring::at(rest_roll),
+            rest_yaw,
+            rest_roll,
             real,
             ..Motion::default()
         }
     }
 
-    fn springs(&mut self) -> [(&mut Spring, f32, f32); 9] {
+    fn springs(&mut self) -> [(&mut Spring, f32, f32); 10] {
         // (spring, stiffness, damping): lively, with a little overshoot.
         [
             (&mut self.yaw, 220.0, 20.0),
             (&mut self.pitch, 220.0, 20.0),
+            (&mut self.roll, 220.0, 20.0),
             (&mut self.lift, 260.0, 22.0),
             (&mut self.appear, 140.0, 14.0),
             (&mut self.dx, 120.0, 20.0),
@@ -281,43 +311,70 @@ impl Motion {
     }
 }
 
-/// Where the books stand, in logical pixels.
+/// Where the books stand, in logical pixels of the shelf's content: rows
+/// of books on wooden ledges, scrolled when they do not all fit.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Layout {
     /// Cover width; the height is 1.5 times it.
     width: f32,
     centers: Vec<[f32; 2]>,
+    /// The tops of the ledges, where the books stand.
+    ledges: Vec<f32>,
+    /// The ledges' left end and length.
+    span: [f32; 2],
+    /// All of it, ledges included.
+    height: f32,
 }
 
-/// A grid with the biggest books that fit `area`.
+/// The smallest a book gets before the shelf scrolls instead.
+const SMALLEST: f32 = 104.0;
+
+/// Rows of the biggest books that fit `area`; or, when they would come out
+/// small, books of a comfortable size in rows that scroll.
 fn layout(count: usize, area: [f32; 2]) -> Layout {
     let [w, h] = area;
     if count == 0 || w < 1.0 || h < 1.0 {
         return Layout::default();
     }
-    // Margins and gaps, as parts of a cover's width.
-    let pad = 24.0;
-    let (gap_x, gap_y) = (0.34, 0.3);
+    // Margins and gaps, as parts of a cover's width; a row's height takes
+    // in its ledge.
+    let pad = if w < 600.0 { 20.0 } else { 36.0 };
+    let (gap_x, row) = (0.3, 1.5 + 0.5);
     let fit = |columns: usize| {
         let rows = count.div_ceil(columns) as f32;
         let columns = columns as f32;
         let by_width = (w - 2.0 * pad) / (columns + (columns - 1.0) * gap_x);
-        let by_height = (h - 2.0 * pad) / (rows * 1.5 + (rows - 1.0) * gap_y);
+        let by_height = (h - 2.0 * pad) / (rows * row);
         by_width.min(by_height)
     };
-    let columns = (1..=count).max_by(|&a, &b| fit(a).total_cmp(&fit(b))).unwrap_or(1);
-    let width = fit(columns).max(1.0);
+    let all = (1..=count).max_by(|&a, &b| fit(a).total_cmp(&fit(b))).unwrap_or(1);
+    let (columns, width) = if fit(all) >= SMALLEST.min(w / 2.6) {
+        (all, fit(all))
+    } else {
+        // As many columns of books near the comfortable size as fit.
+        let size = (w / 7.0).clamp(SMALLEST, 160.0);
+        let columns = (((w - 2.0 * pad) / size + gap_x) / (1.0 + gap_x)).floor().max(1.0) as usize;
+        let columns = columns.min(count);
+        let c = columns as f32;
+        (columns, ((w - 2.0 * pad) / (c + (c - 1.0) * gap_x)).min(size * 1.25))
+    };
+    let width = width.max(1.0);
     let rows = count.div_ceil(columns);
-    let step = [width * (1.0 + gap_x), width * (1.5 + gap_y)];
-    let grid = [columns as f32 * step[0] - width * gap_x, rows as f32 * step[1] - width * gap_y];
-    let origin = [(w - grid[0] + width) / 2.0, (h - grid[1] + width * 1.5) / 2.0];
+    let step = [width * (1.0 + gap_x), width * row];
+    let grid = [columns as f32 * step[0] - width * gap_x, rows as f32 * step[1]];
+    let height = grid[1].max(h - 2.0 * pad) + 2.0 * pad;
+    let origin = [(w - grid[0] + width) / 2.0, (height - grid[1]) / 2.0 + width * 0.9];
     let centers = (0..count)
         .map(|i| [origin[0] + (i % columns) as f32 * step[0], origin[1] + (i / columns) as f32 * step[1]])
         .collect();
-    Layout { width, centers }
+    let ledges = (0..rows).map(|r| origin[1] + r as f32 * step[1] + width * 0.75).collect();
+    let reach = width * 0.45;
+    let span = [origin[0] - width / 2.0 - reach, grid[0] + 2.0 * reach];
+    Layout { width, centers, ledges, span, height }
 }
 
-/// The book whose cover, at rest, is under `point`.
+/// The book whose cover, at rest, is under `point`, in the content's
+/// coordinates.
 fn book_at(layout: &Layout, point: [f32; 2]) -> Option<usize> {
     let half = [layout.width / 2.0, layout.width * 0.75];
     layout
@@ -336,6 +393,8 @@ struct Frame {
     read: Option<usize>,
     /// On automatic, the books just turned out too slow in 3D.
     slow: bool,
+    /// Where the books were drawn scrolled to: the ledges follow.
+    scroll: f32,
 }
 
 impl Shelf {
@@ -350,6 +409,7 @@ impl Shelf {
             })
             .collect();
         self.layout = layout(count, self.area);
+        self.scroll = Spring::default();
         self.dirty = true;
         self.covers_wanted = true;
         self.pace.reset();
@@ -386,19 +446,39 @@ impl Shelf {
         }
     }
 
+    /// Furthest the shelf scrolls.
+    fn most_scroll(&self) -> f32 {
+        (self.layout.height - self.area[1]).max(0.0)
+    }
+
+    /// Where book `index` stands at rest in the area, scrolled.
+    fn center(&self, index: usize) -> Option<[f32; 2]> {
+        let c = self.layout.centers.get(index)?;
+        Some([c[0], c[1] - self.scroll.value])
+    }
+
     /// Where open book `index` lies, both pages of the spread, in logical
     /// pixels of the window (x, y, width, height): the reader grows out of
-    /// it. Nearer as it lifts, as the renderer draws it.
+    /// it. Nearer as it lifts, as the renderer draws it, and seen from the
+    /// middle of the area.
     fn spread(&self, index: usize) -> Option<[f32; 4]> {
         let m = self.books.get(index)?;
-        let c = self.layout.centers.get(index)?;
+        let c = self.center(index)?;
         let w = self.layout.width * m.grow.value;
-        let eye = 2.5 * self.area[0].max(self.area[1]);
+        let eye = EYE * self.area[0].max(self.area[1]);
         let near = eye / (eye - m.lift.value - 0.5 * m.thickness * w).max(1.0);
-        let (cx, cy) = (self.origin[0] + c[0] + m.dx.value, self.origin[1] + c[1] + m.dy.value);
+        let (cx, cy) = (c[0] + m.dx.value, c[1] + m.dy.value);
+        let middle = [self.area[0] / 2.0, self.area[1] / 2.0];
+        let at = |x: f32, y: f32| {
+            [
+                self.origin[0] + middle[0] + (x - middle[0]) * near,
+                self.origin[1] + middle[1] + (y - middle[1]) * near,
+            ]
+        };
         // The front board lies open to the left of the spine.
-        let (left, top) = (cx - 1.5 * w * near, cy - 0.75 * w * near);
-        Some([left, top, 2.0 * w * near, 1.5 * w * near])
+        let [left, top] = at(cx - 1.5 * w, cy - 0.75 * w);
+        let [right, bottom] = at(cx + 0.5 * w, cy + 0.75 * w);
+        Some([left, top, right - left, bottom - top])
     }
 
     /// Where flat book `index` lies, risen as it opens, in logical pixels
@@ -407,7 +487,7 @@ impl Shelf {
         let row = self.flat_books.row_data(index)?;
         let (w, h) = (row.width * 1.1, row.height * 1.1);
         let x = self.origin[0] + row.x - (w - row.width) / 2.0;
-        let y = self.origin[1] + row.y - (h - row.height) / 2.0;
+        let y = self.origin[1] + row.y - self.scroll.target - (h - row.height) / 2.0;
         Some(([x, y, w, h], row.cover))
     }
 
@@ -423,28 +503,30 @@ impl Shelf {
     /// Sets each spring's target from the pointer and the hero.
     fn aim(&mut self, now: Instant, reduce_motion: bool) {
         let layout = &self.layout;
+        let scroll = self.scroll.value;
         let hovered = match self.hero {
-            None => self.pointer.and_then(|p| book_at(layout, p)),
+            None => self.pointer.and_then(|p| book_at(layout, [p[0], p[1] + scroll])),
             Some(_) => None,
         };
         let [area_w, area_h] = self.area;
         for (i, m) in self.books.iter_mut().enumerate() {
-            let Some(&center) = layout.centers.get(i) else { continue };
+            let Some(&[cx, cy]) = layout.centers.get(i) else { continue };
+            let center = [cx, cy - scroll];
             if m.appear_at.is_some_and(|at| at <= now) {
                 m.appear.target = 1.0;
             }
             let hero = self.hero.filter(|h| h.index == i);
-            let (mut yaw, mut pitch, mut lift) = (0.0, 0.0, 0.0);
+            let (mut yaw, mut pitch, mut roll, mut lift) = (m.rest_yaw, 0.0, m.rest_roll, 0.0);
             match (self.pointer, self.hero) {
                 (Some(p), None) if hovered == Some(i) => {
                     let dx = ((p[0] - center[0]) / (layout.width * 0.5)).clamp(-1.0, 1.0);
                     let dy = ((p[1] - center[1]) / (layout.width * 0.75)).clamp(-1.0, 1.0);
-                    (yaw, pitch, lift) = (0.42 * dx, 0.3 * dy, 0.25 * layout.width);
+                    (yaw, pitch, roll, lift) = (0.42 * dx, 0.3 * dy, 0.0, 0.25 * layout.width);
                 }
                 (Some(p), None) if self.parallax && !reduce_motion => {
                     let dx = ((p[0] - center[0]) / (area_w * 0.5)).clamp(-1.0, 1.0);
                     let dy = ((p[1] - center[1]) / (area_h * 0.5)).clamp(-1.0, 1.0);
-                    (yaw, pitch) = (0.2 * dx, 0.16 * dy);
+                    (yaw, pitch) = (yaw + 0.2 * dx, pitch + 0.16 * dy);
                 }
                 _ => {}
             }
@@ -463,7 +545,7 @@ impl Shelf {
                     m.dy.target = area_h / 2.0 - center[1];
                     // Above every other book, its own thickness included.
                     lift = m.thickness * layout.width * (grow + 1.0) * 0.5 + layout.width * 0.4;
-                    (yaw, pitch) = (0.0, 0.06);
+                    (yaw, pitch, roll) = (0.0, 0.06, 0.0);
                 }
                 _ => {
                     m.grow.target = 1.0;
@@ -474,6 +556,7 @@ impl Shelf {
             }
             m.yaw.target = yaw;
             m.pitch.target = pitch;
+            m.roll.target = roll;
             m.lift.target = lift;
         }
     }
@@ -481,6 +564,20 @@ impl Shelf {
     /// Moves every book `dt` on; true while something still moves.
     fn step(&mut self, dt: f32, reduce_motion: bool) -> bool {
         let mut moving = false;
+        if reduce_motion {
+            self.scroll.snap();
+        } else {
+            let steps = (dt / (1.0 / 240.0)).ceil().max(1.0);
+            for _ in 0..steps as usize {
+                // Critically damped: no bounce past the end.
+                self.scroll.step(dt / steps, 320.0, 36.0);
+            }
+            if self.scroll.settled(0.2) {
+                self.scroll.snap();
+            } else {
+                moving = true;
+            }
+        }
         for m in &mut self.books {
             if reduce_motion {
                 for (s, ..) in m.springs() {
@@ -503,6 +600,7 @@ impl Shelf {
     /// The books as the renderer takes them, in physical pixels.
     fn books(&self, scale: f32) -> Vec<Book> {
         let w = self.layout.width;
+        let scroll = self.scroll.value;
         let mut books: Vec<Book> = self
             .books
             .iter()
@@ -513,10 +611,11 @@ impl Shelf {
                 let appear = m.appear.value;
                 let grow = m.grow.value;
                 Book {
-                    center: [(c[0] + m.dx.value) * scale, (c[1] + m.dy.value) * scale],
+                    center: [(c[0] + m.dx.value) * scale, (c[1] - scroll + m.dy.value) * scale],
                     size: [w * grow * scale, w * 1.5 * grow * scale, w * m.thickness * grow * scale],
                     yaw: m.yaw.value,
                     pitch: m.pitch.value,
+                    roll: m.roll.value,
                     open: m.open.value.max(0.0),
                     // Dropping in from above.
                     lift: (m.lift.value + (1.0 - appear) * w * 0.8) * scale,
@@ -535,14 +634,7 @@ impl Shelf {
         books
     }
 
-    fn frame(
-        &mut self,
-        now: Instant,
-        scale: f32,
-        clear: [f64; 4],
-        reduce_motion: bool,
-        spanish: bool,
-    ) -> Frame {
+    fn frame(&mut self, now: Instant, scale: f32, reduce_motion: bool, spanish: bool) -> Frame {
         let mut out = Frame::default();
         if !self.shown
             || self.gpu.is_none()
@@ -586,7 +678,17 @@ impl Shelf {
         let started = Instant::now();
         let size = [(self.area[0] * scale).round() as u32, (self.area[1] * scale).round() as u32];
         let books = self.books(scale);
-        let scene = Scene { eye: 2.5 * size[0].max(size[1]) as f32, clear, ..Scene::default() };
+        // Seen from the middle of the area, as a photograph of a shelf: the
+        // books at the sides show their edges. Transparent: the screen draws
+        // the wall and the ledges under them.
+        let scene = Scene {
+            eye: EYE * size[0].max(size[1]) as f32,
+            shared_eye: 1.0,
+            shadow: 1.8,
+            softness: 1.2,
+            clear: [0.0; 4],
+            ..Scene::default()
+        };
         let gpu = self.gpu.as_mut().expect("checked above");
         let slot = gpu.next;
         let texture = match &gpu.textures[slot] {
@@ -608,6 +710,7 @@ impl Shelf {
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         gpu.renderer.render(&view, size[0], size[1], &books, &scene);
+        out.scroll = self.scroll.value;
         gpu.next = 1 - slot;
         match slint::Image::try_from(texture) {
             Ok(image) => out.image = Some(image),
@@ -698,16 +801,14 @@ pub fn before_rendering(app: &App) {
     }
     let now = Instant::now();
     let theme = app.global::<Theme>();
-    let surface = theme.get_s().surface;
-    let clear = [surface.red(), surface.green(), surface.blue()].map(|c| f64::from(c) / 255.0);
-    let clear = [clear[0], clear[1], clear[2], 1.0];
     let reduce_motion = theme.get_reduce_motion();
     let spanish = with_state(|s| s.lang.is_spanish()).unwrap_or(true);
     let scale = app.window().scale_factor();
     load_covers(app);
-    let frame = SHELF.with(|shelf| shelf.borrow_mut().frame(now, scale, clear, reduce_motion, spanish));
+    let frame = SHELF.with(|shelf| shelf.borrow_mut().frame(now, scale, reduce_motion, spanish));
     if let Some(image) = frame.image {
         app.set_shelf_image(image);
+        app.set_shelf_scroll(frame.scroll);
     }
     if let Some(stats) = frame.stats {
         app.set_shelf_stats(stats.into());
@@ -775,15 +876,39 @@ pub fn update_style(app: &App) {
 
 pub fn connect(app: &App) {
     app.set_shelf_enabled(true);
+    let real = !app.get_test_library();
     SHELF.with(|shelf| {
         let mut shelf = shelf.borrow_mut();
-        shelf.parallax = app.get_shelf_parallax();
+        shelf.real = real;
+        // The reader's own shelf: every book leans toward the pointer.
+        shelf.parallax = real || app.get_shelf_parallax();
         let index = app.get_shelf_count().clamp(0, COUNTS.len() as i32 - 1) as usize;
-        shelf.set_count(COUNTS[index]);
+        shelf.set_count(if real { MOST } else { COUNTS[index] });
         app.set_shelf_flat_books(ModelRc::from(shelf.flat_books.clone()));
+        app.set_shelf_ledges(ModelRc::from(shelf.ledges.clone()));
     });
+    app.set_shelf_tools(!real);
+    sync_layout(app);
     update_style(app);
     update_texts(app);
+
+    let weak = app.as_weak();
+    app.on_shelf_scrolled(move |dy| {
+        let flat = SHELF.with(|shelf| {
+            let mut shelf = shelf.borrow_mut();
+            let most = shelf.most_scroll();
+            shelf.scroll.target = (shelf.scroll.target + dy).clamp(0.0, most);
+            // Flat, the screen moves the books itself.
+            shelf.flat.is_some().then_some(shelf.scroll.target)
+        });
+        if let Some(to) = flat {
+            SHELF.with(|shelf| shelf.borrow_mut().scroll.snap());
+            if let Some(app) = weak.upgrade() {
+                app.set_shelf_scroll(to);
+            }
+        }
+        changed(&weak, |_| {});
+    });
 
     let weak = app.as_weak();
     app.on_shelf_mode_changed(move || {
@@ -820,7 +945,8 @@ pub fn connect(app: &App) {
     app.on_shelf_clicked(move |x, y| {
         changed(&weak, |shelf| {
             shelf.pointer = Some([x, y]);
-            click(shelf, book_at(&shelf.layout, [x, y]));
+            let scroll = shelf.scroll.value;
+            click(shelf, book_at(&shelf.layout, [x, y + scroll]));
         });
         sync_hero(&weak);
     });
@@ -830,8 +956,14 @@ pub fn connect(app: &App) {
             shelf.origin = [x, y];
             shelf.area = [width, height];
             shelf.layout = layout(shelf.count, shelf.area);
+            let most = shelf.most_scroll();
+            shelf.scroll.target = shelf.scroll.target.min(most);
+            shelf.scroll.value = shelf.scroll.value.min(most);
             shelf.place_flat_books();
         });
+        if let Some(app) = weak.upgrade() {
+            sync_layout(&app);
+        }
     });
     let weak = app.as_weak();
     app.on_shelf_shown(move |shown| {
@@ -854,6 +986,23 @@ pub fn connect(app: &App) {
         });
         sync_hero(&weak);
     });
+}
+
+/// Tells the screen where the ledges are, and how far it scrolls.
+fn sync_layout(app: &App) {
+    let (span, width, height, scroll) = SHELF.with(|shelf| {
+        let shelf = shelf.borrow();
+        let ledges: Vec<f32> = shelf.layout.ledges.clone();
+        if shelf.ledges.iter().ne(ledges.iter().copied()) {
+            shelf.ledges.set_vec(ledges);
+        }
+        (shelf.layout.span, shelf.layout.width, shelf.layout.height, shelf.scroll.value)
+    });
+    app.set_shelf_ledge_x(span[0]);
+    app.set_shelf_ledge_width(span[1]);
+    app.set_shelf_book_width(width);
+    app.set_shelf_content_height(height);
+    app.set_shelf_scroll(scroll);
 }
 
 /// Changes the shelf, then asks for a frame.
@@ -926,7 +1075,13 @@ pub fn reader_closed(app: &App) {
 
 pub fn set_count(app: &App, index: usize) {
     app.set_shelf_count(index as i32);
-    SHELF.with(|shelf| shelf.borrow_mut().set_count(COUNTS[index]));
+    SHELF.with(|shelf| {
+        let mut shelf = shelf.borrow_mut();
+        let count = if shelf.real { MOST } else { COUNTS[index] };
+        shelf.set_count(count);
+    });
+    sync_layout(app);
+    update_texts(app);
     app.set_shelf_hero_open(false);
     app.set_shelf_flat_hover(-1);
     app.set_shelf_flat_opening(-1);
@@ -1080,11 +1235,33 @@ fn hinge_shade(t: f32) -> (f32, f32) {
 /// The texts of the screen, in the current language.
 pub fn update_texts(app: &App) {
     let spanish = with_state(|s| s.lang.is_spanish()).unwrap_or(true);
-    let (adapter, on_cpu, flat) = SHELF.with(|shelf| {
+    let (adapter, on_cpu, flat, real, count) = SHELF.with(|shelf| {
         let shelf = shelf.borrow();
-        (shelf.adapter.clone(), shelf.on_cpu, shelf.flat)
+        (shelf.adapter.clone(), shelf.on_cpu, shelf.flat, shelf.real, shelf.count)
     });
     let t = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+    if real {
+        // The reader's shelf: how many books, and why they lie flat only
+        // when the reader did not choose it.
+        let books = match (count, spanish) {
+            (0, _) => String::new(),
+            (1, true) => "1 libro".to_string(),
+            (1, false) => "1 book".to_string(),
+            (n, true) => format!("{n} libros"),
+            (n, false) => format!("{n} books"),
+        };
+        let why = match flat {
+            Some(Flat::NoGpu) => {
+                t("planos: no hay placa de video disponible", "flat: no graphics card available")
+            }
+            Some(Flat::Slow(_)) => t("planos: en 3D iban lentos", "flat: they ran slow in 3D"),
+            Some(Flat::BatterySaver) => t("planos mientras ahorra batería", "flat while saving battery"),
+            _ => String::new(),
+        };
+        let subtitle = [books, why].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        app.set_shelf_subtitle(subtitle.into());
+        return;
+    }
     let subtitle = match flat {
         None if on_cpu => format!(
             "{adapter} · {}",
@@ -1189,25 +1366,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_grid_fits_the_area() {
-        for (count, area) in
-            [(12, [900.0, 600.0]), (30, [900.0, 600.0]), (100, [1200.0, 800.0]), (12, [360.0, 640.0])]
-        {
+    fn the_rows_fit_the_width_and_scroll_when_tall() {
+        for (count, area) in [
+            (12, [900.0, 600.0]),
+            (30, [900.0, 600.0]),
+            (100, [1200.0, 800.0]),
+            (12, [360.0, 640.0]),
+            (200, [900.0, 600.0]),
+        ] {
             let l = layout(count, area);
             assert_eq!(l.centers.len(), count);
+            assert!(l.height >= area[1], "{count} {area:?}");
             for c in &l.centers {
                 assert!(
                     c[0] - l.width / 2.0 >= 0.0 && c[0] + l.width / 2.0 <= area[0],
                     "{count} {area:?} {c:?}"
                 );
                 assert!(
-                    c[1] - l.width * 0.75 >= 0.0 && c[1] + l.width * 0.75 <= area[1],
+                    c[1] - l.width * 0.75 >= 0.0 && c[1] + l.width * 0.75 <= l.height,
                     "{count} {area:?} {c:?}"
                 );
+                // Every book stands on a ledge.
+                assert!(l.ledges.iter().any(|y| (y - (c[1] + l.width * 0.75)).abs() < 0.01));
             }
+            // Books never get tiny: the shelf scrolls instead.
+            assert!(l.width >= SMALLEST.min(area[0] / 2.6) - 0.01, "{count} {area:?} {}", l.width);
         }
-        // More books, smaller.
-        assert!(layout(100, [900.0, 600.0]).width < layout(12, [900.0, 600.0]).width);
+        // A few books fit at once; many scroll.
+        assert_eq!(layout(12, [900.0, 600.0]).height, 600.0);
+        assert!(layout(200, [900.0, 600.0]).height > 600.0);
     }
 
     #[test]

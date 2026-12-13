@@ -53,6 +53,16 @@ component FlatCover inherits Rectangle {
         drop-shadow-offset-x: 1px + (rise - 1) * 80px;
         drop-shadow-offset-y: 3px + (rise - 1) * 180px;
 
+        // The pages' edge, to the right: a book, not a card.
+        Rectangle {
+            x: max(2px, parent.width * 0.03);
+            y: max(1px, parent.width * 0.018);
+            width: parent.width;
+            height: parent.height - 2 * self.y;
+            border-radius: 2px;
+            background: @linear-gradient(90deg, #ebe3d3 85%, #c7bba4 100%);
+            opacity: appear;
+        }
         Image {
             width: parent.width;
             height: parent.height;
@@ -68,6 +78,46 @@ component FlatCover inherits Rectangle {
     }
 }
 
+// A wooden ledge the books stand on, seen from a little above: the top
+// runs from the books' feet to the lip, then the front edge, with a soft
+// shadow on the wall under it.
+component Ledge inherits Rectangle {
+    // The width of a book, which sets the ledge's depth.
+    in property <length> book;
+    property <length> top: max(6px, book * 0.1);
+    property <length> front: max(7px, book * 0.1);
+    property <bool> dark: Theme.dark;
+    height: top + front;
+
+    // Its shadow on the wall.
+    Rectangle {
+        y: top + front - 2px;
+        height: front * 1.6;
+        background: @linear-gradient(180deg, #00000060 0%, #00000000 100%);
+    }
+    // The top, lit by the lamp, darker toward the wall where the books
+    // shade it.
+    Rectangle {
+        y: 0;
+        height: top;
+        background: dark
+            ? @linear-gradient(180deg, #3a2a1d 0%, #6b4d34 100%)
+            : @linear-gradient(180deg, #b38d63 0%, #dcbd93 100%);
+    }
+    // The front edge, with a little grain.
+    Rectangle {
+        y: top;
+        height: front;
+        background: dark
+            ? @linear-gradient(180deg, #5a412c 0%, #3d2b1e 100%)
+            : @linear-gradient(180deg, #c49a6c 0%, #a57c51 100%);
+        Rectangle { y: 0; height: 1px; background: #ffffff1f; }
+        Rectangle { y: parent.height * 0.38; height: 1px; background: #0000000f; }
+        Rectangle { y: parent.height * 0.66; height: 1px; background: #ffffff0a; }
+        Rectangle { y: parent.height - 1px; height: 1px; background: #00000040; }
+    }
+}
+
 export component Shelf inherits Rectangle {
     in property <image> image;
     // The books lie flat: drawn by Slint, not in 3D.
@@ -78,11 +128,24 @@ export component Shelf inherits Rectangle {
     in property <int> flat-opening: -1;
     // Frames per second and the like, over the books.
     in property <string> stats;
-    // The graphics card and its API, or why the books lie flat.
+    // How many books, or why they lie flat; the graphics card for the
+    // measurements.
     in property <string> subtitle;
     in-out property <int> count-index;
     in-out property <bool> parallax: true;
     in property <length> inset-bottom;
+    // The measurements' controls.
+    in property <bool> tools;
+    // No books yet.
+    in property <bool> empty;
+    // The rows: the tops of the ledges in the content's coordinates,
+    // their left end and length, and a book's width.
+    in property <[length]> ledges;
+    in property <length> ledge-x;
+    in property <length> ledge-width;
+    in property <length> book-width;
+    in property <length> content-height;
+    in property <length> scroll;
     callback count-changed(int);
     callback parallax-changed(bool);
     // In the area's own coordinates.
@@ -90,10 +153,17 @@ export component Shelf inherits Rectangle {
     callback pointer-left();
     callback clicked(length, length);
     callback flat-clicked(int);
+    // The wheel or a drag: how far down to go.
+    callback scrolled(length);
     // The area's place in the window, and its size.
     callback area-changed(length, length, length, length);
 
-    property <length> pad: root.width < 600px ? 16px : 24px;
+    // In 3D, Rust moves the books and says where to: the ledges follow at
+    // once. Flat, the screen glides there itself.
+    property <length> shown-scroll: scroll;
+    animate shown-scroll { duration: flat ? Theme.short : 0ms; easing: ease-out; }
+
+    property <length> pad: root.width < 600px ? 16px : 28px;
     property <length> area-x: area.absolute-position.x;
     property <length> area-y: area.absolute-position.y;
     property <length> area-width: area.width;
@@ -107,6 +177,18 @@ export component Shelf inherits Rectangle {
     changed area-height => { report-area(); }
     init => { report-area(); }
 
+    // The wall, warm under a lamp above the middle.
+    background: Theme.dark ? #15120f : #ebe3d5;
+    Rectangle {
+        background: Theme.dark
+            ? @radial-gradient(circle, #3b2c1fb0 0%, #2a2018 35%, #15120f00 75%)
+            : @radial-gradient(circle, #fff8eb 0%, #f3ebdd 40%, #ebe3d500 80%);
+        width: parent.width * 1.6;
+        height: parent.height * 1.4;
+        x: (parent.width - self.width) / 2;
+        y: -parent.height * 0.55;
+    }
+
     VerticalLayout {
         padding-bottom: inset-bottom;
 
@@ -118,7 +200,7 @@ export component Shelf inherits Rectangle {
             VerticalLayout {
                 spacing: 2px;
                 Text {
-                    text: flat ? @tr("Books") : @tr("3D books");
+                    text: @tr("Shelf");
                     font-family: Type.serif;
                     font-size: 38px;
                     color: Theme.s.on-surface;
@@ -133,7 +215,7 @@ export component Shelf inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
+        if tools: HorizontalLayout {
             padding-left: pad;
             padding-right: pad;
             padding-top: 8px;
@@ -184,6 +266,72 @@ export component Shelf inherits Rectangle {
         area := Rectangle {
             clip: true;
 
+            // The wheel and drags scroll; under the flat books, which take
+            // their own clicks.
+            property <length> drag-from;
+            property <length> dragged;
+            touch := TouchArea {
+                scroll-event(event) => {
+                    if event.delta-y != 0 {
+                        root.scrolled(-event.delta-y);
+                        return accept;
+                    }
+                    reject
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        area.drag-from = self.mouse-y;
+                        area.dragged = 0;
+                    } else if event.kind == PointerEventKind.move && !flat {
+                        root.pointer(self.mouse-x, self.mouse-y);
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        area.dragged += abs(area.drag-from - self.mouse-y);
+                        root.scrolled(area.drag-from - self.mouse-y);
+                        area.drag-from = self.mouse-y;
+                    }
+                }
+                changed has-hover => {
+                    if !self.has-hover && !flat {
+                        root.pointer-left();
+                    }
+                }
+                clicked => {
+                    if !flat && area.dragged < 6px {
+                        root.clicked(self.mouse-x, self.mouse-y);
+                    }
+                }
+            }
+
+            Rectangle {
+                y: -shown-scroll;
+                height: max(content-height, parent.height);
+
+                for top in ledges: Ledge {
+                    x: ledge-x;
+                    y: top - 1px;
+                    width: ledge-width;
+                    book: book-width;
+                }
+
+                if flat: Rectangle {
+                    for book[i] in flat-books: FlatCover {
+                        x: book.x;
+                        y: book.y;
+                        width: book.width;
+                        height: book.height;
+                        cover: book.cover;
+                        has-cover: book.has-cover;
+                        placeholder: book.placeholder;
+                        hovered: i == root.flat-hover;
+                        opening: i == root.flat-opening;
+                        clicked => { root.flat-clicked(i); }
+                    }
+                }
+            }
+
             if !flat: Image {
                 width: parent.width;
                 height: parent.height;
@@ -192,38 +340,28 @@ export component Shelf inherits Rectangle {
                 accessible-role: none;
             }
 
-            if flat: Rectangle {
-                for book[i] in flat-books: FlatCover {
-                    x: book.x;
-                    y: book.y;
-                    width: book.width;
-                    height: book.height;
-                    cover: book.cover;
-                    has-cover: book.has-cover;
-                    placeholder: book.placeholder;
-                    hovered: i == root.flat-hover;
-                    opening: i == root.flat-opening;
-                    clicked => { root.flat-clicked(i); }
+            if empty: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                padding: 32px;
+                Text {
+                    text: @tr("Your shelf is empty");
+                    font-family: Type.serif;
+                    font-size: 24px;
+                    color: Theme.s.on-surface;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: @tr("Books you add to the library stand here.");
+                    font-size: 14px;
+                    color: Theme.s.on-surface-variant;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
                 }
             }
-
-            if !flat: TouchArea {
-                pointer-event(event) => {
-                    if event.kind == PointerEventKind.move {
-                        root.pointer(self.mouse-x, self.mouse-y);
-                    }
-                }
-                changed has-hover => {
-                    if !self.has-hover {
-                        root.pointer-left();
-                    }
-                }
-                clicked => { root.clicked(self.mouse-x, self.mouse-y); }
-            }
-
         }
 
-        HorizontalLayout {
+        if tools: HorizontalLayout {
             padding-left: pad;
             padding-right: pad;
             padding-top: 8px;
