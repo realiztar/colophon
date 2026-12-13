@@ -2,7 +2,7 @@
 // the language and the appearance, all applied without restarting.
 
 import { ScrollView } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { Theme, Type } from "theme.slint";
 import { FilledButton, Segmented, SettingRow, SectionTitle, Slider, Switch, TextField } from "widgets.slint";
 
 export struct Swatch {
@@ -46,13 +46,14 @@ export component Settings inherits Rectangle {
         VerticalLayout {
             padding-left: pad;
             padding-right: pad;
-            padding-top: 16px;
+            padding-top: root.width < 600px ? 16px : 28px;
             padding-bottom: inset-bottom + 24px;
             spacing: 12px;
 
             Text {
                 text: @tr("Settings");
-                font-size: 28px;
+                font-family: Type.serif;
+                font-size: 38px;
                 color: Theme.s.on-surface;
             }
 
@@ -86,7 +87,7 @@ export component Settings inherits Rectangle {
             }
             SettingRow {
                 title: @tr("System color");
-                hint: @tr("The system's accent color; otherwise Colophon's blue");
+                hint: @tr("The system's accent color; otherwise Colophon's amber");
                 Switch {
                     y: 8px;
                     label: @tr("System color");

@@ -1,8 +1,14 @@
-// Colors, motion and the data the screens share.
+// Colors, type, motion and the data the screens share.
+//
+// Colophon's look: a warm dark, like a reading lamp on paper, with one
+// accent, the amber of the bookmark ribbon. Covers lend their own color
+// to the screens that show them. A light version keeps the same warmth.
 
 import { Palette } from "std-widgets.slint";
 
-// The Material 3 roles the app uses, computed in Rust (colophon-theme).
+// The Material 3 roles the screens use. Rust computes them from a color
+// (colophon-theme) for the covers and the system's accent; the app's own
+// two are below, built from Colophon's ramp.
 export struct Scheme {
     primary: color,
     on-primary: color,
@@ -42,10 +48,14 @@ export struct BookItem {
 }
 
 export global Theme {
-    // 0 automatic, 1 light, 2 dark.
-    in-out property <int> mode: 0;
+    // 0 automatic, 1 light, 2 dark. Colophon starts dark: its own look.
+    in-out property <int> mode: 2;
+    // The schemes of the system's accent (Rust), for `system-accent`.
     in property <Scheme> light;
     in property <Scheme> dark-scheme;
+    // The system's accent replaces the amber ("System color" on, and the
+    // system has one).
+    in property <bool> system-accent;
     // What an XDG portal says where Slint cannot tell (Linux): 0 nothing,
     // 1 dark, 2 light.
     in property <int> portal-scheme: 0;
@@ -53,11 +63,71 @@ export global Theme {
     out property <bool> dark: mode == 0
         ? (portal-scheme == 0 ? Palette.color-scheme == ColorScheme.dark : portal-scheme == 1)
         : mode == 2;
-    out property <Scheme> s: dark ? dark-scheme : light;
+
+    // The ramp, from the window's back to raised cards.
+    out property <color> deep: dark ? #12110f : #e9e3d8;
+    out property <color> page: dark ? #181715 : #f6f2ea;
+    out property <color> card: dark ? #1f1d1a : #efe9de;
+    out property <color> raised: dark ? #292622 : #e5ddcf;
+    out property <color> text: dark ? #efe9de : #1f1c17;
+    out property <color> text-2: dark ? #aaa398 : #5a5349;
+    out property <color> text-3: dark ? #8a847a : #7a7266;
+    out property <color> hairline: text.with-alpha(0.08);
+    out property <color> accent: system-accent ? (dark ? dark-scheme.primary : light.primary)
+        : dark ? #e3a857 : #9a6418;
+    out property <color> on-accent: dark ? #1a1408 : #fffaf0;
+    // The ribbon itself stays amber on both: it is the mark.
+    out property <color> ribbon: system-accent ? accent : #e3a857;
+
+    out property <Scheme> s: {
+        primary: accent,
+        on-primary: on-accent,
+        primary-container: accent.mix(card, 0.22),
+        on-primary-container: text,
+        secondary-container: raised,
+        on-secondary-container: text,
+        tertiary-container: raised,
+        on-tertiary-container: text,
+        surface: page,
+        on-surface: text,
+        on-surface-variant: text-2,
+        surface-container-low: card.mix(page, 0.5),
+        surface-container: card,
+        surface-container-high: raised,
+        surface-container-highest: raised.mix(text, 0.94),
+        outline: text-3,
+        outline-variant: text.with-alpha(0.14),
+        inverse-surface: text,
+        inverse-on-surface: page,
+        scrim: #000000,
+    };
 
     // The app's own setting; Slint also skips every `animate` when the
     // system asks for less motion.
     in-out property <bool> reduce-motion: false;
+    // Small things (a hover, a switch), things that move across a screen,
+    // and things that change the whole screen.
     out property <duration> short: reduce-motion ? 0ms : 150ms;
     out property <duration> medium: reduce-motion ? 0ms : 300ms;
+    out property <duration> long: reduce-motion ? 0ms : 450ms;
+    // A cover's color washing over a screen, slow on purpose.
+    out property <duration> wash: reduce-motion ? 0ms : 900ms;
+}
+
+export global Type {
+    out property <string> sans: "Instrument Sans";
+    out property <string> serif: "Instrument Serif";
+}
+
+// Easing curves, for elements that compute their own motion from one
+// timeline (the intro, the page enter).
+export global Ease {
+    // Fast start, long soft landing: cubic-bezier(.22, 1, .36, 1) is close.
+    public pure function out(t: float) -> float {
+        1 - pow(1 - clamp(t, 0, 1), 4)
+    }
+    // The part of a timeline between `start` and `start + length`, 0 to 1.
+    public pure function part(t: float, start: float, length: float) -> float {
+        clamp((t - start) / length, 0, 1)
+    }
 }
