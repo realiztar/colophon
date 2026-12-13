@@ -18,8 +18,10 @@ import { Settings, Swatch, SettingsSearch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
 import { Discover, Finds, FoundBook, DiscoverRow, StoreLink } from "discover.slint";
+import { ConnectScreen } from "connect.slint";
+import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick } from "social.slint";
 
-export { Theme, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink }
+export { Theme, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
 
 export component App inherits Window {
     title: "Colophon";
@@ -49,6 +51,9 @@ export component App inherits Window {
     in property <int> today;
     in property <string> week-note;
     in property <int> streak;
+    // Books finished and started, for Home without Connect.
+    in property <int> books-finished;
+    in property <int> books-started;
     in property <string> streak-text;
     in property <string> library-count;
     callback home-shown();
@@ -212,8 +217,13 @@ export component App inherits Window {
         }
     }
 
+    // Colophon Connect, the optional account.
+    property <bool> connect-on: tab == 6 && !reading;
+    callback connect-shown(bool);
+    changed connect-on => { connect-shown(connect-on); }
+
     // Results. Tabs: 0 library, 1 settings, 2 results, 3 the 3D books,
-    // 4 home, where the app starts, 5 discover.
+    // 4 home, where the app starts, 5 discover, 6 Connect.
     in-out property <int> tab: 4;
     in property <[ResultLine]> results;
     in property <bool> measuring;
@@ -239,7 +249,7 @@ export component App inherits Window {
     property <duration> enter-duration: 0ms;
     animate enter { duration: enter-duration; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     // The places in the menu's order, settings last.
-    property <int> order: tab == 1 ? 9 : slot;
+    property <int> order: tab == 1 ? 9 : tab == 6 ? 8 : slot;
     property <int> last-order: 0;
     property <float> from-below: 1;
     changed tab => {
@@ -460,6 +470,8 @@ export component App inherits Window {
             close-detail();
         } else if tab == 5 && discover.back() {
             // Discover went back within itself.
+        } else if tab == 6 && connect.back() {
+            // Connect closed a page of its own.
         } else if tab == 1 && settings.back() {
             // Settings went back within itself.
         } else if tab == 3 && shelf-hero-open {
@@ -528,8 +540,9 @@ export component App inherits Window {
             // The selection, sliding to the chosen place: it stretches as it
             // leaves, overshoots a little and settles, and its mark of
             // color grows in.
-            if slot >= 0 || tab == 1: Rectangle {
-                property <length> target: tab == 1 ? settings-item.y : nav.y + slot * (nav-item-height + 2px);
+            if slot >= 0 || tab == 1 || tab == 6: Rectangle {
+                property <length> target: tab == 1 ? settings-item.y : tab == 6 ? connect-item.y
+                    : nav.y + slot * (nav-item-height + 2px);
                 property <length> stretch: 0;
                 property <duration> stretch-time: 0ms;
                 animate stretch { duration: stretch-time; easing: cubic-bezier(0.22, 1, 0.36, 1); }
@@ -676,6 +689,20 @@ export component App inherits Window {
                 }
             }
 
+            // Connect, above Settings: the reader's own corner.
+            connect-item := SideItem {
+                x: inset-left + (side ? 12px : 8px);
+                y: settings-item.y - self.height - 2px;
+                width: rail-width - (side ? 24px : 16px);
+                height: nav-item-height;
+                narrow: !side;
+                icon: @image-url("icons/people.svg");
+                label: Connect.signed-in ? Connect.name : "Connect";
+                count: Connect.incoming.length > 0 ? Connect.incoming.length : "";
+                selected: tab == 6;
+                clicked => { tab = 6; }
+            }
+
             settings-item := SideItem {
                 x: inset-left + (side ? 12px : 8px);
                 y: root.height - inset-bottom - self.height - 16px;
@@ -717,6 +744,10 @@ export component App inherits Window {
                 week-note: root.week-note;
                 streak: root.streak;
                 streak-text: root.streak-text;
+                connected: Connect.signed-in;
+                finished: root.books-finished;
+                started: root.books-started;
+                connect => { tab = 6; }
                 shown: tab == 4 && app-in >= 1 && !reading;
                 library-empty: root.library-empty;
                 importing: root.importing;
@@ -848,6 +879,15 @@ export component App inherits Window {
                 touch-screen: compact;
             }
 
+            connect := ConnectScreen {
+                y: rise;
+                opacity: enter;
+                visible: tab == 6;
+                compact: root.compact;
+                shown: connect-on && app-in >= 1;
+                inset-bottom: compact ? 0 : inset-bottom;
+            }
+
             Results {
                 y: rise;
                 opacity: enter;
@@ -899,6 +939,12 @@ export component App inherits Window {
                     label: "3D";
                     selected: tab == 3;
                     clicked => { tab = 3; }
+                }
+                NavItem {
+                    icon: @image-url("icons/people.svg");
+                    label: "Connect";
+                    selected: tab == 6;
+                    clicked => { tab = 6; }
                 }
                 NavItem {
                     icon: @image-url("icons/settings.svg");

@@ -22,6 +22,11 @@ sha2 = "0.10"
 log.workspace = true
 # Home's week of reading: the local day.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Colophon Connect, the optional account: what the app says to the server.
+colophon-connect-api = { path = "../../crates/colophon-connect-api", features = ["client"] }
+serde_json = "1"
+# A profile picture: read the one chosen, and send it small, as JPEG.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
@@ -46,7 +51,6 @@ rfd = "0.18"
 [target.'cfg(windows)'.dependencies]
 # Updates: ask GitHub for the newest Colophon-Setup.exe and run it.
 ureq = { version = "3", features = ["json"] }
-serde_json = "1"
 # The assistant's keys, in the Credential Manager.
 keyring-core = "1"
 windows-native-keyring-store = "1"

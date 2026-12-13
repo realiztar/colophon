@@ -1,0 +1,541 @@
+// Colophon Connect's data, as Rust feeds it, and the small pieces the other
+// screens share with it: a reader's picture, the stars to rate a book with
+// and the heart that makes it a favorite.
+
+import { Theme, Type } from "theme.slint";
+import { Ripple, Press } from "widgets.slint";
+
+// A favorite book, with the reader's note on why.
+export struct Fav {
+    title: string,
+    author: string,
+    note: string,
+    art: image,
+    has-art: bool,
+    placeholder: color,
+}
+
+// A rated book, and how many stars.
+export struct Rated {
+    title: string,
+    author: string,
+    stars: int,
+    art: image,
+    has-art: bool,
+    placeholder: color,
+}
+
+// A book being read, and how far.
+export struct ReadingRow {
+    title: string,
+    author: string,
+    progress: float,
+    art: image,
+    has-art: bool,
+    placeholder: color,
+}
+
+// Another reader. `state`: 0 a friend, 1 asked to be the reader's friend,
+// 2 the reader asked them, 3 neither, 4 the reader.
+export struct PersonRow {
+    username: string,
+    name: string,
+    initial: string,
+    tint: color,
+    avatar: image,
+    has-avatar: bool,
+    plus: bool,
+    // What they read now, or why they are in the list.
+    line: string,
+    // How far in it, or -1.
+    progress: float,
+    state: int,
+}
+
+// A friend did something: "finished", "rated", and the book.
+export struct FeedLine {
+    username: string,
+    name: string,
+    initial: string,
+    tint: color,
+    avatar: image,
+    has-avatar: bool,
+    action: string,
+    title: string,
+    when: string,
+    stars: int,
+    note: string,
+}
+
+// A group reading a book together.
+export struct GroupRow {
+    id: int,
+    name: string,
+    title: string,
+    author: string,
+    art: image,
+    has-art: bool,
+    placeholder: color,
+    // "Ana, Leo and you".
+    members: string,
+    // The reader's place in the group's reading.
+    mine: float,
+    // Invited and not yet in.
+    joined: bool,
+}
+
+export struct MemberRow {
+    username: string,
+    name: string,
+    initial: string,
+    tint: color,
+    avatar: image,
+    has-avatar: bool,
+    progress: float,
+    me: bool,
+    joined: bool,
+}
+
+// A book both have read, side by side.
+export struct SharedRow {
+    title: string,
+    mine: float,
+    theirs: float,
+    my-stars: int,
+    their-stars: int,
+}
+
+export struct YearBar {
+    year: string,
+    count: int,
+}
+
+// Something to choose in a list: a book, a friend.
+export struct Pick {
+    label: string,
+    sub: string,
+    picked: bool,
+}
+
+export global Connect {
+    // Signed in, and a server to talk to.
+    in property <bool> signed-in;
+    in property <bool> busy;
+    // What went wrong, under the form.
+    in property <string> problem;
+    in-out property <string> server;
+
+    // The reader's own account.
+    in property <string> name;
+    in property <string> username;
+    in property <string> bio;
+    in property <string> initial;
+    in property <color> tint;
+    in property <image> avatar;
+    in property <bool> has-avatar;
+    in-out property <bool> public;
+    in-out property <bool> ranked;
+    in property <bool> plus;
+    // "Synced 2 min ago".
+    in property <string> synced;
+    in property <bool> syncing;
+
+    // 0 profile, 1 friends, 2 activity, 3 reading together, 4 statistics.
+    in-out property <int> section;
+
+    in property <[Fav]> favorites;
+    in property <[Rated]> ratings;
+
+    in property <[PersonRow]> friends;
+    in property <[PersonRow]> incoming;
+    in property <[PersonRow]> outgoing;
+    in property <[PersonRow]> found;
+    in property <bool> searched;
+
+    in property <[FeedLine]> feed;
+    in property <bool> loading;
+
+    in property <[GroupRow]> groups;
+    in property <bool> group-open;
+    in property <GroupRow> group;
+    in property <[MemberRow]> members;
+    in property <string> target-text;
+    // The group's book is in the library, to read.
+    in property <bool> group-readable;
+    in-out property <bool> new-group-open;
+    in property <[Pick]> pick-books;
+    in property <[Pick]> pick-friends;
+
+    // The statistics, as text.
+    in property <string> stats-total;
+    in property <string> stats-week;
+    in property <string> stats-week-note;
+    in property <[int]> stats-days;
+    in property <int> stats-today;
+    in property <[string]> stats-letters;
+    in property <int> stats-streak;
+    in property <string> stats-streak-text;
+    in property <string> stats-best-streak;
+    in property <string> stats-daily;
+    in property <string> stats-year;
+    in property <string> stats-started;
+    in property <string> stats-finished;
+    in property <string> stats-best-day;
+    in property <[YearBar]> stats-years;
+    in property <int> stats-years-max;
+
+    // Another reader's profile.
+    in property <bool> person-open;
+    in property <PersonRow> person;
+    in property <string> person-bio;
+    in property <bool> person-visible;
+    in property <bool> person-ranked;
+    in property <string> person-finished;
+    in property <[Fav]> person-favorites;
+    in property <[ReadingRow]> person-reading;
+    in property <[Rated]> person-ratings;
+    in property <[SharedRow]> person-shared;
+    in property <bool> person-loading;
+    in-out property <bool> recommend-open;
+
+    // The book on the detail screen: its stars and heart.
+    in property <int> detail-stars;
+    in property <bool> detail-favorite;
+
+    callback sign-in(string, string);
+    callback sign-up(string, string, string);
+    callback server-edited(string);
+    callback sign-out();
+    callback sync-now();
+    callback section-shown(int);
+
+    callback save-profile(string, string);
+    callback public-changed(bool);
+    callback ranked-changed(bool);
+    callback pick-avatar();
+    callback note-edited(int, string);
+    callback move-favorite(int, int);
+    callback remove-favorite(int);
+    callback export-data();
+    callback delete-account(string);
+
+    callback search-people(string);
+    callback befriend(string);
+    callback unfriend(string);
+    callback open-person(string);
+    callback close-person();
+    callback block(string);
+    callback report(string, string);
+    // The open profile's reader: a book of `pick-books`, and a note.
+    callback recommend(int, string);
+    callback open-recommend();
+
+    callback open-group(int);
+    callback close-group();
+    callback join-group(int);
+    callback leave-group(int);
+    callback read-group();
+    callback set-target(float, int);
+    callback new-group();
+    callback toggle-friend(int);
+    // Its name, and the book of `pick-books`.
+    callback create-group(string, int);
+
+    // A book of the library: stars from 1 to 5, 0 to take them back; and
+    // whether it is a favorite.
+    callback rate(int, int);
+    callback favorite(int, bool);
+}
+
+// A reader's picture, or the first letter of their name on their color.
+export component Avatar inherits Rectangle {
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <string> initial;
+    in property <color> tint: Theme.accent;
+    in property <length> size: 40px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: tint;
+    Text {
+        text: initial;
+        font-family: Type.serif;
+        font-size: size * 0.5;
+        color: #fffaf0;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: picture;
+        image-fit: cover;
+        opacity: has-picture ? 1 : 0;
+        animate opacity { duration: Theme.medium; }
+    }
+}
+
+// Five stars to rate a book with: they light up to where the pointer is,
+// and the one chosen jumps. The chosen one again takes the stars back.
+export component RateStars inherits HorizontalLayout {
+    in property <int> stars;
+    in property <length> size: 28px;
+    in property <color> tint: Theme.accent;
+    in property <color> idle: Theme.text.with-alpha(0.2);
+    callback rated(int);
+    property <int> hovered: -1;
+    property <int> popped: -1;
+    property <int> lit: hovered >= 0 ? hovered + 1 : stars;
+    spacing: 2px;
+    alignment: start;
+    accessible-role: slider;
+    accessible-value: stars;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 5;
+    accessible-value-step: 1;
+    accessible-action-increment => { rated(min(5, stars + 1)); }
+    accessible-action-decrement => { rated(max(0, stars - 1)); }
+
+    for i in 5: Rectangle {
+        width: size + 4px;
+        height: size + 4px;
+        property <bool> on: i < lit;
+        // The pop: a little each, from the first to the one chosen.
+        property <float> jump: 0;
+        property <duration> jump-time: 0ms;
+        animate jump { duration: jump-time; easing: cubic-bezier(0.34, 1.9, 0.5, 1); }
+        Text {
+            text: "★";
+            font-size: size;
+            color: on ? (hovered >= 0 && i >= stars ? tint.with-alpha(0.6) : tint) : idle;
+            animate color { duration: Theme.short; }
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: (touch.pressed ? 0.82 : touch.has-hover ? 1.18 : 1) + 0.35 * jump;
+            animate transform-scale { duration: 240ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            changed has-hover => {
+                if self.has-hover {
+                    hovered = i;
+                } else if hovered == i {
+                    hovered = -1;
+                }
+            }
+            clicked => {
+                rated(stars == i + 1 ? 0 : i + 1);
+                if !Theme.reduce-motion {
+                    jump-time = 0ms;
+                    jump = 1;
+                    jump-time = 420ms;
+                    jump = 0;
+                }
+            }
+        }
+    }
+}
+
+// A favorite or not: the heart fills, jumps, and a ring of its color
+// spreads from it.
+export component Heart inherits Rectangle {
+    in property <bool> on;
+    in property <string> label;
+    in property <color> tint: #e5484d;
+    in property <color> idle: Theme.text-2;
+    callback toggled(bool);
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: touch.pressed ? tint.with-alpha(0.14) : touch.has-hover ? tint.with-alpha(0.08) : transparent;
+    animate background { duration: Theme.short; }
+    accessible-role: checkbox;
+    accessible-checked: on;
+    accessible-label: label;
+    accessible-action-default => { toggled(!on); }
+
+    property <float> burst: 1;
+    property <duration> burst-time: 0ms;
+    animate burst { duration: burst-time; easing: cubic-bezier(0.2, 0.7, 0.3, 1); }
+    property <float> jump: 0;
+    property <duration> jump-time: 0ms;
+    animate jump { duration: jump-time; easing: cubic-bezier(0.34, 2.2, 0.5, 1); }
+    changed on => {
+        if on && !Theme.reduce-motion {
+            burst-time = 0ms;
+            burst = 0;
+            burst-time = 560ms;
+            burst = 1;
+            jump-time = 0ms;
+            jump = 1;
+            jump-time = 520ms;
+            jump = 0;
+        }
+    }
+
+    // The ring.
+    Rectangle {
+        property <length> r: 10px + 16px * burst;
+        x: parent.width / 2 - r;
+        y: parent.height / 2 - r;
+        width: 2 * r;
+        height: 2 * r;
+        border-radius: r;
+        border-width: 2px * (1 - burst);
+        border-color: tint.with-alpha(1 - burst);
+    }
+    Image {
+        width: 24px;
+        height: 24px;
+        source: on ? @image-url("icons/heart-filled.svg") : @image-url("icons/heart.svg");
+        colorize: on ? tint : idle;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: (touch.pressed ? 0.8 : touch.has-hover ? 1.1 : 1) + 0.4 * jump;
+        animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { toggled(!on); }
+    }
+}
+
+// The supporters' mark: Connect+.
+export component PlusBadge inherits Rectangle {
+    height: 22px;
+    width: plus-text.preferred-width + 16px;
+    border-radius: 11px;
+    background: @linear-gradient(120deg, Theme.ribbon 0%, Theme.accent.mix(#ffffff, 0.7) 100%);
+    plus-text := Text {
+        text: "Connect+";
+        font-size: 11px;
+        font-weight: 700;
+        color: #1a1408;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A field with its label above: one line, or several; hidden letters for
+// a password.
+export component Entry inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> password;
+    in property <bool> lines;
+    in property <int> limit: 0;
+    in-out property <string> text <=> input.text;
+    callback accepted(string);
+    callback edited(string);
+    public function focus-input() {
+        input.focus();
+    }
+    spacing: 6px;
+    if label != "": HorizontalLayout {
+        Text {
+            text: label;
+            font-size: 13px;
+            font-weight: 500;
+            color: Theme.text-2;
+            horizontal-stretch: 1;
+        }
+        if limit > 0: Text {
+            text: "\{input.text.character-count} / \{limit}";
+            font-size: 12px;
+            color: input.text.character-count > limit ? #e5484d : Theme.text-3;
+        }
+    }
+    box := Rectangle {
+        min-height: lines ? 96px : 48px;
+        border-radius: 12px;
+        background: Theme.card;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.hairline;
+        animate border-color { duration: Theme.short; }
+        Text {
+            x: 14px;
+            y: lines ? 12px : 0;
+            width: parent.width - 28px;
+            height: lines ? self.preferred-height : parent.height;
+            vertical-alignment: lines ? top : center;
+            text: placeholder;
+            visible: input.text == "";
+            color: Theme.text-3;
+            font-size: 15px;
+            wrap: lines ? word-wrap : no-wrap;
+            overflow: elide;
+        }
+        input := TextInput {
+            x: 14px;
+            y: lines ? 12px : 0;
+            width: parent.width - 28px;
+            height: lines ? max(parent.height - 24px, self.preferred-height) : parent.height;
+            vertical-alignment: lines ? top : center;
+            single-line: !lines;
+            wrap: lines ? word-wrap : no-wrap;
+            input-type: password ? InputType.password : InputType.text;
+            color: Theme.text;
+            selection-background-color: Theme.accent.with-alpha(0.3);
+            selection-foreground-color: Theme.text;
+            font-size: 15px;
+            accessible-label: label != "" ? label : placeholder;
+            accessible-placeholder-text: placeholder;
+            accepted => { root.accepted(self.text); }
+            edited => { root.edited(self.text); }
+        }
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); }
+            z: -1;
+        }
+    }
+}
+
+// A small rounded button: an outline, or filled for the main thing.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> filled;
+    in property <bool> enabled: true;
+    in property <color> content: filled ? Theme.on-accent : Theme.text;
+    in property <color> container: Theme.accent;
+    callback clicked;
+    height: 34px;
+    min-width: pill-text.preferred-width + 28px;
+    border-radius: self.height / 2;
+    border-width: filled ? 0 : 1px;
+    border-color: Theme.text.with-alpha(0.18);
+    opacity: enabled ? 1 : 0.45;
+    background: filled
+        ? (touch.pressed ? container.mix(#000000, 0.82) : touch.has-hover ? container.mix(#ffffff, 0.9) : container)
+        : (touch.pressed ? Theme.text.with-alpha(0.12) : touch.has-hover ? Theme.text.with-alpha(0.06) : transparent);
+    animate background { duration: Theme.short; }
+    clip: true;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? Press.down : touch.has-hover ? 1.03 : 1;
+    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if enabled { clicked(); } }
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+        ink: content;
+    }
+    pill-text := Text {
+        text: root.text;
+        font-size: 13px;
+        font-weight: 600;
+        color: content;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}

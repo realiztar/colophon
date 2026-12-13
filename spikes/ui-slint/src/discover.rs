@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use colophon_spike_ui::discover::{self as found, Cache, Shelf, Work};
+use colophon_spike_ui::discover::{self as found, Cache, Shelf, Taste, Work};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::ui::{App, DiscoverRow, Finds, FoundBook, StoreLink};
@@ -47,6 +47,8 @@ struct Found {
     owned: HashMap<String, usize>,
     /// The book whose page is open.
     detail: Option<Work>,
+    /// Signed in to Connect: the first row is picked for the reader.
+    signed: bool,
     /// Changes when the rows or the grid are made anew, so that answers
     /// to old questions are dropped.
     generation: u64,
@@ -254,6 +256,7 @@ fn start(app: &App, dir: PathBuf) {
             asked: HashSet::new(),
             owned: HashMap::new(),
             detail: None,
+            signed: app.global::<Finds>().get_signed_in(),
             generation: 0,
             lists: Pool::new(3, "discover"),
             pictures: Pool::new(4, "discover-covers"),
@@ -280,16 +283,21 @@ pub fn language_changed(app: &App) {
 fn make_rows(app: &App) {
     with(|f| {
         f.generation += 1;
-        f.rows = Shelf::rows(f.spanish, f.free)
+        // Books picked for the reader first, but not among the free ones.
+        let for_you = (!f.free).then_some(Shelf::ForYou);
+        f.rows = for_you
             .into_iter()
+            .chain(Shelf::rows(f.spanish, f.free))
             .map(|shelf| Row { shelf, works: Vec::new(), model: Rc::new(VecModel::default()), asked: false })
             .collect();
+        let signed = f.signed;
         let rows: Vec<DiscoverRow> = f
             .rows
             .iter()
             .map(|r| DiscoverRow {
                 title: r.shelf.title(f.spanish).into(),
-                kind: 0,
+                // Signed out, the invitation to Connect.
+                kind: if r.shelf == Shelf::ForYou && !signed { 1 } else { 0 },
                 books: ModelRc::from(r.model.clone()),
                 loading: true,
                 failed: false,
@@ -301,6 +309,10 @@ fn make_rows(app: &App) {
 }
 
 fn ask_row(app: &App, index: usize) {
+    if with(|f| f.rows.get(index).is_some_and(|r| r.shelf == Shelf::ForYou)).unwrap_or(false) {
+        ask_for_you(app, index);
+        return;
+    }
     let Some((url, generation, cache, spanish)) = with(|f| {
         let row = f.rows.get_mut(index)?;
         if row.asked {
@@ -320,6 +332,109 @@ fn ask_row(app: &App, index: usize) {
         let _ = weak.upgrade_in_event_loop(move |app| row_arrived(&app, index, generation, answer));
     };
     with(|f| f.lists.run(job));
+}
+
+/// The row picked for the reader: what Connect knows of their taste and
+/// their friends', and Open Library's books like those.
+fn ask_for_you(app: &App, index: usize) {
+    let Some((generation, cache, spanish)) = with(|f| {
+        let row = f.rows.get_mut(index)?;
+        if row.asked || !f.signed {
+            return None;
+        }
+        row.asked = true;
+        Some((f.generation, f.cache.clone(), f.spanish))
+    })
+    .flatten() else {
+        return;
+    };
+    set_row_state(index, true, false);
+    crate::connect::signals(app, move |app, signals| {
+        let Some(signals) = signals else {
+            with(|f| {
+                if let Some(r) = f.rows.get_mut(index) {
+                    r.asked = false;
+                }
+            });
+            set_row_state(index, false, true);
+            return;
+        };
+        let taste = |list: &[colophon_connect_api::Signal]| -> Vec<Taste> {
+            list.iter()
+                .map(|s| Taste {
+                    title: s.book.title.clone(),
+                    author: s.book.author.clone(),
+                    weight: s.weight,
+                })
+                .collect()
+        };
+        let (mine, friends) = (taste(&signals.mine), taste(&signals.friends));
+        if mine.is_empty() && friends.is_empty() {
+            show_taste_hint(index);
+            return;
+        }
+        // Not what the reader knows, nor what the library has.
+        let mut skip: HashSet<String> =
+            signals.known.iter().map(|k| k.trim_start_matches("m:").to_string()).collect();
+        skip.extend(with(|f| f.owned.keys().cloned().collect::<Vec<_>>()).unwrap_or_default());
+        let weak = app.as_weak();
+        let job = move || {
+            let answer =
+                found::for_you(&cache, spanish, &mine, &friends, &skip, LISTS_FRESH).map(|w| (w, None));
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                let empty = answer.as_ref().is_ok_and(|(w, _)| w.is_empty());
+                if empty {
+                    show_taste_hint(index);
+                } else {
+                    row_arrived(&app, index, generation, answer);
+                }
+            });
+        };
+        with(|f| f.lists.run(job));
+    });
+}
+
+/// Nothing to pick from yet: the row says how to teach it.
+fn show_taste_hint(index: usize) {
+    with(|f| {
+        if let Some(mut row) = f.rows_model.row_data(index) {
+            row.kind = 2;
+            row.loading = false;
+            row.failed = false;
+            f.rows_model.set_row_data(index, row);
+        }
+    });
+}
+
+/// Signed in or out of Connect: the first row changes.
+pub fn signed_in_changed(app: &App) {
+    let signed = app.global::<Finds>().get_signed_in();
+    let changed = with(|f| std::mem::replace(&mut f.signed, signed) != signed).unwrap_or(false);
+    if changed {
+        make_rows(app);
+    }
+}
+
+/// Connect learned something of the reader's taste: the picks again.
+pub fn taste_changed(app: &App) {
+    let row = with(|f| f.rows.iter().position(|r| r.shelf == Shelf::ForYou)).flatten();
+    if let Some(index) = row {
+        with(|f| {
+            if let Some(r) = f.rows.get_mut(index) {
+                r.asked = false;
+            }
+            if let Some(mut line) = f.rows_model.row_data(index) {
+                line.kind = 0;
+                f.rows_model.set_row_data(index, line);
+            }
+        });
+        ask_row(app, index);
+    }
+}
+
+/// The book whose page is open in Discover.
+pub fn detail_work() -> Option<Work> {
+    with(|f| f.detail.clone()).flatten()
 }
 
 fn set_row_state(index: usize, loading: bool, failed: bool) {
@@ -392,6 +507,24 @@ fn open_list(app: &App, shelf: Shelf) {
     finds.set_list_count(SharedString::default());
     finds.set_list_failed(false);
     finds.set_list_open(true);
+    if shelf == Shelf::ForYou {
+        // Its books are the row's: there are no more pages.
+        let count = with(|f| {
+            let works = f.rows.iter().find(|r| r.shelf == Shelf::ForYou)?.works.clone();
+            let items: Vec<FoundBook> = works.iter().map(|w| f.item(w)).collect();
+            let list = f.list.as_mut()?;
+            list.more = false;
+            list.found = Some(works.len());
+            list.works = works;
+            list.model.set_vec(items);
+            Some(count_text(list.found, list.works.len(), f.spanish))
+        })
+        .flatten();
+        finds.set_list_count(count.unwrap_or_default().into());
+        let (first, last) = (app.get_discover_first_visible(), app.get_discover_last_visible());
+        list_scrolled(app, first.max(0) as usize, last.max(0) as usize);
+        return;
+    }
     ask_page(app);
 }
 
@@ -573,6 +706,7 @@ fn open_detail(app: &App, row: i32, index: usize) {
         .map(|s| StoreLink { name: s.name.into(), note: s.note.into(), url: s.url.into(), free: s.free })
         .collect();
     finds.set_detail_stores(ModelRc::new(VecModel::from(stores)));
+    crate::connect::found_opened(app, &work);
     finds.set_detail_open(true);
     if let Some(url) = work.cover_url() {
         ask_covers(app, vec![url]);
