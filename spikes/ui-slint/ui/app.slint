@@ -14,11 +14,11 @@ import { Intro } from "intro.slint";
 import { Library } from "library.slint";
 import { Detail } from "detail.slint";
 import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant } from "reader.slint";
-import { Settings, Swatch } from "settings.slint";
+import { Settings, Swatch, SettingsSearch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
 
-export { Theme, Scheme, BookItem, Swatch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant }
+export { Theme, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant }
 
 export component App inherits Window {
     title: "Colophon";
@@ -141,6 +141,11 @@ export component App inherits Window {
     in-out property <int> page-layout;
     in property <[Swatch]> swatches;
     in property <[string]> swatch-names;
+    // For Settings: the version, and where the library is kept.
+    in property <string> version;
+    in property <string> data-folder;
+    in property <bool> can-open-folder;
+    callback open-data-folder();
     callback language-changed(int);
     callback system-color-changed(bool);
     callback reading-changed();
@@ -416,6 +421,8 @@ export component App inherits Window {
             }
         } else if selected >= 0 {
             close-detail();
+        } else if tab == 1 && settings.back() {
+            // Settings went back within itself.
         } else if tab == 3 && shelf-hero-open {
             shelf-close();
         } else if tab != 4 {
@@ -700,6 +707,15 @@ export component App inherits Window {
                 shelf-enabled: root.shelf-enabled;
                 shelf-style <=> root.shelf-style;
                 font-size <=> root.font-size;
+                swatch-names: root.swatch-names;
+                line-spacing <=> root.line-spacing;
+                reading-font <=> root.reading-font;
+                justify <=> root.justify;
+                page-layout <=> root.page-layout;
+                version: root.version;
+                data-folder: root.data-folder;
+                can-open-folder: root.can-open-folder;
+                open-data-folder => { root.open-data-folder(); }
                 updates-shown: root.updates-shown;
                 updating: root.updating;
                 update-status: root.update-status;

@@ -49,7 +49,7 @@ use slint::{
     ComponentHandle, Image, Model, ModelRc, RenderingState, Rgba8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use ui::{App, BookItem, ResultLine, Swatch, Theme};
+use ui::{App, BookItem, ResultLine, SettingsSearch, Swatch, Theme};
 
 /// What the platform hands the app at start.
 #[derive(Debug)]
@@ -150,6 +150,14 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     app.set_intro_enabled(device::autorun().is_none());
     app.set_library_subtitle(lang.texts().preparing_covers.into());
     app.set_swatch_names(swatch_names(lang));
+    app.set_version(version_text(lang).into());
+    app.set_data_folder(data.display().to_string().into());
+    // Desktops open the folder in their file manager; there is none to
+    // open with the test books.
+    app.set_can_open_folder(cfg!(any(windows, target_os = "linux")) && library.is_some());
+    let folder = data.clone();
+    app.on_open_data_folder(move || open_folder(&folder));
+    app.global::<SettingsSearch>().on_matches(|text, query| setting_matches(&text, &query));
     app.set_swatches(ModelRc::new(VecModel::from(
         ReadingTheme::ALL
             .iter()
@@ -382,6 +390,7 @@ fn connect(app: &App) {
         with_state(|s| s.lang = lang);
         if let Some(app) = weak.upgrade() {
             app.set_swatch_names(swatch_names(lang));
+            app.set_version(version_text(lang).into());
             refresh_texts(&app);
         }
     });
@@ -759,6 +768,35 @@ pub(crate) fn open_reader(app: &App, index: usize) {
     home::started(&key);
 }
 
+/// The version CI built, like v0.2.42, for Settings.
+fn version_text(lang: Lang) -> String {
+    match (option_env!("COLOPHON_VERSION"), lang.is_spanish()) {
+        (Some(version), _) => format!("v{version}"),
+        (None, true) => "Versión de desarrollo".into(),
+        (None, false) => "Development build".into(),
+    }
+}
+
+/// Whether every word of a settings search starts a word of `text`,
+/// whatever the case and the accents: "tema" finds "Tema", not "sistema".
+fn setting_matches(text: &str, query: &str) -> bool {
+    let fold = |s: &str| s.chars().map(colophon_spike_ui::pages::fold).collect::<String>();
+    let text = fold(text);
+    let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    fold(query).split_whitespace().all(|asked| words.iter().any(|word| word.starts_with(asked)))
+}
+
+/// Opens `dir` in the system's file manager.
+fn open_folder(dir: &std::path::Path) {
+    #[cfg(windows)]
+    let program = "explorer";
+    #[cfg(not(windows))]
+    let program = "xdg-open";
+    if let Err(e) = std::process::Command::new(program).arg(dir).spawn() {
+        log::warn!("could not open {}: {e}", dir.display());
+    }
+}
+
 /// The reader's typography for its page area, in the current settings.
 fn reading_settings(app: &App) -> colophon_spike_ui::Settings {
     let width = app.get_page_width().max(200.0);
@@ -1086,4 +1124,17 @@ fn android_main(android: slint::android::AndroidApp) {
     // experiment A does, so that the next start gets a fresh process.
     log::info!("leaving");
     device::android::exit();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_search_matches_word_starts() {
+        assert!(setting_matches("Color de página", "pagina"));
+        assert!(setting_matches("Tema de lectura", "TEMA lect"));
+        assert!(!setting_matches("Color del sistema", "tema"));
+        assert!(setting_matches("Anything", ""));
+    }
 }

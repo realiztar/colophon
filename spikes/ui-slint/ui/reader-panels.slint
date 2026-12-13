@@ -5,6 +5,7 @@
 import { Theme, Type } from "theme.slint";
 import { IconButton, Segmented, Switch } from "widgets.slint";
 import { Swatch } from "settings.slint";
+import { ChatLine } from "assistant.slint";
 
 export struct ContentsEntry {
     label: string,
@@ -534,11 +535,6 @@ export component TextPanel inherits Panel {
     }
 }
 
-export struct ChatLine {
-    // The reader's words, or the assistant's.
-    mine: bool,
-    text: string,
-}
 
 // A field of the assistant's settings.
 component Field inherits VerticalLayout {

@@ -1,234 +1,989 @@
-// Settings: text with accents from the system keyboard, switches, a slider,
-// the language and the appearance, all applied without restarting.
+// Settings, as a reader expects them: the categories on the left, with a
+// search that looks through every setting, and on the right rows that say
+// what each setting does beside its control. On phones the categories are
+// a list that opens each one. Everything applies at once.
 
-import { ScrollView } from "std-widgets.slint";
 import { Theme, Type } from "theme.slint";
-import { FilledButton, Segmented, SettingRow, SectionTitle, Slider, Switch, TextField } from "widgets.slint";
+import { FilledButton, Segmented, Switch } from "widgets.slint";
+import { Assistant } from "assistant.slint";
 
 export struct Swatch {
     paper: color,
     ink: color,
 }
 
+// What the search box holds, and how a setting's words are matched (in
+// Rust: case and accents do not count).
+export global SettingsSearch {
+    in-out property <string> query;
+    pure callback matches(string, string) -> bool;
+}
+
+struct Category {
+    icon: image,
+    label: string,
+}
+
+// A category of the list on the left.
+component CategoryItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> chevron;
+    callback clicked;
+
+    height: 44px;
+    border-radius: 12px;
+    background: selected ? Theme.accent.with-alpha(0.16) : touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+    animate background { duration: Theme.short; }
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-item-selectable: true;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Image {
+            source: icon;
+            width: 20px;
+            colorize: selected ? Theme.accent : Theme.text-2;
+            image-fit: contain;
+        }
+        Text {
+            text: label;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: selected ? 600 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if chevron: Image {
+            source: @image-url("icons/chevron-right.svg");
+            width: 18px;
+            colorize: Theme.text-3;
+            image-fit: contain;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The search box: every setting whose name or description has the words.
+component SearchBox inherits Rectangle {
+    height: 40px;
+    border-radius: 20px;
+    background: Theme.raised;
+    border-width: input.has-focus ? 2px : 0;
+    border-color: Theme.accent;
+
+    Image {
+        x: 14px;
+        width: 18px;
+        source: @image-url("icons/search.svg");
+        colorize: Theme.text-3;
+        image-fit: contain;
+    }
+    Text {
+        x: 42px;
+        width: parent.width - 80px;
+        text: @tr("Search settings");
+        color: Theme.text-3;
+        font-size: 14px;
+        vertical-alignment: center;
+        visible: input.text == "";
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 42px;
+        width: parent.width - 80px;
+        text <=> SettingsSearch.query;
+        single-line: true;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent.with-alpha(0.3);
+        accessible-label: @tr("Search settings");
+    }
+    if input.text != "": Rectangle {
+        x: parent.width - self.width - 6px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: clear.has-hover ? Theme.text.with-alpha(0.08) : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Clear the search");
+        Image {
+            width: 16px;
+            source: @image-url("icons/close.svg");
+            colorize: Theme.text-2;
+            image-fit: contain;
+        }
+        clear := TouchArea {
+            clicked => { SettingsSearch.query = ""; }
+        }
+    }
+}
+
+// A row: what the setting is called and does, and its control on the right
+// (or under it, when the window is too narrow for both). It folds away
+// when a search does not find it.
+component Row inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    // More words that should find it.
+    in property <string> also;
+    in property <length> control-width: 52px;
+    in property <length> control-height: 32px;
+    in property <bool> last;
+
+    property <bool> shown: SettingsSearch.query == ""
+        || SettingsSearch.matches(title + " " + hint + " " + also, SettingsSearch.query);
+    property <bool> stacked: control-width > 0 && root.width - control-width - 48px < 220px;
+    property <length> text-width: stacked || control-width == 0 ? root.width - 36px : root.width - control-width - 52px;
+    property <length> natural: stacked
+        ? 16px + words.preferred-height + 12px + control-height + 16px
+        : max(64px, words.preferred-height + 28px, control-height + 24px);
+
+    height: shown ? natural : 0px;
+    visible: shown;
+
+    words := VerticalLayout {
+        x: 18px;
+        y: stacked ? 16px : (root.height - self.height) / 2;
+        width: text-width;
+        height: self.preferred-height;
+        spacing: 3px;
+        Text {
+            text: title;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+        if hint != "": Text {
+            text: hint;
+            color: Theme.text-3;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+
+    Rectangle {
+        x: stacked ? 18px : root.width - control-width - 18px;
+        y: stacked ? 16px + words.preferred-height + 12px : (root.height - control-height) / 2;
+        width: stacked ? root.width - 36px : control-width;
+        height: control-height;
+        @children
+    }
+
+    if !last: Rectangle {
+        x: 18px;
+        y: root.height - 1px;
+        width: root.width - 36px;
+        height: 1px;
+        background: Theme.hairline;
+    }
+}
+
+// Rows under a heading, on one card. Folds away when none is shown.
+component Section inherits Rectangle {
+    in property <string> title;
+    property <bool> empty: rows.preferred-height < 1px;
+
+    height: empty ? 0px : column.preferred-height;
+    visible: !empty;
+
+    column := VerticalLayout {
+        spacing: 8px;
+        padding-bottom: 24px;
+        if title != "": Text {
+            text: title;
+            color: Theme.text-2;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        Rectangle {
+            border-radius: 16px;
+            background: Theme.card;
+            rows := VerticalLayout {
+                @children
+            }
+        }
+    }
+}
+
+// A category's settings, under its name. Shown when it is the open one,
+// or when a search finds something in it.
+component Page inherits Rectangle {
+    in property <bool> on;
+    in property <string> title;
+    in property <string> intro;
+    property <bool> empty: sections.preferred-height < 1px;
+    property <bool> shown: on && !empty;
+
+    height: shown ? column.preferred-height : 0px;
+    visible: shown;
+
+    column := VerticalLayout {
+        spacing: 16px;
+        padding-bottom: 8px;
+        Text {
+            text: title;
+            color: Theme.text;
+            font-family: Type.serif;
+            font-size: SettingsSearch.query == "" ? 34px : 24px;
+        }
+        if intro != "" && SettingsSearch.query == "": Text {
+            text: intro;
+            color: Theme.text-2;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        // No padding here: an empty one must measure nothing.
+        sections := VerticalLayout {
+            @children
+        }
+    }
+}
+
+// A text field that sits in a row.
+component Entry inherits Rectangle {
+    in property <string> placeholder;
+    in property <string> label;
+    in property <bool> secret;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    height: 40px;
+    border-radius: 10px;
+    background: Theme.raised;
+    border-width: input.has-focus ? 2px : 0;
+    border-color: Theme.accent;
+
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        text: placeholder;
+        color: Theme.text-3;
+        font-size: 14px;
+        vertical-alignment: center;
+        visible: input.text == "";
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        single-line: true;
+        input-type: secret ? InputType.password : InputType.text;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent.with-alpha(0.3);
+        accessible-label: label;
+        accessible-placeholder-text: placeholder;
+        edited => { root.edited(self.text); }
+    }
+}
+
+// − and + around a value.
+component Stepper inherits HorizontalLayout {
+    in property <string> value;
+    in property <bool> can-lower;
+    in property <bool> can-raise;
+    in property <string> lower-label;
+    in property <string> raise-label;
+    callback lower();
+    callback raise();
+
+    spacing: 4px;
+    alignment: end;
+    for step[index] in [
+        { icon: @image-url("icons/minus.svg"), enabled: can-lower, label: lower-label },
+        { icon: @image-url("icons/plus.svg"), enabled: can-raise, label: raise-label },
+    ]: Rectangle {
+        // The value sits between the two buttons.
+        width: index == 0 ? 36px : 36px + 72px + 4px;
+        height: 36px;
+        if index == 1: Text {
+            x: 0;
+            width: 72px;
+            text: value;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: parent.width - 36px;
+            width: 36px;
+            border-radius: 18px;
+            background: !step.enabled ? transparent : touch.pressed ? Theme.text.with-alpha(0.16) : touch.has-hover ? Theme.text.with-alpha(0.1) : Theme.raised;
+            accessible-role: button;
+            accessible-label: step.label;
+            accessible-enabled: step.enabled;
+            Image {
+                width: 18px;
+                source: step.icon;
+                colorize: step.enabled ? Theme.text : Theme.text-3;
+                image-fit: contain;
+            }
+            touch := TouchArea {
+                enabled: step.enabled;
+                clicked => {
+                    if index == 0 {
+                        root.lower();
+                    } else {
+                        root.raise();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A quiet button for rows.
+component RowButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 36px;
+    min-width: label.preferred-width + 32px;
+    border-radius: 18px;
+    background: !enabled ? Theme.text.with-alpha(0.06)
+        : primary ? (touch.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : (touch.pressed ? Theme.text.with-alpha(0.16) : touch.has-hover ? Theme.text.with-alpha(0.1) : Theme.raised);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if enabled { clicked(); } }
+    label := Text {
+        text: root.text;
+        color: !enabled ? Theme.text-3 : primary ? Theme.on-accent : Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component Settings inherits Rectangle {
     in property <[Swatch]> swatches;
+    in property <[string]> swatch-names;
     in property <length> inset-bottom;
     in-out property <string> name;
     in-out property <int> language;
     in-out property <bool> system-color;
     in-out property <bool> cover-colors;
     in-out property <int> reading-theme;
-    // 0 a slide, 1 none, 2 a curl (where `curl-available`).
+    // 0 animated, 1 none, 2 a curl (where `curl-available`).
     in-out property <int> page-turn;
     in property <bool> curl-available;
     // The 3D books (where `shelf-enabled`): 0 automatic, 1 in 3D, 2 flat.
     in property <bool> shelf-enabled;
     in-out property <int> shelf-style;
     in-out property <float> font-size;
+    in-out property <int> line-spacing;
+    in-out property <int> reading-font;
+    in-out property <bool> justify;
+    in-out property <int> page-layout;
     // The app installed with Setup.exe updates itself when asked (Windows).
     in property <bool> updates-shown;
     in property <bool> updating;
     in property <string> update-status;
+    in property <string> version;
+    // Where Colophon keeps the library, and whether it can be opened.
+    in property <string> data-folder;
+    in property <bool> can-open-folder;
     callback check-updates();
     callback language-changed(int);
     callback system-color-changed(bool);
     callback reading-changed();
     callback name-edited(string);
+    callback open-data-folder();
 
     // For the keyboard test: focus the name field, which asks for the keyboard.
     public function focus-name() {
+        category = 0;
+        phone-open = 0;
         name-field.focus-input();
     }
 
-    property <length> pad: root.width < 600px ? 16px : 24px;
+    // Back, inside Settings: out of a search, or from a category to the
+    // list on phones. False when there is nowhere to go back to here.
+    public function back() -> bool {
+        if SettingsSearch.query != "" {
+            SettingsSearch.query = "";
+            return true;
+        }
+        if !wide && phone-open >= 0 {
+            phone-open = -1;
+            return true;
+        }
+        false
+    }
 
-    ScrollView {
+    property <bool> wide: root.width >= 760px;
+    in-out property <int> category: 0;
+    // On phones: the category opened from the list, or none.
+    property <int> phone-open: -1;
+    property <bool> searching: SettingsSearch.query != "";
+    property <int> showing: wide ? category : phone-open;
+    // Phones: the list of categories (and the search) is open.
+    property <bool> listing: !wide && phone-open < 0;
+    property <length> phone-head: 140px;
+    property <bool> assistant-saved;
+
+    property <[Category]> categories: [
+        { icon: @image-url("icons/person.svg"), label: @tr("General") },
+        { icon: @image-url("icons/contrast.svg"), label: @tr("Appearance") },
+        { icon: @image-url("icons/book-open.svg"), label: @tr("Reading") },
+        { icon: @image-url("icons/assistant.svg"), label: @tr("Assistant") },
+        { icon: @image-url("icons/shield.svg"), label: @tr("Privacy and data") },
+        { icon: @image-url("icons/info.svg"), label: @tr("About") },
+    ];
+
+    property <length> pad: wide ? 32px : 16px;
+    property <length> nav-width: wide ? 272px : 0px;
+    property <length> column-width: min(content-area.width - 2 * pad, 760px);
+
+    // The categories, and the search (wide windows: always on the left).
+    if wide || listing: Rectangle {
+        width: wide ? nav-width : root.width;
+        height: wide || !searching ? root.height : phone-head;
+        x: 0;
+        y: 0;
         VerticalLayout {
-            padding-left: pad;
-            padding-right: pad;
-            padding-top: root.width < 600px ? 16px : 28px;
-            padding-bottom: inset-bottom + 24px;
-            spacing: 12px;
-
+            padding-left: wide ? 20px : 16px;
+            padding-right: wide ? 16px : 16px;
+            padding-top: wide ? 28px : 16px;
+            spacing: 4px;
             Text {
                 text: @tr("Settings");
                 font-family: Type.serif;
                 font-size: 38px;
-                color: Theme.s.on-surface;
+                color: Theme.text;
             }
-
-            SectionTitle { text: @tr("Profile"); }
-            name-field := TextField {
-                label: @tr("Your name");
-                placeholder: @tr("Try accents, ñ, ¿ and ¡");
-                text <=> root.name;
-                edited(text) => { root.name-edited(text); }
-            }
-            Text {
-                text: name == "" ? " " : @tr("Hello, {}!", name);
-                font-size: 18px;
-                color: Theme.s.on-surface;
-                wrap: word-wrap;
-            }
-
-            SectionTitle { text: @tr("Language"); }
-            Segmented {
-                options: ["Español", "English"];
-                current <=> root.language;
-                selected(index) => { language-changed(index); }
-            }
-
-            SectionTitle { text: @tr("Appearance"); }
-            Segmented {
-                // Theme.mode: 0 automatic, 1 light, 2 dark.
-                options: [@tr("Light"), @tr("Dark"), @tr("Automatic")];
-                current: Theme.mode == 0 ? 2 : Theme.mode - 1;
-                selected(index) => { Theme.mode = index == 2 ? 0 : index + 1; }
-            }
-            SettingRow {
-                title: @tr("System color");
-                hint: @tr("The system's accent color; otherwise Colophon's amber");
-                Switch {
-                    y: 8px;
-                    label: @tr("System color");
-                    checked <=> root.system-color;
-                    toggled(on) => { system-color-changed(on); }
+            Rectangle { height: 12px; }
+            SearchBox { }
+            Rectangle { height: 16px; }
+            for item[index] in categories: CategoryItem {
+                // Phones hide the list while the search shows what it found.
+                height: wide || !searching ? 44px : 0px;
+                visible: wide || !searching;
+                icon: item.icon;
+                label: item.label;
+                selected: wide && !searching && index == category;
+                chevron: !wide;
+                clicked => {
+                    SettingsSearch.query = "";
+                    category = index;
+                    phone-open = index;
                 }
             }
-            SettingRow {
-                title: @tr("Cover colors");
-                hint: @tr("Each book's page takes the colors of its cover");
-                Switch {
-                    y: 8px;
-                    label: @tr("Cover colors");
-                    checked <=> root.cover-colors;
-                }
-            }
-            SettingRow {
-                title: @tr("Reduce motion");
-                hint: @tr("Without animations; the system can ask for it too");
-                Switch {
-                    y: 8px;
-                    label: @tr("Reduce motion");
-                    checked <=> Theme.reduce-motion;
-                }
-            }
-            if shelf-enabled: Text {
-                text: @tr("3D books");
-                font-size: 16px;
-                color: Theme.s.on-surface;
-            }
-            if shelf-enabled: Segmented {
-                options: [@tr("Automatic"), @tr("In 3D"), @tr("Flat")];
-                current <=> root.shelf-style;
-            }
-            if shelf-enabled: Text {
-                text: @tr("Automatic lays them flat when 3D runs slow. Reduce motion and battery saver lay them flat too.");
-                font-size: 13px;
-                color: Theme.s.on-surface-variant;
-                wrap: word-wrap;
-            }
+            Rectangle { }
+        }
+        if wide: Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.hairline;
+        }
+    }
 
-            if updates-shown: SectionTitle { text: @tr("Updates"); }
-            if updates-shown: HorizontalLayout {
-                spacing: 16px;
-                FilledButton {
-                    text: @tr("Check for updates");
-                    enabled: !root.updating;
-                    clicked => { root.check-updates(); }
-                }
-                Text {
-                    text: root.update-status;
-                    font-size: 13px;
-                    color: Theme.s.on-surface-variant;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                }
-            }
+    // The open category, or what the search found.
+    content-area := Rectangle {
+        x: nav-width;
+        y: listing ? phone-head : 0px;
+        width: root.width - nav-width;
+        height: root.height - self.y;
+        visible: !listing || searching;
 
-            SectionTitle { text: @tr("Reading"); }
-            Text {
-                text: @tr("Reading theme");
-                font-size: 16px;
-                color: Theme.s.on-surface;
-            }
+        if !listing && !wide: Rectangle {
+            y: 0;
+            height: 56px;
             HorizontalLayout {
-                spacing: 12px;
-                alignment: start;
-                for swatch[index] in swatches: Rectangle {
-                    property <string> label: index == 0 ? @tr("White") : index == 1 ? @tr("Sepia") : index == 2 ? @tr("Gray") : index == 3 ? @tr("Dark") : @tr("Black");
-                    width: 56px;
-                    height: 76px;
-                    accessible-role: radio-button;
-                    accessible-label: label;
-                    accessible-checkable: true;
-                    accessible-checked: index == reading-theme;
-                    accessible-action-default => {
-                        reading-theme = index;
-                        reading-changed();
-                    }
-                    Rectangle {
-                        y: 0;
-                        width: 48px;
-                        height: 48px;
-                        border-radius: 24px;
-                        background: swatch.paper;
-                        border-width: index == reading-theme ? 3px : 1px;
-                        border-color: index == reading-theme ? Theme.s.primary : Theme.s.outline-variant;
-                        Text {
-                            text: "Aa";
-                            color: swatch.ink;
-                            font-size: 16px;
-                        }
-                    }
-                    Text {
-                        y: 54px;
-                        text: label;
-                        font-size: 12px;
-                        color: Theme.s.on-surface-variant;
-                        horizontal-alignment: center;
-                        width: parent.width;
+                padding-left: 8px;
+                padding-right: 16px;
+                spacing: 8px;
+                Rectangle {
+                    width: 48px;
+                    accessible-role: button;
+                    accessible-label: @tr("Back");
+                    Image {
+                        width: 24px;
+                        source: @image-url("icons/back.svg");
+                        colorize: Theme.text;
+                        image-fit: contain;
                     }
                     TouchArea {
                         clicked => {
-                            reading-theme = index;
-                            reading-changed();
+                            SettingsSearch.query = "";
+                            phone-open = -1;
                         }
                     }
                 }
             }
-            Text {
-                text: @tr("Page turn");
-                font-size: 16px;
-                color: Theme.s.on-surface;
-            }
-            Segmented {
-                options: curl-available
-                    ? [@tr("Slide"), @tr("No animation"), @tr("Curl")]
-                    : [@tr("Slide"), @tr("No animation")];
-                current <=> root.page-turn;
-            }
-            HorizontalLayout {
-                Text {
-                    text: @tr("Font size");
-                    font-size: 16px;
-                    color: Theme.s.on-surface;
-                    horizontal-stretch: 1;
+        }
+
+        flick := Flickable {
+            y: wide || listing ? 0px : 56px;
+            height: parent.height - self.y;
+            viewport-height: pages.preferred-height;
+            pages := VerticalLayout {
+                x: (content-area.width - column-width) / 2;
+                width: column-width;
+                padding-top: wide ? 36px : 8px;
+                padding-bottom: inset-bottom + 32px;
+
+                Page {
+                    on: searching || showing == 0;
+                    title: @tr("General");
+                    Section {
+                        title: @tr("Profile");
+                        Row {
+                            title: @tr("Your name");
+                            hint: @tr("Home greets you with it.");
+                            control-width: 240px;
+                            control-height: 40px;
+                            last: true;
+                            name-field := Entry {
+                                placeholder: @tr("Your name");
+                                label: @tr("Your name");
+                                text <=> root.name;
+                                edited(text) => { root.name-edited(text); }
+                            }
+                        }
+                    }
+                    Section {
+                        title: @tr("Language");
+                        Row {
+                            title: @tr("Language of the app");
+                            hint: @tr("Books keep their own language.");
+                            also: "idioma language español english";
+                            control-width: 240px;
+                            control-height: 40px;
+                            last: true;
+                            Segmented {
+                                options: ["Español", "English"];
+                                current <=> root.language;
+                                selected(index) => { language-changed(index); }
+                            }
+                        }
+                    }
+                    if updates-shown: Section {
+                        title: @tr("Updates");
+                        Row {
+                            title: @tr("Check for updates");
+                            hint: update-status != "" ? update-status : @tr("Colophon only looks for a new version when you ask.");
+                            also: "update version";
+                            control-width: check.preferred-width;
+                            control-height: 36px;
+                            last: true;
+                            check := RowButton {
+                                text: @tr("Check");
+                                enabled: !root.updating;
+                                clicked => { root.check-updates(); }
+                            }
+                        }
+                    }
                 }
-                Text {
-                    text: round(font-size) + " px";
-                    font-size: 14px;
-                    color: Theme.s.on-surface-variant;
+
+                Page {
+                    on: searching || showing == 1;
+                    title: @tr("Appearance");
+                    Section {
+                        title: @tr("Theme");
+                        Row {
+                            title: @tr("Mode");
+                            hint: @tr("Light, dark, or as the system is.");
+                            also: "dark light oscuro claro";
+                            control-width: 340px;
+                            control-height: 40px;
+                            Segmented {
+                                // Theme.mode: 0 automatic, 1 light, 2 dark.
+                                options: [@tr("Light"), @tr("Dark"), @tr("Automatic")];
+                                current: Theme.mode == 0 ? 2 : Theme.mode - 1;
+                                selected(index) => { Theme.mode = index == 2 ? 0 : index + 1; }
+                            }
+                        }
+                        Row {
+                            title: @tr("System color");
+                            hint: @tr("The system's accent color; otherwise Colophon's amber.");
+                            Switch {
+                                label: @tr("System color");
+                                checked <=> root.system-color;
+                                toggled(on) => { system-color-changed(on); }
+                            }
+                        }
+                        Row {
+                            title: @tr("Cover colors");
+                            hint: @tr("Each book's page takes the colors of its cover.");
+                            last: true;
+                            Switch {
+                                label: @tr("Cover colors");
+                                checked <=> root.cover-colors;
+                            }
+                        }
+                    }
+                    Section {
+                        title: @tr("Motion");
+                        Row {
+                            title: @tr("Reduce motion");
+                            hint: @tr("Without animations; the system can ask for it too.");
+                            also: "animation";
+                            last: !shelf-enabled;
+                            Switch {
+                                label: @tr("Reduce motion");
+                                checked <=> Theme.reduce-motion;
+                            }
+                        }
+                        if shelf-enabled: Row {
+                            title: @tr("3D books");
+                            hint: @tr("Automatic lays them flat when 3D runs slow. Reduce motion and battery saver lay them flat too.");
+                            also: "shelf estante";
+                            control-width: 340px;
+                            control-height: 40px;
+                            last: true;
+                            Segmented {
+                                options: [@tr("Automatic"), @tr("In 3D"), @tr("Flat")];
+                                current <=> root.shelf-style;
+                            }
+                        }
+                    }
+                }
+
+                Page {
+                    on: searching || showing == 2;
+                    title: @tr("Reading");
+                    intro: @tr("How every book looks. The Text button while reading changes the same settings.");
+                    Section {
+                        title: @tr("Page");
+                        Row {
+                            title: @tr("Page color");
+                            also: "theme tema sepia";
+                            control-width: 5 * 52px;
+                            control-height: 66px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                alignment: end;
+                                for swatch[index] in swatches: VerticalLayout {
+                                    width: 48px;
+                                    spacing: 4px;
+                                    Rectangle {
+                                        width: 40px;
+                                        height: 40px;
+                                        x: 4px;
+                                        border-radius: 20px;
+                                        background: swatch.paper;
+                                        border-width: index == reading-theme ? 3px : 1px;
+                                        border-color: index == reading-theme ? Theme.accent : Theme.text.with-alpha(0.2);
+                                        accessible-role: radio-button;
+                                        accessible-label: swatch-names[index];
+                                        accessible-checkable: true;
+                                        accessible-checked: index == reading-theme;
+                                        accessible-action-default => {
+                                            reading-theme = index;
+                                            reading-changed();
+                                        }
+                                        Text {
+                                            text: "Aa";
+                                            color: swatch.ink;
+                                            font-family: Type.serif;
+                                            font-size: 16px;
+                                        }
+                                        TouchArea {
+                                            clicked => {
+                                                reading-theme = index;
+                                                reading-changed();
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: swatch-names[index];
+                                        color: index == reading-theme ? Theme.text : Theme.text-3;
+                                        font-size: 11px;
+                                        horizontal-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                        Row {
+                            title: @tr("Text size");
+                            also: "font letra tamaño";
+                            control-width: 36px + 4px + 36px + 72px + 4px;
+                            control-height: 36px;
+                            Stepper {
+                                value: round(font-size) + " px";
+                                can-lower: font-size > 12;
+                                can-raise: font-size < 32;
+                                lower-label: @tr("Smaller text");
+                                raise-label: @tr("Larger text");
+                                lower => {
+                                    font-size = max(12, font-size - 1);
+                                    reading-changed();
+                                }
+                                raise => {
+                                    font-size = min(32, font-size + 1);
+                                    reading-changed();
+                                }
+                            }
+                        }
+                        Row {
+                            title: @tr("Line spacing");
+                            control-width: 340px;
+                            control-height: 40px;
+                            Segmented {
+                                options: [@tr("Tight"), @tr("Normal"), @tr("Loose")];
+                                current <=> root.line-spacing;
+                                selected => { reading-changed(); }
+                            }
+                        }
+                        Row {
+                            title: @tr("Font");
+                            hint: @tr("The book's own, or one of Colophon's.");
+                            also: "typeface tipografía serif sans";
+                            control-width: 340px;
+                            control-height: 40px;
+                            Segmented {
+                                options: [@tr("The book's"), @tr("Serif"), @tr("Sans")];
+                                current <=> root.reading-font;
+                                selected => { reading-changed(); }
+                            }
+                        }
+                        Row {
+                            title: @tr("Justified text");
+                            hint: @tr("Lines end even on both sides, with hyphens.");
+                            also: "hyphen guiones";
+                            last: true;
+                            Switch {
+                                label: @tr("Justified text");
+                                checked <=> root.justify;
+                                toggled => { reading-changed(); }
+                            }
+                        }
+                    }
+                    Section {
+                        title: @tr("Turning pages");
+                        Row {
+                            title: @tr("Pages");
+                            hint: @tr("Two side by side, like an open book, when the window is wide enough.");
+                            also: "spread doble";
+                            control-width: 340px;
+                            control-height: 40px;
+                            Segmented {
+                                options: [@tr("Automatic"), @tr("One"), @tr("Two")];
+                                current <=> root.page-layout;
+                                selected => { reading-changed(); }
+                            }
+                        }
+                        Row {
+                            title: @tr("Page turn");
+                            hint: @tr("How the page moves when you turn it.");
+                            also: "animation curl";
+                            control-width: 340px;
+                            control-height: 40px;
+                            last: true;
+                            Segmented {
+                                options: curl-available
+                                    ? [@tr("Animated"), @tr("No animation"), @tr("Curl")]
+                                    : [@tr("Animated"), @tr("No animation")];
+                                current <=> root.page-turn;
+                            }
+                        }
+                    }
+                }
+
+                Page {
+                    on: searching || showing == 3;
+                    title: @tr("Assistant");
+                    intro: @tr("Ask about what you read: a word, a passage, the story so far. Colophon only contacts the AI when you ask, shows you the text first, and sends nothing in the background. You use your own key, from the provider you choose.");
+                    Section {
+                        title: @tr("Provider");
+                        Row {
+                            title: @tr("Provider");
+                            hint: @tr("Anthropic, or any service that speaks OpenAI's API, a local one included.");
+                            also: "ai ia claude openai ollama";
+                            control-width: 380px;
+                            control-height: 40px;
+                            Segmented {
+                                options: ["Anthropic", @tr("OpenAI-compatible")];
+                                current <=> Assistant.provider;
+                                selected => { assistant-saved = false; }
+                            }
+                        }
+                        Row {
+                            title: @tr("Model");
+                            hint: Assistant.provider == 0 ? @tr("Empty for Colophon's choice.") : @tr("The model's name at your provider.");
+                            also: "ai ia";
+                            control-width: 260px;
+                            control-height: 40px;
+                            Entry {
+                                placeholder: Assistant.provider == 0 ? "claude-opus-5-5" : "llama3";
+                                label: @tr("Model");
+                                text <=> Assistant.model;
+                                edited => { assistant-saved = false; }
+                            }
+                        }
+                        if Assistant.provider == 1: Row {
+                            title: @tr("Address");
+                            hint: @tr("Where the service answers.");
+                            also: "url base";
+                            control-width: 260px;
+                            control-height: 40px;
+                            Entry {
+                                placeholder: "https://api.openai.com/v1";
+                                label: @tr("Address");
+                                text <=> Assistant.base-url;
+                                edited => { assistant-saved = false; }
+                            }
+                        }
+                        Row {
+                            title: @tr("Key");
+                            hint: Assistant.kept-where;
+                            also: "api key clave token";
+                            control-width: 260px;
+                            control-height: 40px;
+                            last: true;
+                            Entry {
+                                placeholder: Assistant.has-key ? @tr("Saved. Type a new one to replace it.") : Assistant.provider == 0 ? "sk-ant-…" : "sk-…";
+                                label: @tr("Key");
+                                secret: true;
+                                text <=> Assistant.key;
+                                edited => { assistant-saved = false; }
+                            }
+                        }
+                    }
+                    if !searching: HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        padding-bottom: 24px;
+                        RowButton {
+                            text: @tr("Save");
+                            primary: true;
+                            clicked => {
+                                Assistant.save-setup();
+                                assistant-saved = true;
+                            }
+                        }
+                        if Assistant.has-key: RowButton {
+                            text: @tr("Forget the key");
+                            clicked => {
+                                Assistant.forget-key();
+                                assistant-saved = false;
+                            }
+                        }
+                        if assistant-saved: Text {
+                            text: Assistant.ready ? @tr("Saved. Open a book and tap the assistant.") : @tr("Saved. It still needs a key.");
+                            color: Theme.text-2;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                Page {
+                    on: searching || showing == 4;
+                    title: @tr("Privacy and data");
+                    Section {
+                        title: @tr("Privacy");
+                        Row {
+                            title: @tr("No telemetry, no accounts");
+                            hint: @tr("Colophon sends nothing about how you use it, and needs no account. Your books, notes and places stay on this device.");
+                            also: "tracking analytics privacidad";
+                            control-width: 0;
+                        }
+                        Row {
+                            title: @tr("The assistant");
+                            hint: @tr("It only contacts the provider you set up, when you ask, after showing you what it will send.");
+                            also: "ai ia";
+                            control-width: 0;
+                            last: true;
+                        }
+                    }
+                    Section {
+                        title: @tr("Your data");
+                        Row {
+                            title: @tr("Colophon's folder");
+                            hint: data-folder;
+                            also: "data datos carpeta folder library biblioteca backup copia";
+                            control-width: can-open-folder ? open.preferred-width : 0;
+                            control-height: 36px;
+                            last: true;
+                            open := RowButton {
+                                visible: can-open-folder;
+                                text: @tr("Open");
+                                clicked => { root.open-data-folder(); }
+                            }
+                        }
+                    }
+                }
+
+                Page {
+                    on: searching || showing == 5;
+                    title: @tr("About");
+                    Section {
+                        Row {
+                            title: "Colophon";
+                            hint: @tr("A reader for your own e-books, without DRM.");
+                            control-width: 160px;
+                            control-height: 24px;
+                            Text {
+                                text: version;
+                                color: Theme.text-2;
+                                font-size: 14px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Row {
+                            title: @tr("License");
+                            hint: @tr("Free software: you can read, change and share its code.");
+                            also: "gpl open source código";
+                            control-width: 160px;
+                            control-height: 24px;
+                            Text {
+                                text: "GPL-3.0";
+                                color: Theme.text-2;
+                                font-size: 14px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Row {
+                            title: @tr("Made with");
+                            hint: "Rust, Slint, Blitz, Skia, wgpu";
+                            control-width: 0;
+                            last: true;
+                        }
+                    }
                 }
             }
-            Slider {
-                label: @tr("Font size");
-                minimum: 14;
-                maximum: 28;
-                step: 1;
-                value <=> root.font-size;
-                released => { reading-changed(); }
-            }
+        }
+
+        // Only the padding left: no page has anything to show.
+        if searching && pages.preferred-height < (wide ? 36px : 8px) + inset-bottom + 33px: Text {
+            y: wide ? 48px : 72px;
+            x: (parent.width - column-width) / 2;
+            width: column-width;
+            text: @tr("No setting matches “{}”.", SettingsSearch.query);
+            color: Theme.text-2;
+            font-size: 15px;
+            wrap: word-wrap;
         }
     }
 }
