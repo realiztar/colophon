@@ -1,0 +1,122 @@
+//! The reader's choices, kept between sessions in `settings.txt` in the
+//! library's folder: a `name = value` line each. Read at start, and
+//! written a moment after something changes.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use slint::{ComponentHandle, Timer, TimerMode};
+
+use crate::ui::{App, Theme};
+
+thread_local! {
+    static PREFS: RefCell<Prefs> = RefCell::new(Prefs::default());
+}
+
+#[derive(Default)]
+struct Prefs {
+    file: Option<PathBuf>,
+    /// What was written last: nothing to write while it stays the same.
+    written: String,
+    _timer: Option<Timer>,
+}
+
+/// The app's choices now, as the file holds them.
+fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
+    let theme = app.global::<Theme>();
+    BTreeMap::from([
+        ("language", app.get_language().to_string()),
+        ("appearance", theme.get_mode().to_string()),
+        ("system-color", app.get_system_color().to_string()),
+        ("cover-colors", app.get_cover_colors().to_string()),
+        ("reduce-motion", theme.get_reduce_motion().to_string()),
+        ("name", app.get_name().replace(['\n', '\r'], " ")),
+        ("reading-theme", app.get_reading_theme().to_string()),
+        ("font-size", app.get_font_size().to_string()),
+        ("line-spacing", app.get_line_spacing().to_string()),
+        ("font", app.get_reading_font().to_string()),
+        ("justify", app.get_justify().to_string()),
+        ("pages", app.get_page_layout().to_string()),
+        ("page-turn", app.get_page_turn().to_string()),
+        ("shelf-style", app.get_shelf_style().to_string()),
+    ])
+}
+
+fn text(values: &BTreeMap<&'static str, String>) -> String {
+    let mut text = String::from("# Colophon's settings.\n");
+    for (name, value) in values {
+        text.push_str(&format!("{name} = {value}\n"));
+    }
+    text
+}
+
+/// Reads the settings in `dir` and applies them; then watches for changes.
+/// Returns the language chosen, if one was.
+pub fn load(app: &App, dir: &Path) -> Option<i32> {
+    let file = dir.join("settings.txt");
+    let saved = std::fs::read_to_string(&file).unwrap_or_default();
+    let mut language = None;
+    for line in saved.lines().filter(|l| !l.starts_with('#')) {
+        let Some((name, value)) = line.split_once('=') else { continue };
+        let (name, value) = (name.trim(), value.trim());
+        let int = || value.parse::<i32>().ok();
+        let float = || value.parse::<f32>().ok();
+        let bool = || value.parse::<bool>().ok();
+        let theme = app.global::<Theme>();
+        match name {
+            "language" => {
+                if let Some(v) = int() {
+                    app.set_language(v.clamp(0, 1));
+                    language = Some(v.clamp(0, 1));
+                }
+            }
+            "appearance" => int().into_iter().for_each(|v| theme.set_mode(v.clamp(0, 2))),
+            "system-color" => bool().into_iter().for_each(|v| app.set_system_color(v)),
+            "cover-colors" => bool().into_iter().for_each(|v| app.set_cover_colors(v)),
+            "reduce-motion" => bool().into_iter().for_each(|v| theme.set_reduce_motion(v)),
+            "name" => app.set_name(value.into()),
+            "reading-theme" => int().into_iter().for_each(|v| app.set_reading_theme(v.clamp(0, 4))),
+            "font-size" => float().into_iter().for_each(|v| app.set_font_size(v.clamp(12.0, 32.0))),
+            "line-spacing" => int().into_iter().for_each(|v| app.set_line_spacing(v.clamp(0, 2))),
+            "font" => int().into_iter().for_each(|v| app.set_reading_font(v.clamp(0, 2))),
+            "justify" => bool().into_iter().for_each(|v| app.set_justify(v)),
+            "pages" => int().into_iter().for_each(|v| app.set_page_layout(v.clamp(0, 2))),
+            "page-turn" => int().into_iter().for_each(|v| app.set_page_turn(v.clamp(0, 2))),
+            "shelf-style" => int().into_iter().for_each(|v| app.set_shelf_style(v.clamp(0, 2))),
+            _ => {}
+        }
+    }
+    let written = text(&snapshot(app));
+    let timer = Timer::default();
+    let weak = app.as_weak();
+    // Cheaper than a callback on each control: a look every second.
+    timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        if let Some(app) = weak.upgrade() {
+            save(&app);
+        }
+    });
+    PREFS.with(|p| *p.borrow_mut() = Prefs { file: Some(file), written, _timer: Some(timer) });
+    language
+}
+
+/// Writes the settings if they changed.
+pub fn save(app: &App) {
+    let now = text(&snapshot(app));
+    PREFS.with(|p| {
+        let mut p = p.borrow_mut();
+        let Some(file) = p.file.clone() else { return };
+        if now == p.written {
+            return;
+        }
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let partial = file.with_extension("part");
+        match std::fs::write(&partial, &now).and_then(|()| std::fs::rename(&partial, &file)) {
+            Ok(()) => p.written = now,
+            Err(e) => log::warn!("settings: {e}"),
+        }
+    });
+}

@@ -1,8 +1,144 @@
-// The reader: pages painted by the engine of experiment A, turned with a
-// slide, a curl or without animation.
+// The reader. On wide windows the book lies open on a dark desk, two
+// pages side by side when they fit, with bars above and below it; on
+// phones the page fills the screen and the bars come and go with a tap.
+// Pages turn over the spine, with a slide, a curl or without animation.
 
-import { Theme } from "theme.slint";
+import { Theme, Type } from "theme.slint";
 import { IconButton } from "widgets.slint";
+import { Swatch } from "settings.slint";
+import {
+    ContentsEntry, BookmarkEntry, SearchHit, ContentsPanel, SearchPanel, TextPanel
+} from "reader-panels.slint";
+
+export { ContentsEntry, BookmarkEntry, SearchHit }
+
+// The desk's colors: the same warm dark whatever the app's theme, as a
+// lamp over a table.
+global Desk {
+    out property <color> text: #efe9de;
+    out property <color> text-2: #aaa398;
+    out property <color> wood: #1a1714;
+    out property <color> board: #2d2722;
+}
+
+// A button of the bars, with its name shown on hover.
+component Tool inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> tint;
+    in property <bool> active;
+    callback clicked;
+
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: active ? tint.with-alpha(0.16) : touch.pressed ? tint.with-alpha(0.14) : touch.has-hover ? tint.with-alpha(0.08) : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+
+    Image {
+        source: icon;
+        width: 22px;
+        height: 22px;
+        colorize: tint;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    if touch.has-hover: Rectangle {
+        y: parent.height + 4px;
+        // Under the button, kept inside the window at its right edge.
+        x: min((parent.width - self.width) / 2, parent.width - self.width + 2px);
+        width: hint.preferred-width + 16px;
+        height: 26px;
+        border-radius: 6px;
+        background: #000000d0;
+        hint := Text {
+            text: label;
+            color: #ffffff;
+            font-size: 12px;
+        }
+    }
+}
+
+// Where the reader is in the book: drag the ribbon to go elsewhere.
+component Progress inherits Rectangle {
+    in property <float> progress;
+    in property <color> ink;
+    in property <color> mark: Theme.ribbon;
+    callback seek(float);
+
+    property <float> dragged: progress;
+    property <bool> dragging: touch.pressed;
+    property <float> shown: dragging ? dragged : progress;
+
+    height: 32px;
+    accessible-role: slider;
+    accessible-label: @tr("Place in the book");
+    accessible-value: round(shown * 100) + " %";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-increment => { seek(min(1, progress + 0.05)); }
+    accessible-action-decrement => { seek(max(0, progress - 0.05)); }
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 3px;
+        border-radius: 1.5px;
+        background: ink.with-alpha(0.18);
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * shown;
+        height: 3px;
+        border-radius: 1.5px;
+        background: ink.with-alpha(0.6);
+    }
+    // The ribbon, at the place.
+    Rectangle {
+        x: parent.width * shown - self.width / 2;
+        y: (parent.height - self.height) / 2 - 2px;
+        width: dragging || touch.has-hover ? 12px : 10px;
+        height: dragging || touch.has-hover ? 22px : 18px;
+        background: mark;
+        border-radius: 1px;
+        animate width, height { duration: Theme.short; }
+    }
+    if dragging: Rectangle {
+        x: clamp(parent.width * shown - self.width / 2, 0, parent.width - self.width);
+        y: -self.height - 6px;
+        width: 64px;
+        height: 30px;
+        border-radius: 8px;
+        background: #000000d8;
+        Text {
+            text: round(dragged * 100) + " %";
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 600;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                dragged = clamp(self.mouse-x / self.width, 0, 1);
+            } else if event.kind == PointerEventKind.up {
+                seek(dragged);
+            }
+        }
+        moved => {
+            if self.pressed {
+                dragged = clamp(self.mouse-x / self.width, 0, 1);
+            }
+        }
+    }
+}
 
 export component Reader inherits Rectangle {
     in property <image> page;
@@ -17,6 +153,7 @@ export component Reader inherits Rectangle {
     in property <image> curl;
     in property <bool> curling;
     in property <string> title;
+    in property <string> chapter;
     in property <string> location;
     in property <float> progress;
     in property <color> paper;
@@ -24,44 +161,233 @@ export component Reader inherits Rectangle {
     in property <length> inset-top;
     in property <length> inset-bottom;
     in-out property <bool> chrome: true;
+    // What the panels show.
+    in property <[ContentsEntry]> contents;
+    in property <[BookmarkEntry]> bookmarks;
+    in property <bool> bookmarked;
+    in property <[SearchHit]> hits;
+    in property <bool> searching;
+    in property <string> searched;
+    in property <[Swatch]> swatches;
+    in property <[string]> swatch-names;
+    in property <bool> curl-available;
+    // The look of the text, shared with the settings.
+    in-out property <float> font-size;
+    in-out property <int> reading-theme;
+    in-out property <int> line-spacing;
+    in-out property <int> font;
+    in-out property <bool> justify;
+    // 0 automatic, 1 one page, 2 two pages.
+    in-out property <int> layout;
+    // 0 animated, 1 none, 2 a curl.
+    in-out property <int> page-turn;
+    // The open panel: 0 none, 1 contents and bookmarks, 2 search, 3 text.
+    in-out property <int> panel;
+    in-out property <int> contents-section;
     callback back();
     callback turn-page(int);
+    callback seek(float);
+    callback go-to-contents(int);
+    callback go-to-bookmark(int);
+    callback remove-bookmark(int);
+    callback toggle-bookmark();
+    callback search(string);
+    callback go-to-hit(int);
+    callback reading-changed();
 
-    // The page area, which Rust paints pages for.
-    out property <length> page-width: area.width;
-    out property <length> page-height: area.height;
+    // The book on a desk, with room around it.
+    out property <bool> desk: root.width >= 720px && root.height >= 480px;
+    property <length> top-bar: inset-top + 64px;
+    property <length> bottom-bar: inset-bottom + 60px;
+    property <length> room-width: root.width - 96px;
+    property <length> room-height: root.height - top-bar - bottom-bar - 16px;
+    // Two pages when both get a decent line.
+    out property <bool> spread: desk && layout != 1 && (layout == 2 || room-width >= 2 * 360px);
+    property <length> leaf-width: round(min(spread ? room-width / 2 : room-width, room-height * 0.74, spread ? 620px : 680px) / 1px) * 1px;
+    property <length> leaf-height: round(min(room-height, leaf-width / 0.6) / 1px) * 1px;
+    property <length> book-width: spread ? 2 * leaf-width : leaf-width;
+    // A panel slides in at the right: the book makes room when it can.
+    property <length> panel-width: desk ? min(400px, root.width * 0.42) : root.width;
+    property <length> centered: (root.width - book-width) / 2;
+    property <length> shift: desk && panel != 0
+        ? clamp(centered + book-width + 24px - (root.width - panel-width - 16px), 0, max(0, centered - 24px))
+        : 0;
+    animate shift { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <length> book-x: centered - shift;
+    property <length> book-y: top-bar + 8px + (room-height - leaf-height) / 2;
 
-    background: paper;
+    // The page area, which Rust paints pages for: both pages in a spread.
+    out property <length> page-width: desk ? book-width : root.width;
+    out property <length> page-height: desk ? leaf-height : root.height - inset-top - inset-bottom;
+
+    // On a phone the bars hide with a tap; on the desk they stay.
+    property <bool> bars: desk || chrome || panel != 0;
+    property <color> bar-ink: desk ? Desk.text : ink;
+    property <color> bar-ink-2: desk ? Desk.text-2 : ink.with-alpha(0.65);
+
+    // A turn over the spine: the sheet rises off one page and lands on the
+    // other, narrowing as it stands up.
+    property <bool> flipping: spread && turn < 1 && page-turn != 1;
+    property <bool> forward: direction > 0;
+    property <float> rise: min(turn * 2, 1);
+    property <float> land: max(turn * 2 - 1, 0);
+
+    background: desk ? @radial-gradient(circle, #2b2620 0%, #191613 55%, #0f0e0c 100%) : paper;
+
+    // Room for the pages that are left, at the book's edges.
+    property <length> edge-left: spread ? 3px + 7px * progress : 0;
+    property <length> edge-right: spread ? 3px + 7px * (1 - progress) : 0;
+
+    if desk: Rectangle {
+        // The boards of the binding, a little larger than the pages.
+        x: book-x - edge-left - 10px;
+        y: book-y - 8px;
+        width: book-width + edge-left + edge-right + 20px;
+        height: leaf-height + 16px;
+        border-radius: 6px;
+        background: Desk.board;
+        drop-shadow-color: #000000b0;
+        drop-shadow-blur: 44px;
+        drop-shadow-offset-y: 20px;
+    }
+
+    if desk && spread: Rectangle {
+        // The pages still to read, and those read, stacked at the edges.
+        x: book-x - edge-left;
+        y: book-y + 2px;
+        width: edge-left;
+        height: leaf-height - 2px;
+        background: paper.mix(#000000, 0.86);
+        for i in 4: Rectangle {
+            x: parent.width * i / 4;
+            width: 1px;
+            background: #00000022;
+        }
+    }
+    if desk && spread: Rectangle {
+        x: book-x + book-width;
+        y: book-y + 2px;
+        width: edge-right;
+        height: leaf-height - 2px;
+        background: paper.mix(#000000, 0.86);
+        for i in 4: Rectangle {
+            x: parent.width * (i + 1) / 4 - 1px;
+            width: 1px;
+            background: #00000022;
+        }
+    }
 
     area := Rectangle {
-        y: inset-top;
-        height: parent.height - inset-top - inset-bottom;
+        x: desk ? book-x : 0;
+        y: desk ? book-y : inset-top;
+        width: root.page-width;
+        height: root.page-height;
         clip: true;
+        background: paper;
 
-        Image {
+        // A slide (one page), or nothing.
+        if !flipping: Image {
             width: parent.width;
             height: parent.height;
             x: -direction * turn * parent.width;
             source: old-page;
-            visible: turn < 1;
+            visible: turn < 1 && !spread;
             image-fit: fill;
         }
 
-        Image {
+        if !flipping: Image {
             width: parent.width;
             height: parent.height;
-            x: direction * (1 - turn) * parent.width;
+            x: spread ? 0 : direction * (1 - turn) * parent.width;
             source: page;
             image-fit: fill;
             accessible-role: text;
             accessible-label: location;
         }
 
-        if curling: Image {
+        // A turn in a spread: under the sheet, the page it uncovers and the
+        // one it will cover.
+        if flipping: Image {
+            x: 0;
+            width: parent.width / 2;
+            height: parent.height;
+            source: forward ? old-page : page;
+            source-clip-x: 0;
+            source-clip-width: self.source.width / 2;
+            image-fit: fill;
+        }
+        if flipping: Image {
+            x: parent.width / 2;
+            width: parent.width / 2;
+            height: parent.height;
+            source: forward ? page : old-page;
+            source-clip-x: self.source.width / 2;
+            source-clip-width: self.source.width - self.source.width / 2;
+            image-fit: fill;
+        }
+        // The shadow the sheet casts as it stands up and lies down.
+        if flipping: Rectangle {
+            property <float> lift: turn < 0.5 ? rise : 1 - land;
+            property <bool> on-right: forward == (turn < 0.5);
+            property <length> sheet: parent.width / 2 * (turn < 0.5 ? 1 - rise : land);
+            x: on-right ? parent.width / 2 + sheet : parent.width / 2 - sheet - self.width;
+            width: min(parent.width / 2 - sheet, 60px + 60px * lift);
+            height: parent.height;
+            opacity: 0.55 * sin(180deg * turn);
+            background: on-right
+                ? @linear-gradient(90deg, #00000080 0%, #00000000 100%)
+                : @linear-gradient(90deg, #00000000 0%, #00000080 100%);
+        }
+        // The sheet: the leaving page rising, then the arriving one landing,
+        // a little closer to the eye at the top of its arc.
+        if flipping: Rectangle {
+            property <bool> on-right: forward == (turn < 0.5);
+            property <float> open: turn < 0.5 ? 1 - rise : land;
+            property <float> near: 1 + 0.035 * sin(180deg * turn);
+            x: on-right ? parent.width / 2 : parent.width / 2 - self.width;
+            y: -(parent.height * (near - 1)) / 2;
+            width: parent.width / 2 * open;
+            height: parent.height * near;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: turn < 0.5 ? old-page : page;
+                source-clip-x: on-right ? self.source.width / 2 : 0;
+                source-clip-width: on-right ? self.source.width - self.source.width / 2 : self.source.width / 2;
+                image-fit: fill;
+            }
+            // Turned away from the light as it stands.
+            Rectangle {
+                background: on-right
+                    ? @linear-gradient(90deg, #00000060 0%, #00000010 100%)
+                    : @linear-gradient(90deg, #00000010 0%, #00000060 100%);
+                opacity: 1 - open;
+            }
+        }
+
+        if curling && !spread: Image {
             width: parent.width;
             height: parent.height;
             source: curl;
             image-fit: fill;
+        }
+
+        // The fold of the spine, and the paper rising toward it.
+        if spread: Rectangle {
+            x: parent.width / 2 - 40px;
+            width: 80px;
+            background: @linear-gradient(90deg, #00000000 0%, #0000000c 30%, #00000038 48%, #00000044 50%, #00000038 52%, #0000000c 70%, #00000000 100%);
+        }
+        if spread: Rectangle {
+            x: 0;
+            width: 18px;
+            background: @linear-gradient(90deg, #00000018 0%, #00000000 100%);
+        }
+        if spread: Rectangle {
+            x: parent.width - 18px;
+            width: 18px;
+            background: @linear-gradient(90deg, #00000000 0%, #00000018 100%);
         }
 
         SwipeGestureHandler {
@@ -73,9 +399,16 @@ export component Reader inherits Rectangle {
 
             TouchArea {
                 clicked => {
-                    if self.mouse-x < self.width / 3 {
+                    if panel != 0 && !desk {
+                        panel = 0;
+                    } else if spread {
+                        turn-page(self.mouse-x < self.width / 2 ? -1 : 1);
+                    } else if self.mouse-x < self.width / 3 {
+                        // Reading again: the bars step aside.
+                        chrome = false;
                         turn-page(-1);
                     } else if self.mouse-x > self.width * 2 / 3 {
+                        chrome = false;
                         turn-page(1);
                     } else {
                         chrome = !chrome;
@@ -85,62 +418,180 @@ export component Reader inherits Rectangle {
         }
     }
 
-    if chrome: Rectangle {
+    // The ribbon of a kept page, hanging over the top edge.
+    if bookmarked: Rectangle {
+        x: desk ? book-x + book-width - 56px : root.width - 52px;
+        y: desk ? book-y - 10px : inset-top + (bars ? 56px : 0px);
+        width: 18px;
+        height: 54px;
+        background: Theme.ribbon;
+        drop-shadow-color: #00000040;
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-y: 2px;
+        animate y { duration: Theme.short; }
+    }
+
+    // The top bar: back, the book and the part being read, and the tools.
+    if bars: Rectangle {
         y: 0;
         height: inset-top + 56px;
-        background: paper.with-alpha(0.94);
+        background: desk ? transparent : paper.with-alpha(0.96);
         HorizontalLayout {
-            // A set y would place the button over the status bar: the
-            // padding centers it in the 56 px bar below it.
-            padding-top: inset-top + 4px;
-            padding-bottom: 4px;
-            padding-left: 4px;
-            padding-right: 16px;
-            spacing: 4px;
+            padding-top: inset-top + 6px;
+            padding-bottom: 6px;
+            padding-left: desk ? 16px : 4px;
+            padding-right: desk ? 16px : 4px;
+            spacing: 2px;
             IconButton {
                 icon: @image-url("icons/back.svg");
-                label: @tr("Back");
-                tint: ink;
+                label: @tr("Back to the library");
+                tint: bar-ink;
                 clicked => { back(); }
             }
-            Text {
-                text: title;
-                color: ink;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
-                overflow: elide;
+            VerticalLayout {
+                padding-left: 6px;
+                alignment: center;
+                Text {
+                    text: title;
+                    color: bar-ink;
+                    font-family: desk ? Type.serif : Type.sans;
+                    font-size: desk ? 22px : 15px;
+                    font-weight: desk ? 400 : 600;
+                    overflow: elide;
+                }
+                if chapter != "": Text {
+                    text: chapter;
+                    color: bar-ink-2;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+            Tool {
+                icon: @image-url("icons/contents.svg");
+                label: @tr("Contents");
+                tint: bar-ink;
+                active: panel == 1;
+                clicked => { panel = panel == 1 ? 0 : 1; }
+            }
+            Tool {
+                icon: @image-url("icons/search.svg");
+                label: @tr("Search");
+                tint: bar-ink;
+                active: panel == 2;
+                clicked => {
+                    panel = panel == 2 ? 0 : 2;
+                    if panel == 2 {
+                        search-panel.focus-input();
+                    }
+                }
+            }
+            Tool {
+                icon: @image-url("icons/text-size.svg");
+                label: @tr("Text");
+                tint: bar-ink;
+                active: panel == 3;
+                clicked => { panel = panel == 3 ? 0 : 3; }
+            }
+            Tool {
+                icon: bookmarked ? @image-url("icons/bookmark-filled.svg") : @image-url("icons/bookmark.svg");
+                label: bookmarked ? @tr("Remove bookmark") : @tr("Bookmark this page");
+                tint: bookmarked ? Theme.ribbon : bar-ink;
+                clicked => { toggle-bookmark(); }
             }
         }
     }
 
-    if chrome: Rectangle {
-        y: parent.height - self.height;
-        height: inset-bottom + 48px;
-        background: paper.with-alpha(0.94);
-        VerticalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
+    // The bottom bar: the part, where in the book, and how far.
+    if bars: Rectangle {
+        y: root.height - self.height;
+        height: bottom-bar;
+        background: desk ? transparent : paper.with-alpha(0.96);
+        HorizontalLayout {
+            x: desk ? book-x : 0;
+            // Clear of a panel.
+            width: desk ? min(book-width, root.width - book-x - (panel != 0 ? panel-width + 40px : 24px)) : root.width;
+            padding-left: desk ? 0 : 20px;
+            padding-right: desk ? 0 : 20px;
             padding-top: 8px;
-            padding-bottom: inset-bottom + 8px;
-            spacing: 6px;
+            padding-bottom: inset-bottom + 12px;
+            spacing: 16px;
+            Text {
+                text: round(progress * 100) + " %";
+                color: bar-ink;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            Progress {
+                progress: root.progress;
+                ink: bar-ink;
+                seek(at) => { root.seek(at); }
+            }
             Text {
                 text: location;
-                color: ink;
+                color: bar-ink-2;
                 font-size: 13px;
-                horizontal-alignment: center;
-            }
-            Rectangle {
-                height: 3px;
-                border-radius: 1.5px;
-                background: ink.with-alpha(0.2);
-                Rectangle {
-                    x: 0;
-                    width: parent.width * progress;
-                    border-radius: 1.5px;
-                    background: ink.with-alpha(0.7);
-                }
+                vertical-alignment: center;
+                horizontal-stretch: 0;
             }
         }
+    }
+
+    // The panels: at the right on the desk, over the page on phones.
+    property <float> panel-in: panel != 0 ? 1 : 0;
+    animate panel-in { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <length> sheet-x: desk ? root.width - panel-width - 16px + (1 - panel-in) * (panel-width + 32px) : 0;
+    property <length> sheet-y: desk ? top-bar : inset-top + 56px + (1 - panel-in) * root.height;
+    property <length> sheet-height: desk ? root.height - top-bar - 16px : root.height - inset-top - 56px;
+
+    ContentsPanel {
+        x: sheet-x;
+        y: sheet-y;
+        width: panel-width;
+        height: sheet-height;
+        visible: panel == 1 && panel-in > 0;
+        contents: root.contents;
+        bookmarks: root.bookmarks;
+        section <=> root.contents-section;
+        close => { panel = 0; }
+        go-to(index) => { go-to-contents(index); if !desk { panel = 0; } }
+        go-to-bookmark(index) => { root.go-to-bookmark(index); if !desk { panel = 0; } }
+        remove-bookmark(index) => { root.remove-bookmark(index); }
+    }
+
+    search-panel := SearchPanel {
+        x: sheet-x;
+        y: sheet-y;
+        width: panel-width;
+        height: sheet-height;
+        visible: panel == 2 && panel-in > 0;
+        hits: root.hits;
+        searching: root.searching;
+        searched: root.searched;
+        close => { panel = 0; }
+        search(query) => { root.search(query); }
+        go-to-hit(index) => { root.go-to-hit(index); if !desk { panel = 0; } }
+    }
+
+    TextPanel {
+        x: sheet-x;
+        y: sheet-y;
+        width: panel-width;
+        height: sheet-height;
+        visible: panel == 3 && panel-in > 0;
+        swatches: root.swatches;
+        swatch-names: root.swatch-names;
+        curl-available: root.curl-available;
+        desk: root.desk && root.room-width >= 2 * 300px;
+        font-size <=> root.font-size;
+        reading-theme <=> root.reading-theme;
+        line-spacing <=> root.line-spacing;
+        font <=> root.font;
+        justify <=> root.justify;
+        layout <=> root.layout;
+        page-turn <=> root.page-turn;
+        close => { panel = 0; }
+        changed-look => { reading-changed(); }
     }
 }

@@ -215,3 +215,117 @@ msgstr "Empezar a leer"
 
 msgid "Start"
 msgstr "Empezar"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Contents"
+msgstr "Contenido"
+
+msgid "Bookmarks"
+msgstr "Marcadores"
+
+msgid "This book has no table of contents."
+msgstr "Este libro no tiene índice."
+
+msgid "No bookmarks yet"
+msgstr "Todavía no hay marcadores"
+
+msgid "Tap the ribbon at the top to keep a page, and find it here."
+msgstr "Tocá la cinta de arriba para guardar una página, y la vas a encontrar acá."
+
+msgid "Remove bookmark"
+msgstr "Quitar marcador"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Words in this book"
+msgstr "Palabras de este libro"
+
+msgid "Looking…"
+msgstr "Buscando…"
+
+msgid "Press Enter to search the whole book."
+msgstr "Apretá Enter para buscar en todo el libro."
+
+msgid "Nothing found for “{}”."
+msgstr "No se encontró “{}”."
+
+msgid "The first 300 places with “{}”."
+msgstr "Los primeros 300 lugares con “{}”."
+
+msgid "{} places with “{}”."
+msgstr "{} lugares con “{}”."
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Smaller text"
+msgstr "Texto más chico"
+
+msgid "Larger text"
+msgstr "Texto más grande"
+
+msgid "Page color"
+msgstr "Color de página"
+
+msgid "Line spacing"
+msgstr "Interlineado"
+
+msgid "Tight"
+msgstr "Junto"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Loose"
+msgstr "Amplio"
+
+msgid "Font"
+msgstr "Letra"
+
+msgid "The book's"
+msgstr "La del libro"
+
+msgid "Serif"
+msgstr "Con serifa"
+
+msgid "Sans"
+msgstr "Sin serifa"
+
+msgid "Justified text"
+msgstr "Texto justificado"
+
+msgid "Lines end even on both sides, with hyphens."
+msgstr "Las líneas terminan parejas a los dos lados, con guiones."
+
+msgid "Pages"
+msgstr "Páginas"
+
+msgid "One"
+msgstr "Una"
+
+msgid "Two"
+msgstr "Dos"
+
+msgid "Turning pages"
+msgstr "Al pasar página"
+
+msgid "Animated"
+msgstr "Animado"
+
+msgid "None"
+msgstr "Sin animación"
+
+msgid "Place in the book"
+msgstr "Lugar en el libro"
+
+msgid "Back to the library"
+msgstr "Volver a la biblioteca"
+
+msgid "Bookmark this page"
+msgstr "Marcar esta página"

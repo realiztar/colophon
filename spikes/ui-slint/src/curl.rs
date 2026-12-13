@@ -67,6 +67,7 @@ pub fn available() -> bool {
 pub fn page_arrived(app: &App, page: &SharedPixelBuffer<Rgba8Pixel>, forward: Option<bool>) -> bool {
     let wanted = forward.is_some()
         && app.get_page_turn() == PAGE_TURN_CURL
+        && !app.get_reader_spread()
         && !app.global::<Theme>().get_reduce_motion();
     let started = CURL.with(|c| {
         let mut c = c.borrow_mut();

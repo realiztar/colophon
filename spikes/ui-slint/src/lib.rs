@@ -10,6 +10,8 @@ mod curl;
 mod home;
 #[cfg(not(target_os = "android"))]
 mod import;
+mod prefs;
+mod reading;
 // Android cannot bring books in yet (that is experiment E).
 #[cfg_attr(target_os = "android", allow(dead_code))]
 mod library;
@@ -87,6 +89,8 @@ struct State {
     /// The book in the reader, and where it is.
     reading: Option<usize>,
     location: Option<(usize, usize, usize, usize)>,
+    /// Pages on screen: 2 in a spread.
+    shown: usize,
     /// Pages painted since the measurements asked for them.
     pages_painted: usize,
     measuring: bool,
@@ -115,7 +119,6 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     if let Some((width, height)) = launch.window {
         app.window().set_size(slint::LogicalSize::new(width, height));
     }
-    select_language(Lang::Es);
 
     let library = launch.library.as_ref().map(library::Library::new);
     let mut books = match &library {
@@ -124,6 +127,13 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     };
     let data = library.as_ref().map_or(launch.cache.clone(), |l| l.dir().to_path_buf());
     home::load(&data);
+    reading::load(&data);
+    // The test library keeps the defaults, for measurements that compare.
+    let lang = match library.is_some().then(|| prefs::load(&app, &data)).flatten() {
+        Some(1) => Lang::En,
+        _ => Lang::Es,
+    };
+    select_language(lang);
     for book in &mut books {
         if let Some(progress) = home::progress(&book.key) {
             book.progress = progress;
@@ -136,7 +146,8 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     app.set_covers_loading(!books.is_empty());
     // The measurements start at once: no intro for them.
     app.set_intro_enabled(device::autorun().is_none());
-    app.set_library_subtitle(Lang::Es.texts().preparing_covers.into());
+    app.set_library_subtitle(lang.texts().preparing_covers.into());
+    app.set_swatch_names(swatch_names(lang));
     app.set_swatches(ModelRc::new(VecModel::from(
         ReadingTheme::ALL
             .iter()
@@ -190,7 +201,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
             thumbnails_ready: false,
             loader,
             pages,
-            lang: Lang::Es,
+            lang,
             colors: launch.colors,
             report,
             frames: FrameLog::new(),
@@ -199,6 +210,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
             first_frame_seen: false,
             reading: None,
             location: None,
+            shown: 1,
             pages_painted: 0,
             measuring: false,
         });
@@ -207,6 +219,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     home::refresh(&app);
     make_thumbnails(&app, thumbnails);
     connect(&app);
+    reading::connect(&app);
     #[cfg(not(target_os = "android"))]
     {
         import::connect(&app);
@@ -248,6 +261,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     }
 
     let result = app.run();
+    prefs::save(&app);
     STATE.with(|state| state.borrow_mut().take());
     result
 }
@@ -305,6 +319,7 @@ fn connect(app: &App) {
     app.on_reader_closed(move || {
         let book = with_state(|s| {
             s.pages.send(PageCommand::Close);
+            reading::closed();
             s.reading.take().and_then(|i| Some((i, s.books.get(i)?.key.clone())))
         })
         .flatten();
@@ -362,6 +377,7 @@ fn connect(app: &App) {
         select_language(lang);
         with_state(|s| s.lang = lang);
         if let Some(app) = weak.upgrade() {
+            app.set_swatch_names(swatch_names(lang));
             refresh_texts(&app);
         }
     });
@@ -416,8 +432,8 @@ fn select_language(lang: Lang) {
 
 /// Texts made in Rust, in the current language.
 fn refresh_texts(app: &App) {
-    let Some((lang, ready, count, location, lines)) = with_state(|s| {
-        (s.lang, s.thumbnails_ready, s.books.len(), s.location, s.report.lines(s.lang.is_spanish()))
+    let Some((lang, ready, count, location, shown, lines)) = with_state(|s| {
+        (s.lang, s.thumbnails_ready, s.books.len(), s.location, s.shown, s.report.lines(s.lang.is_spanish()))
     }) else {
         return;
     };
@@ -426,7 +442,7 @@ fn refresh_texts(app: &App) {
         if ready { texts.books(count) } else { texts.preparing_covers.to_string() }.into(),
     );
     if let Some(location) = location {
-        app.set_reader_location(location_text(lang, location).into());
+        app.set_reader_location(location_text(lang, location, shown).into());
     }
     if app.get_results().row_count() > 0 {
         show_results(app, lines);
@@ -436,9 +452,24 @@ fn refresh_texts(app: &App) {
     home::refresh(app);
 }
 
-fn location_text(lang: Lang, (document, documents, page, pages): (usize, usize, usize, usize)) -> String {
-    let part = if lang.is_spanish() { "parte" } else { "part" };
-    format!("{} · {part} {document}/{documents}", lang.texts().page(page, pages))
+/// "Page 3 of 12 in this part", or "Pages 3–4 of 12…" in a spread.
+fn location_text(lang: Lang, (_, _, page, pages): (usize, usize, usize, usize), shown: usize) -> String {
+    match (lang.is_spanish(), shown > 1) {
+        (true, true) => format!("Págs. {page}–{} de {pages} en esta parte", page + 1),
+        (true, false) => format!("Pág. {page} de {pages} en esta parte"),
+        (false, true) => format!("Pages {page}–{} of {pages} in this part", page + 1),
+        (false, false) => format!("Page {page} of {pages} in this part"),
+    }
+}
+
+/// The reading themes' names, in their order.
+fn swatch_names(lang: Lang) -> ModelRc<slint::SharedString> {
+    let names: [&str; 5] = if lang.is_spanish() {
+        ["Blanco", "Sepia", "Gris", "Oscuro", "Negro"]
+    } else {
+        ["White", "Sepia", "Gray", "Dark", "Black"]
+    };
+    ModelRc::new(VecModel::from(names.map(slint::SharedString::from).to_vec()))
 }
 
 pub(crate) fn show_results(app: &App, lines: Vec<(String, String)>) {
@@ -628,6 +659,7 @@ pub(crate) fn remove_book(app: &App, index: usize) {
         s.covers.resize(s.books.len());
     });
     home::forget(&book.key);
+    reading::forget(&book.key);
     app.invoke_close_detail();
     let spanish = with_state(|s| s.lang.is_spanish()).unwrap_or(false);
     notify(
@@ -707,11 +739,13 @@ pub(crate) fn open_reader(app: &App, index: usize) {
     let settings = reading_settings(app);
     // Where the book was left, if it was.
     let at = home::place(&key);
+    let spread = app.get_reader_spread();
     with_state(|s| {
         s.reading = Some(index);
         s.location = None;
-        s.pages.send(PageCommand::Open { path, settings, at });
+        s.pages.send(PageCommand::Open { path, settings, at, spread });
     });
+    reading::opened(app, &key);
     home::started(&key);
 }
 
@@ -720,7 +754,18 @@ fn reading_settings(app: &App) -> colophon_spike_ui::Settings {
     let width = app.get_page_width().max(200.0);
     let height = app.get_page_height().max(200.0);
     let theme = ReadingTheme::ALL[app.get_reading_theme().clamp(0, 4) as usize];
-    settings_for(width, height, app.window().scale_factor(), app.get_font_size(), theme)
+    // Each page of a spread gets half the area.
+    let width = if app.get_reader_spread() { width / 2.0 } else { width };
+    let mut settings = settings_for(width, height, app.window().scale_factor(), app.get_font_size(), theme);
+    settings.line_height = [1.3, 1.5, 1.75][app.get_line_spacing().clamp(0, 2) as usize];
+    settings.font_family = match app.get_reading_font() {
+        1 => Some("serif".to_string()),
+        2 => Some("sans-serif".to_string()),
+        _ => None,
+    };
+    settings.justify = app.get_justify();
+    settings.hyphenate = app.get_justify();
+    settings
 }
 
 /// The page area or the typography changed: lay out again, in place.
@@ -729,7 +774,11 @@ fn relayout(app: &App) {
         return;
     }
     let settings = reading_settings(app);
-    with_state(|s| s.pages.send(PageCommand::Settings(settings)));
+    let spread = app.get_reader_spread();
+    with_state(|s| {
+        s.pages.send(PageCommand::Spread(spread));
+        s.pages.send(PageCommand::Settings(settings));
+    });
 }
 
 fn apply_reading_theme(app: &App) {
@@ -743,6 +792,7 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     // A page for a book closed since is of no use.
     let Some((lang, reading)) = with_state(|s| {
         s.location = Some(event.location);
+        s.shown = event.shown;
         s.pages_painted += 1;
         if s.measuring {
             s.report.page_latency.push(ms(event.latency));
@@ -755,13 +805,14 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
         return;
     }
     home::turned(event.place.clone());
+    reading::page_arrived(app, &event);
     #[cfg(not(target_os = "android"))]
     curl::page_arrived(app, &buffer, event.forward);
     let image = Image::from_rgba8_premultiplied(buffer);
     app.set_old_page(app.get_page());
     app.set_page(image);
     app.set_reader_title(event.title.into());
-    app.set_reader_location(location_text(lang, event.location).into());
+    app.set_reader_location(location_text(lang, event.location, event.shown).into());
     app.set_reader_progress(event.progress);
     if let Some(forward) = event.forward {
         app.invoke_start_turn(forward);

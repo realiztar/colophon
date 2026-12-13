@@ -127,8 +127,14 @@ impl Settings {
             css.push_str("body { text-align: justify !important; }");
         }
         if let Some(family) = &self.font_family {
+            // The generic families (`serif`, `sans-serif`) are keywords: quoted,
+            // they would name a font called "serif".
+            let family = match family.as_str() {
+                "serif" | "sans-serif" | "monospace" => family.clone(),
+                _ => format!("\"{family}\""),
+            };
             css.push_str(&format!(
-                "body, p, li, div, span, blockquote {{ font-family: \"{family}\" !important; }}"
+                "body, p, li, div, span, blockquote {{ font-family: {family} !important; }}"
             ));
         }
         if self.theme.override_colors {

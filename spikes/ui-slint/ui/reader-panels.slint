@@ -1,0 +1,535 @@
+// The reader's panels: what the book holds (contents and bookmarks),
+// search, and the text's look. Each one slides in beside the book on wide
+// windows, and over it on phones.
+
+import { Theme, Type } from "theme.slint";
+import { IconButton, Segmented, Switch } from "widgets.slint";
+import { Swatch } from "settings.slint";
+
+export struct ContentsEntry {
+    label: string,
+    // 0 for the top level.
+    depth: int,
+    // The part being read.
+    current: bool,
+}
+
+export struct BookmarkEntry {
+    chapter: string,
+    snippet: string,
+    // "42 %".
+    where: string,
+}
+
+export struct SearchHit {
+    chapter: string,
+    before: string,
+    matched: string,
+    after: string,
+}
+
+// A panel's frame: a title, a close button and what goes under them.
+export component Panel inherits Rectangle {
+    in property <string> title;
+    callback close();
+
+    background: Theme.card;
+    border-radius: 18px;
+    clip: true;
+    drop-shadow-color: #00000070;
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 10px;
+
+    VerticalLayout {
+        padding-top: 12px;
+        HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 8px;
+            height: 48px;
+            Text {
+                text: title;
+                font-family: Type.serif;
+                font-size: 26px;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            IconButton {
+                icon: @image-url("icons/close.svg");
+                label: @tr("Close");
+                tint: Theme.text-2;
+                clicked => { close(); }
+            }
+        }
+        @children
+    }
+}
+
+// A row of a list that can be tapped.
+component ListRow inherits Rectangle {
+    in property <bool> current;
+    callback clicked;
+
+    border-radius: 10px;
+    background: current ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+    accessible-role: button;
+    accessible-action-default => { clicked(); }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    @children
+}
+
+// The contents of the book, and the pages the reader kept.
+export component ContentsPanel inherits Panel {
+    in property <[ContentsEntry]> contents;
+    in property <[BookmarkEntry]> bookmarks;
+    in-out property <int> section;
+    callback go-to(int);
+    callback go-to-bookmark(int);
+    callback remove-bookmark(int);
+
+    title: section == 0 ? @tr("Contents") : @tr("Bookmarks");
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 8px;
+        Segmented {
+            options: [@tr("Contents"), @tr("Bookmarks")];
+            current <=> root.section;
+        }
+    }
+
+    if section == 0 && contents.length == 0: Text {
+        text: @tr("This book has no table of contents.");
+        color: Theme.text-2;
+        font-size: 14px;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+
+    if section == 0 && contents.length > 0: Flickable {
+        viewport-height: list.preferred-height;
+        list := VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: 16px;
+            for entry[index] in contents: ListRow {
+                current: entry.current;
+                height: max(40px, label.preferred-height + 16px);
+                clicked => { go-to(index); }
+                Rectangle {
+                    x: 0;
+                    width: 3px;
+                    height: parent.height - 16px;
+                    border-radius: 1.5px;
+                    background: Theme.accent;
+                    visible: entry.current;
+                }
+                label := Text {
+                    x: 14px + min(entry.depth, 4) * 16px;
+                    width: parent.width - self.x - 12px;
+                    text: entry.label;
+                    color: entry.current ? Theme.text : entry.depth == 0 ? Theme.text : Theme.text-2;
+                    font-size: entry.depth == 0 ? 15px : 14px;
+                    font-weight: entry.current ? 600 : 400;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    if section == 1 && bookmarks.length == 0: VerticalLayout {
+        padding: 24px;
+        spacing: 8px;
+        alignment: start;
+        Text {
+            text: @tr("No bookmarks yet");
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("Tap the ribbon at the top to keep a page, and find it here.");
+            color: Theme.text-2;
+            font-size: 14px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+
+    if section == 1 && bookmarks.length > 0: Flickable {
+        viewport-height: marks.preferred-height;
+        marks := VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: 16px;
+            spacing: 2px;
+            for mark[index] in bookmarks: ListRow {
+                height: text.preferred-height + 20px;
+                clicked => { go-to-bookmark(index); }
+                text := VerticalLayout {
+                    x: 14px;
+                    y: 10px;
+                    width: parent.width - 14px - 52px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: mark.chapter;
+                            color: Theme.text;
+                            font-size: 14px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: mark.where;
+                            color: Theme.accent;
+                            font-size: 13px;
+                            horizontal-stretch: 0;
+                        }
+                    }
+                    Text {
+                        text: mark.snippet;
+                        color: Theme.text-2;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 54px;
+                    }
+                }
+                IconButton {
+                    x: parent.width - 48px;
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/close.svg");
+                    label: @tr("Remove bookmark");
+                    tint: Theme.text-3;
+                    clicked => { remove-bookmark(index); }
+                }
+            }
+        }
+    }
+}
+
+// Words to find in the whole book.
+export component SearchPanel inherits Panel {
+    in property <[SearchHit]> hits;
+    in property <bool> searching;
+    // The query the hits answer.
+    in property <string> searched;
+    in-out property <string> query <=> input.text;
+    callback search(string);
+    callback go-to-hit(int);
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    title: @tr("Search");
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 8px;
+        Rectangle {
+            height: 44px;
+            border-radius: 22px;
+            background: Theme.raised;
+            border-width: input.has-focus ? 2px : 0;
+            border-color: Theme.accent;
+            Image {
+                x: 14px;
+                width: 20px;
+                height: 20px;
+                source: @image-url("icons/search.svg");
+                colorize: Theme.text-3;
+            }
+            Text {
+                x: 44px;
+                width: parent.width - 60px;
+                text: @tr("Words in this book");
+                color: Theme.text-3;
+                font-size: 15px;
+                vertical-alignment: center;
+                visible: input.text == "";
+            }
+            input := TextInput {
+                x: 44px;
+                width: parent.width - 60px;
+                single-line: true;
+                color: Theme.text;
+                font-size: 15px;
+                vertical-alignment: center;
+                selection-background-color: Theme.accent.with-alpha(0.3);
+                accessible-label: @tr("Search");
+                accepted => { search(self.text); }
+            }
+        }
+    }
+
+    Text {
+        height: 28px;
+        x: 20px;
+        text: searching ? @tr("Looking…")
+            : searched == "" ? @tr("Press Enter to search the whole book.")
+            : hits.length == 0 ? @tr("Nothing found for “{}”.", searched)
+            : hits.length >= 300 ? @tr("The first 300 places with “{}”.", searched)
+            : @tr("{} places with “{}”.", hits.length, searched);
+        color: Theme.text-2;
+        font-size: 13px;
+        vertical-alignment: center;
+        horizontal-alignment: left;
+        overflow: elide;
+    }
+
+    Flickable {
+        viewport-height: found.preferred-height;
+        found := VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: 16px;
+            spacing: 2px;
+            for hit[index] in hits: ListRow {
+                height: words.preferred-height + 20px;
+                clicked => { go-to-hit(index); }
+                words := VerticalLayout {
+                    x: 14px;
+                    y: 10px;
+                    width: parent.width - 28px;
+                    spacing: 4px;
+                    Text {
+                        text: hit.chapter;
+                        color: Theme.text-3;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "…" + hit.before + hit.matched + hit.after + "…";
+                        color: Theme.text-2;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: hit.matched;
+                        color: Theme.accent;
+                        font-size: 12px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A labelled line of the text panel.
+component Choice inherits VerticalLayout {
+    in property <string> label;
+    spacing: 8px;
+    Text {
+        text: label;
+        color: Theme.text-2;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    @children
+}
+
+// A round button with a sign in it.
+component Step inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: touch.pressed ? Theme.text.with-alpha(0.16) : touch.has-hover ? Theme.text.with-alpha(0.1) : Theme.raised;
+    opacity: enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { if enabled { clicked(); } }
+    Image {
+        source: icon;
+        width: 20px;
+        height: 20px;
+        colorize: Theme.text;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// How the text looks: size, colors, spacing, font, and how pages show.
+export component TextPanel inherits Panel {
+    in property <[Swatch]> swatches;
+    in property <[string]> swatch-names;
+    in property <bool> curl-available;
+    // Two pages fit side by side.
+    in property <bool> desk;
+    in-out property <float> font-size;
+    in-out property <int> reading-theme;
+    in-out property <int> line-spacing;
+    in-out property <int> font;
+    in-out property <bool> justify;
+    in-out property <int> layout;
+    in-out property <int> page-turn;
+    callback changed-look();
+
+    title: @tr("Text");
+
+    Flickable {
+        viewport-height: choices.preferred-height;
+        choices := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 4px;
+            padding-bottom: 20px;
+            spacing: 20px;
+
+            Choice {
+                label: @tr("Size");
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    Step {
+                        icon: @image-url("icons/minus.svg");
+                        label: @tr("Smaller text");
+                        enabled: font-size > 12;
+                        clicked => {
+                            font-size = max(12, font-size - 1);
+                            changed-look();
+                        }
+                    }
+                    Text {
+                        width: 72px;
+                        text: round(font-size) + " px";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Step {
+                        icon: @image-url("icons/plus.svg");
+                        label: @tr("Larger text");
+                        enabled: font-size < 32;
+                        clicked => {
+                            font-size = min(32, font-size + 1);
+                            changed-look();
+                        }
+                    }
+                }
+            }
+
+            Choice {
+                label: @tr("Page color");
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    for swatch[index] in swatches: VerticalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            width: 48px;
+                            height: 48px;
+                            border-radius: 24px;
+                            background: swatch.paper;
+                            border-width: index == reading-theme ? 3px : 1px;
+                            border-color: index == reading-theme ? Theme.accent : Theme.text.with-alpha(0.2);
+                            accessible-role: radio-button;
+                            accessible-label: swatch-names[index];
+                            accessible-checkable: true;
+                            accessible-checked: index == reading-theme;
+                            Text {
+                                text: "Aa";
+                                color: swatch.ink;
+                                font-family: Type.serif;
+                                font-size: 18px;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    reading-theme = index;
+                                    changed-look();
+                                }
+                            }
+                        }
+                        Text {
+                            width: 48px;
+                            text: swatch-names[index];
+                            color: index == reading-theme ? Theme.text : Theme.text-3;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            Choice {
+                label: @tr("Line spacing");
+                Segmented {
+                    options: [@tr("Tight"), @tr("Normal"), @tr("Loose")];
+                    current <=> root.line-spacing;
+                    selected => { changed-look(); }
+                }
+            }
+
+            Choice {
+                label: @tr("Font");
+                Segmented {
+                    options: [@tr("The book's"), @tr("Serif"), @tr("Sans")];
+                    current <=> root.font;
+                    selected => { changed-look(); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: @tr("Justified text");
+                        color: Theme.text;
+                        font-size: 15px;
+                    }
+                    Text {
+                        text: @tr("Lines end even on both sides, with hyphens.");
+                        color: Theme.text-3;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                Switch {
+                    label: @tr("Justified text");
+                    checked <=> root.justify;
+                    toggled => { changed-look(); }
+                }
+            }
+
+            if desk: Choice {
+                label: @tr("Pages");
+                Segmented {
+                    options: [@tr("Automatic"), @tr("One"), @tr("Two")];
+                    current <=> root.layout;
+                    selected => { changed-look(); }
+                }
+            }
+
+            Choice {
+                label: @tr("Turning pages");
+                Segmented {
+                    // 0 animated, 1 none, 2 a curl where there is one.
+                    options: curl-available ? [@tr("Animated"), @tr("None"), @tr("Curl")] : [@tr("Animated"), @tr("None")];
+                    current <=> root.page-turn;
+                    selected => { changed-look(); }
+                }
+            }
+        }
+    }
+}

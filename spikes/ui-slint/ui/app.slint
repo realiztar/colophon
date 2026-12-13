@@ -13,12 +13,12 @@ import { Home } from "home.slint";
 import { Intro } from "intro.slint";
 import { Library } from "library.slint";
 import { Detail } from "detail.slint";
-import { Reader } from "reader.slint";
+import { Reader, ContentsEntry, BookmarkEntry, SearchHit } from "reader.slint";
 import { Settings, Swatch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
 
-export { Theme, Scheme, BookItem, Swatch, ResultLine }
+export { Theme, Scheme, BookItem, Swatch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit }
 
 export component App inherits Window {
     title: "Colophon";
@@ -102,16 +102,45 @@ export component App inherits Window {
     callback reader-closed();
     callback turn-page(int);
     callback page-area(length, length);
+    in property <string> reader-chapter;
+    in property <[ContentsEntry]> reader-contents;
+    in property <[BookmarkEntry]> reader-bookmarks;
+    in property <bool> reader-bookmarked;
+    in property <[SearchHit]> reader-hits;
+    in property <bool> reader-searching;
+    in property <string> reader-searched;
+    // 0 none, 1 contents and bookmarks, 2 search, 3 text.
+    in-out property <int> reader-panel;
+    in-out property <int> reader-contents-section;
+    // Two pages side by side: Rust lays each out at half the width.
+    out property <bool> reader-spread: reader.spread;
+    changed reader-spread => { page-area(page-width, page-height); }
+    callback reader-seek(float);
+    callback reader-go-to-contents(int);
+    callback reader-go-to-bookmark(int);
+    callback reader-remove-bookmark(int);
+    callback reader-toggle-bookmark();
+    callback reader-search(string);
+    callback reader-go-to-hit(int);
 
     // Settings.
     in-out property <string> name;
     in-out property <int> language;
     in-out property <bool> system-color: true;
     in-out property <bool> cover-colors: true;
-    in-out property <int> reading-theme;
+    // Sepia: warmer than white on the dark desk.
+    in-out property <int> reading-theme: 1;
     in-out property <int> page-turn;
     in-out property <float> font-size: 18;
+    // 0 tight, 1 normal, 2 loose.
+    in-out property <int> line-spacing: 1;
+    // 0 the book's, 1 serif, 2 sans.
+    in-out property <int> reading-font;
+    in-out property <bool> justify: true;
+    // 0 automatic, 1 one page, 2 two pages.
+    in-out property <int> page-layout;
     in property <[Swatch]> swatches;
+    in property <[string]> swatch-names;
     callback language-changed(int);
     callback system-color-changed(bool);
     callback reading-changed();
@@ -349,7 +378,10 @@ export component App inherits Window {
         direction = forward ? 1 : -1;
         turn-duration = 0ms;
         turn = 0;
-        turn-duration = page-turn == 0 && !Theme.reduce-motion ? 250ms : 0ms;
+        turn-duration = Theme.reduce-motion || page-turn == 1 ? 0ms
+            : reader.spread ? 560ms
+            : page-turn == 0 ? 250ms
+            : 0ms;
         turn = 1;
     }
 
@@ -371,6 +403,8 @@ export component App inherits Window {
     public function go-back() -> bool {
         if shrinking {
             // On its way back to the shelf already.
+        } else if reading && reader-panel != 0 {
+            reader-panel = 0;
         } else if reading {
             if grow-back && !Theme.reduce-motion && shelf-flat == grow-flat && root.width == grow-window-width
                 && root.height == grow-window-height {
@@ -833,14 +867,44 @@ export component App inherits Window {
             turn: root.turn;
             direction: root.direction;
             title: root.reader-title;
+            chapter: root.reader-chapter;
             location: root.reader-location;
             progress: root.reader-progress;
             paper: root.paper;
             ink: root.ink;
             inset-top: inset-top;
             inset-bottom: inset-bottom;
-            back => { go-back(); }
+            contents: root.reader-contents;
+            bookmarks: root.reader-bookmarks;
+            bookmarked: root.reader-bookmarked;
+            hits: root.reader-hits;
+            searching: root.reader-searching;
+            searched: root.reader-searched;
+            swatches: root.swatches;
+            swatch-names: root.swatch-names;
+            curl-available: root.curl-available;
+            font-size <=> root.font-size;
+            reading-theme <=> root.reading-theme;
+            line-spacing <=> root.line-spacing;
+            font <=> root.reading-font;
+            justify <=> root.justify;
+            layout <=> root.page-layout;
+            page-turn <=> root.page-turn;
+            panel <=> root.reader-panel;
+            contents-section <=> root.reader-contents-section;
+            back => {
+                reader-panel = 0;
+                go-back();
+            }
             turn-page(step) => { root.turn-page(step); }
+            seek(at) => { root.reader-seek(at); }
+            go-to-contents(index) => { root.reader-go-to-contents(index); }
+            go-to-bookmark(index) => { root.reader-go-to-bookmark(index); }
+            remove-bookmark(index) => { root.reader-remove-bookmark(index); }
+            toggle-bookmark => { root.reader-toggle-bookmark(); }
+            search(query) => { root.reader-search(query); }
+            go-to-hit(index) => { root.reader-go-to-hit(index); }
+            reading-changed => { root.reading-changed(); }
         }
 
         // The reader waits for its first page.
