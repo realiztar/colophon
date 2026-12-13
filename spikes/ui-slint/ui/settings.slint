@@ -401,6 +401,8 @@ export component Settings inherits Rectangle {
     in-out property <int> reading-font;
     in-out property <bool> justify;
     in-out property <int> page-layout;
+    // Discover, the tab with Open Library's catalog: off, it never asks it.
+    in-out property <bool> discover-enabled;
     // The app installed with Setup.exe updates itself when asked (Windows).
     in property <bool> updates-shown;
     in property <bool> updating;
@@ -912,7 +914,16 @@ export component Settings inherits Rectangle {
                             hint: @tr("It only contacts the provider you set up, when you ask, after showing you what it will send.");
                             also: "ai ia";
                             control-width: 0;
+                        }
+                        Row {
+                            title: @tr("Discover");
+                            hint: @tr("Books from Open Library's open catalog. It contacts openlibrary.org only while Discover is open, and never sends what is in your library. Off, the tab goes away.");
+                            also: "descubrir open library catalog catálogo network red internet";
                             last: true;
+                            Switch {
+                                label: @tr("Discover");
+                                checked <=> root.discover-enabled;
+                            }
                         }
                     }
                     Section {

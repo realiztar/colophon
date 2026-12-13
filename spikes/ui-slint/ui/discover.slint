@@ -1,0 +1,1083 @@
+// Discover: books of the open catalog of Open Library, millions of them, in
+// rows that slide sideways (what is read this week, the best rated, new
+// ones, subjects), a search, a filter for the free ones in the public
+// domain, and each book's page with where to get it. Colophon sells
+// nothing: the links go to the free editions and to the stores.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, Type } from "theme.slint";
+import { Ripple, Press, FilledButton, QuietButton, IconButton, Hardcover, RibbonLoader, Ribbon } from "widgets.slint";
+
+export struct FoundBook {
+    title: string,
+    author: string,
+    // "★ 4,5 · 2021" and the like.
+    meta: string,
+    art: image,
+    has-art: bool,
+    placeholder: color,
+    free: bool,
+    // The reader has it in the library.
+    owned: bool,
+}
+
+export struct DiscoverRow {
+    title: string,
+    // 0 books; 1 the invitation to Colophon Connect, for books picked for
+    // the reader.
+    kind: int,
+    books: [FoundBook],
+    loading: bool,
+    failed: bool,
+}
+
+export struct StoreLink {
+    name: string,
+    note: string,
+    url: string,
+    free: bool,
+}
+
+// What Rust feeds the screen, and what the screen asks of it.
+export global Finds {
+    in property <[DiscoverRow]> rows;
+    // Only free books in the public domain.
+    in-out property <bool> free;
+    in-out property <string> query;
+    // A row's books or a search, all of them, in a grid.
+    in property <bool> list-open;
+    in property <string> list-title;
+    in property <string> list-count;
+    in property <[FoundBook]> list;
+    in property <bool> list-loading;
+    in property <bool> list-failed;
+    // A book's page.
+    in property <bool> detail-open;
+    in property <FoundBook> detail;
+    in property <string> detail-original;
+    in property <string> detail-ratings;
+    in property <float> detail-rating;
+    in property <string> detail-description;
+    // Its first lines, shown until the reader asks for more.
+    in property <string> detail-opening;
+    in-out property <bool> detail-more;
+    in property <string> detail-subjects;
+    in property <bool> detail-loading;
+    in property <[StoreLink]> detail-stores;
+    // The reader is signed in to Colophon Connect.
+    in property <bool> signed-in;
+
+    callback row-shown(int);
+    callback see-all(int);
+    callback search(string);
+    callback close-list();
+    callback free-changed(bool);
+    // A book of a row, or of the grid with -1.
+    callback open(int, int);
+    callback close-detail();
+    callback visible(int, int);
+    callback retry(int);
+    callback read-owned();
+    callback connect();
+    callback open-link(string);
+}
+
+// A book of a row or of the grid: its cover as a hardcover, title, author,
+// and a line with its rating, its year, and whether it is free or already
+// on the reader's shelf.
+component FoundCard inherits Rectangle {
+    in property <FoundBook> book;
+    in property <length> cover-height;
+    in property <bool> hovered;
+    in property <bool> held;
+
+    frame := Hardcover {
+        x: 0;
+        y: hovered ? -4px : 0;
+        animate y { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        width: parent.width;
+        height: cover-height;
+        art: book.art;
+        has-cover: book.has-art;
+        placeholder: book.placeholder;
+        title: book.title;
+        lifted: hovered;
+        pressed: held;
+    }
+
+    // Already in the library: a ribbon hangs from it, as from the books
+    // being read.
+    if book.owned: Ribbon {
+        x: frame.width - self.width - 8px;
+        y: frame.y - 2px;
+        width: 9px;
+        height: 26px;
+    }
+
+    Text {
+        y: cover-height + 8px;
+        width: parent.width;
+        text: book.title;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.text;
+        overflow: elide;
+    }
+    Text {
+        y: cover-height + 27px;
+        width: parent.width;
+        text: book.author;
+        font-size: 12px;
+        color: Theme.text-2;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        y: cover-height + 46px;
+        height: 18px;
+        spacing: 6px;
+        alignment: start;
+        if book.free: Rectangle {
+            width: free-text.preferred-width + 12px;
+            border-radius: 9px;
+            background: Theme.accent.with-alpha(0.18);
+            free-text := Text {
+                text: @tr("Free");
+                font-size: 11px;
+                font-weight: 600;
+                color: Theme.accent;
+            }
+        }
+        Text {
+            text: book.meta;
+            font-size: 12px;
+            color: Theme.text-3;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// A cover still on its way: a block that breathes.
+component Waiting inherits Rectangle {
+    in property <length> cover-height;
+    in property <int> order;
+    property <float> breath: Theme.reduce-motion ? 0.5
+        : 0.5 + 0.5 * sin(animation-tick() / 1400ms * 360deg - order * 40deg);
+    Rectangle {
+        y: 0;
+        height: cover-height;
+        border-radius: 4px;
+        background: Theme.raised.mix(Theme.card, 0.5 + 0.5 * breath);
+    }
+    Rectangle {
+        y: cover-height + 10px;
+        width: parent.width * 0.8;
+        x: 0;
+        height: 10px;
+        border-radius: 5px;
+        background: Theme.raised.mix(Theme.card, 0.6 + 0.4 * breath);
+    }
+    Rectangle {
+        y: cover-height + 28px;
+        width: parent.width * 0.5;
+        x: 0;
+        height: 9px;
+        border-radius: 4.5px;
+        background: Theme.raised.mix(Theme.card, 0.7 + 0.3 * breath);
+    }
+}
+
+// A round button over the ends of a row, to slide it a page.
+component Arrow inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    out property <bool> hovering: touch.has-hover;
+    callback clicked;
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: touch.pressed ? Theme.raised.mix(Theme.text, 0.85) : Theme.raised;
+    drop-shadow-color: #00000055;
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 3px;
+    clip: false;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? 0.88 : touch.has-hover ? 1.08 : 1;
+    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Image {
+        width: 20px;
+        source: icon;
+        colorize: Theme.text;
+        image-fit: contain;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A row: its title, "See all", and its books in a strip that slides
+// sideways, by dragging, with a sideways wheel, or with the arrows that
+// show over its ends.
+component BookRow inherits Rectangle {
+    in property <DiscoverRow> line;
+    in property <length> card-width;
+    in property <length> pad;
+    in property <bool> touch-screen;
+    callback open(int);
+    callback see-all();
+    callback retry();
+
+    property <length> gap: 16px;
+    property <length> pitch: card-width + gap;
+    property <length> cover-height: card-width * 1.5;
+    property <length> strip-top: 46px;
+    property <int> count: line.loading ? 8 : line.books.length;
+    property <length> most: max(0, count * pitch - gap + 2 * pad - root.width);
+    property <length> offset;
+    property <bool> dragging;
+    property <bool> dragged;
+    property <length> drag-start;
+    // Slides there with a soft landing; follows the finger at once.
+    property <length> shown: offset;
+    animate shown { duration: dragging ? 0ms : 460ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    // The book under the pointer, and the one held down.
+    property <int> hover: touch.has-hover && !dragging && touch.mouse-y >= strip-top
+        ? floor((touch.mouse-x + shown - pad) / pitch) : -1;
+    property <int> held: touch.pressed && !dragged ? floor((touch.pressed-x + shown - pad) / pitch) : -1;
+
+    function slide(by: length) {
+        offset = clamp(offset + by, 0, most);
+    }
+
+    Text {
+        x: pad;
+        y: 8px;
+        width: parent.width - 2 * pad - 110px;
+        text: line.title;
+        font-family: Type.serif;
+        font-size: 24px;
+        color: Theme.text;
+        overflow: elide;
+    }
+    if line.books.length > 0: Rectangle {
+        x: parent.width - pad - self.width + 10px;
+        y: 6px;
+        width: all-text.preferred-width + 34px;
+        height: 32px;
+        border-radius: 16px;
+        background: all-touch.pressed ? Theme.text.with-alpha(0.12) : all-touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+        animate background { duration: Theme.short; }
+        clip: true;
+        accessible-role: button;
+        accessible-label: @tr("See all");
+        accessible-action-default => { see-all(); }
+        Ripple {
+            pressed: all-touch.pressed;
+            at-x: all-touch.pressed-x;
+            at-y: all-touch.pressed-y;
+        }
+        all-text := Text {
+            x: 10px;
+            text: @tr("See all");
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.accent;
+        }
+        Image {
+            x: parent.width - 22px;
+            width: 14px;
+            source: @image-url("icons/chevron-right.svg");
+            colorize: Theme.accent;
+            image-fit: contain;
+            // Leans toward where it leads.
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: all-touch.has-hover ? 1.15 : 1;
+            animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        }
+        all-touch := TouchArea {
+            clicked => { see-all(); }
+        }
+    }
+
+    Rectangle {
+        y: strip-top;
+        height: parent.height - strip-top;
+        clip: true;
+
+        if line.loading: Rectangle {
+            for i in 8: Waiting {
+                x: pad + i * pitch;
+                y: 0;
+                width: card-width;
+                height: cover-height + 60px;
+                cover-height: cover-height;
+                order: i;
+            }
+        }
+
+        if line.failed: HorizontalLayout {
+            x: pad;
+            width: parent.width - 2 * pad;
+            height: cover-height;
+            spacing: 14px;
+            alignment: start;
+            Text {
+                text: @tr("It didn't load. Are you online?");
+                color: Theme.text-2;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                QuietButton {
+                    height: 36px;
+                    text: @tr("Try again");
+                    clicked => { retry(); }
+                }
+            }
+        }
+
+        for book[i] in line.books: FoundCard {
+            x: pad + i * pitch - shown;
+            y: 0;
+            width: card-width;
+            height: cover-height + 66px;
+            visible: self.x + self.width > -40px && self.x < root.width + 40px;
+            cover-height: cover-height;
+            book: book;
+            hovered: i == hover;
+            held: i == held;
+        }
+    }
+
+    touch := TouchArea {
+        y: strip-top;
+        height: parent.height - strip-top;
+        mouse-cursor: hover >= 0 && hover < line.books.length ? MouseCursor.pointer : MouseCursor.default;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                drag-start = offset;
+                dragged = false;
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                dragging = false;
+            }
+        }
+        moved => {
+            if self.pressed {
+                if abs(self.mouse-x - self.pressed-x) > 6px {
+                    dragged = true;
+                    dragging = true;
+                }
+                if dragging {
+                    offset = clamp(drag-start - (self.mouse-x - self.pressed-x), 0, most);
+                }
+            }
+        }
+        clicked => {
+            if !dragged {
+                let i = floor((self.mouse-x + shown - pad) / pitch);
+                let within = self.mouse-x + shown - pad - i * pitch <= card-width;
+                if i >= 0 && i < line.books.length && within {
+                    open(i);
+                }
+            }
+        }
+        // Sideways scrolls slide the row; up and down go on to the page.
+        scroll-event(event) => {
+            if abs(event.delta-x) > abs(event.delta-y) {
+                slide(-event.delta-x);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // The arrows, on windows with a pointer, while it is over the line.
+    if !touch-screen && line.books.length > 0 && offset > 0: Arrow {
+        x: pad - 16px;
+        y: strip-top + (cover-height - self.height) / 2;
+        opacity: touch.has-hover || self.hovering ? 1 : 0;
+        animate opacity { duration: Theme.short; }
+        icon: @image-url("icons/chevron-left.svg");
+        label: @tr("Previous");
+        clicked => { slide(-(root.width - 2 * pad - pitch)); }
+    }
+    if !touch-screen && line.books.length > 0 && offset < most: Arrow {
+        x: root.width - pad - self.width + 16px;
+        y: strip-top + (cover-height - self.height) / 2;
+        opacity: touch.has-hover || self.hovering ? 1 : 0;
+        animate opacity { duration: Theme.short; }
+        icon: @image-url("icons/chevron-right.svg");
+        label: @tr("Next");
+        clicked => { slide(root.width - 2 * pad - pitch); }
+    }
+}
+
+// The invitation to Colophon Connect, where books picked for the reader
+// would be.
+component Invitation inherits Rectangle {
+    in property <length> pad;
+    callback connect();
+
+    Rectangle {
+        x: pad;
+        y: 16px;
+        width: parent.width - 2 * pad;
+        height: parent.height - 32px;
+        border-radius: 18px;
+        background: @linear-gradient(120deg, Theme.accent.with-alpha(0.22) 0%, Theme.card 70%);
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.25);
+        clip: true;
+        Ribbon {
+            x: parent.width - 64px;
+            y: -6px;
+            width: 22px;
+            height: 86px;
+        }
+        VerticalLayout {
+            padding: 24px;
+            padding-right: 100px;
+            spacing: 8px;
+            alignment: center;
+            Text {
+                text: @tr("Picked for you");
+                font-family: Type.serif;
+                font-size: 28px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: @tr("With a Colophon Connect account, Discover learns from your favorites, your ratings and what your friends read, and picks books for you.");
+                font-size: 14px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                padding-top: 6px;
+                FilledButton {
+                    height: 40px;
+                    text: @tr("Sign in to Connect");
+                    container: Theme.accent;
+                    content: Theme.on-accent;
+                    clicked => { connect(); }
+                }
+            }
+        }
+    }
+}
+
+// The search box: what to look for, by title, author or subject.
+component FindBox inherits Rectangle {
+    callback search(string);
+    callback cleared();
+    height: 44px;
+    border-radius: 22px;
+    background: Theme.raised;
+    border-width: input.has-focus ? 2px : 0;
+    border-color: Theme.accent;
+    animate border-width { duration: Theme.short; }
+
+    Image {
+        x: 16px;
+        width: 18px;
+        source: @image-url("icons/search.svg");
+        colorize: input.has-focus ? Theme.accent : Theme.text-3;
+        image-fit: contain;
+        animate colorize { duration: Theme.short; }
+    }
+    Text {
+        x: 46px;
+        width: parent.width - 86px;
+        text: @tr("Title, author or subject");
+        color: Theme.text-3;
+        font-size: 14px;
+        vertical-alignment: center;
+        visible: input.text == "";
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 46px;
+        width: parent.width - 86px;
+        text <=> Finds.query;
+        single-line: true;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent.with-alpha(0.3);
+        accessible-label: @tr("Search books");
+        accepted => {
+            if self.text != "" {
+                search(self.text);
+            }
+        }
+    }
+    if input.text != "": Rectangle {
+        x: parent.width - self.width - 8px;
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        background: clear.has-hover ? Theme.text.with-alpha(0.08) : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Clear the search");
+        Image {
+            width: 16px;
+            source: @image-url("icons/close.svg");
+            colorize: Theme.text-2;
+            image-fit: contain;
+        }
+        clear := TouchArea {
+            clicked => {
+                Finds.query = "";
+                cleared();
+            }
+        }
+    }
+}
+
+// A chip that is on or off: "Free only".
+component Chip inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> on;
+    callback toggled(bool);
+    height: 36px;
+    width: chip-text.preferred-width + (on ? 50px : 32px);
+    animate width { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    border-radius: 18px;
+    background: on ? Theme.accent.with-alpha(0.2) : touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+    animate background { duration: Theme.short; }
+    border-width: 1px;
+    border-color: on ? Theme.accent.with-alpha(0.5) : Theme.text.with-alpha(0.2);
+    clip: true;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? Press.down : 1;
+    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    accessible-role: checkbox;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { flip(); }
+    function flip() {
+        on = !on;
+        toggled(on);
+    }
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+        ink: Theme.accent;
+    }
+    Image {
+        x: 14px;
+        width: 16px;
+        source: @image-url("icons/check.svg");
+        colorize: Theme.accent;
+        image-fit: contain;
+        opacity: on ? 1 : 0;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: on ? 1 : 0.3;
+        animate opacity { duration: Theme.short; }
+        animate transform-scale { duration: 320ms; easing: cubic-bezier(0.34, 1.9, 0.5, 1); }
+    }
+    chip-text := Text {
+        x: on ? 34px : 16px;
+        animate x { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        text: root.text;
+        font-size: 13px;
+        font-weight: 600;
+        color: on ? Theme.text : Theme.text-2;
+    }
+    touch := TouchArea {
+        clicked => { flip(); }
+    }
+}
+
+// Five stars, filled up to `rating`.
+component Stars inherits HorizontalLayout {
+    in property <float> rating;
+    spacing: 1px;
+    for i in 5: Rectangle {
+        width: 16px;
+        height: 16px;
+        Text {
+            text: "★";
+            font-size: 15px;
+            color: Theme.text.with-alpha(0.18);
+        }
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(rating - i, 0, 1);
+            clip: true;
+            Text {
+                x: 0;
+                width: 16px;
+                text: "★";
+                font-size: 15px;
+                color: Theme.accent;
+            }
+        }
+    }
+}
+
+// A book's page: over the rows, from the right on wide windows and from
+// below on phones.
+component FoundDetail inherits Rectangle {
+    in property <bool> compact;
+    in property <length> inset-bottom;
+    callback close();
+
+    property <float> in: Finds.detail-open ? 1 : 0;
+    animate in { duration: Theme.reduce-motion ? 0ms : 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    visible: in > 0;
+
+    // The rows dim behind it.
+    Rectangle {
+        background: #000000.with-alpha(0.45 * in);
+        TouchArea {
+            clicked => { close(); }
+        }
+    }
+
+    sheet := Rectangle {
+        property <length> w: compact ? root.width : min(460px, root.width * 0.6);
+        x: compact ? 0 : root.width - w + (w + 40px) * (1 - in);
+        y: compact ? root.height * (1 - in) : 0;
+        width: w;
+        height: root.height;
+        background: Theme.page;
+        border-radius: compact ? 0 : 18px;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 30px;
+        clip: true;
+        // Swallows clicks, so they do not close it.
+        TouchArea { }
+
+        Flickable {
+            content-height: body.preferred-height + 40px;
+            body := VerticalLayout {
+                padding: 24px;
+                padding-top: 64px;
+                padding-bottom: 24px + inset-bottom;
+                spacing: 14px;
+                alignment: start;
+
+                HorizontalLayout {
+                    spacing: 20px;
+                    alignment: start;
+                    Hardcover {
+                        width: 128px;
+                        height: 192px;
+                        art: Finds.detail.art;
+                        has-cover: Finds.detail.has-art;
+                        placeholder: Finds.detail.placeholder;
+                        title: Finds.detail.title;
+                    }
+                    VerticalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Text {
+                            text: Finds.detail.title;
+                            font-family: Type.serif;
+                            font-size: 28px;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+                        if Finds.detail-original != "": Text {
+                            text: Finds.detail-original;
+                            font-size: 13px;
+                            font-italic: true;
+                            color: Theme.text-3;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: Finds.detail.author;
+                            font-size: 15px;
+                            color: Theme.text-2;
+                            wrap: word-wrap;
+                        }
+                        if Finds.detail-rating > 0: HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            padding-top: 4px;
+                            Stars {
+                                rating: Finds.detail-rating;
+                            }
+                            Text {
+                                text: Finds.detail-ratings;
+                                font-size: 12px;
+                                color: Theme.text-3;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if Finds.detail.free: Text {
+                            text: @tr("Free, in the public domain");
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.accent;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if Finds.detail.owned: Rectangle {
+                    height: 60px;
+                    border-radius: 14px;
+                    background: Theme.card;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 10px;
+                        spacing: 12px;
+                        Ribbon {
+                            width: 10px;
+                            height: 28px;
+                            y: 16px;
+                        }
+                        Text {
+                            text: @tr("It's in your library");
+                            font-size: 14px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            FilledButton {
+                                height: 40px;
+                                text: @tr("Read");
+                                container: Theme.accent;
+                                content: Theme.on-accent;
+                                clicked => { Finds.read-owned(); }
+                            }
+                        }
+                    }
+                }
+
+                if Finds.detail-loading: HorizontalLayout {
+                    alignment: start;
+                    height: 48px;
+                    RibbonLoader {
+                        label: @tr("Loading");
+                    }
+                }
+                if Finds.detail-description != "": Text {
+                    text: Finds.detail-more ? Finds.detail-description : Finds.detail-opening;
+                    font-size: 15px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                if Finds.detail-opening != Finds.detail-description: HorizontalLayout {
+                    alignment: start;
+                    padding-left: -12px;
+                    Rectangle {
+                        width: more-text.preferred-width + 24px;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: more-touch.pressed ? Theme.text.with-alpha(0.12) : more-touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+                        animate background { duration: Theme.short; }
+                        accessible-role: button;
+                        accessible-label: more-text.text;
+                        accessible-action-default => { Finds.detail-more = !Finds.detail-more; }
+                        more-text := Text {
+                            text: Finds.detail-more ? @tr("Read less") : @tr("Read more");
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.accent;
+                        }
+                        more-touch := TouchArea {
+                            clicked => { Finds.detail-more = !Finds.detail-more; }
+                        }
+                    }
+                }
+                if Finds.detail-subjects != "": Text {
+                    text: Finds.detail-subjects;
+                    font-size: 12px;
+                    color: Theme.text-3;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: @tr("Where to get it");
+                    font-family: Type.serif;
+                    font-size: 22px;
+                    color: Theme.text;
+                }
+                for store in Finds.detail-stores: Rectangle {
+                    height: 58px;
+                    border-radius: 12px;
+                    background: store-touch.pressed ? Theme.text.with-alpha(0.1)
+                        : store.free ? Theme.accent.with-alpha(store-touch.has-hover ? 0.2 : 0.13)
+                        : store-touch.has-hover ? Theme.text.with-alpha(0.06) : Theme.card;
+                    animate background { duration: Theme.short; }
+                    clip: true;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-scale: store-touch.pressed ? 0.98 : 1;
+                    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                    accessible-role: button;
+                    accessible-label: store.name;
+                    accessible-action-default => { Finds.open-link(store.url); }
+                    Ripple {
+                        pressed: store-touch.pressed;
+                        at-x: store-touch.pressed-x;
+                        at-y: store-touch.pressed-y;
+                    }
+                    Text {
+                        x: 16px;
+                        y: 10px;
+                        width: parent.width - 60px;
+                        text: store.name;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        x: 16px;
+                        y: 31px;
+                        width: parent.width - 60px;
+                        text: store.note;
+                        font-size: 12px;
+                        color: store.free ? Theme.accent : Theme.text-3;
+                        overflow: elide;
+                    }
+                    Image {
+                        x: parent.width - 34px;
+                        width: 18px;
+                        source: @image-url("icons/external.svg");
+                        colorize: Theme.text-2;
+                        image-fit: contain;
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale: store-touch.has-hover ? 1.12 : 1;
+                        animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                    }
+                    store-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Finds.open-link(store.url); }
+                    }
+                }
+                Text {
+                    text: @tr("Colophon sells nothing and takes no commission. It opens EPUB books without DRM: many stores sell them with DRM, so look for \"DRM-free\". PDF books can't be read in Colophon yet.");
+                    font-size: 12px;
+                    color: Theme.text-3;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        IconButton {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            icon: @image-url("icons/close.svg");
+            label: @tr("Close");
+            tint: Theme.text;
+            clicked => { close(); }
+        }
+    }
+}
+
+export component Discover inherits Rectangle {
+    in property <length> inset-bottom;
+    // A phone or tablet: no arrows over the rows.
+    in property <bool> touch-screen;
+
+    property <bool> compact: root.width < 600px;
+    property <length> pad: compact ? 16px : 28px;
+    property <length> card-width: compact ? 104px : 128px;
+    property <length> row-height: 46px + card-width * 1.5 + 88px;
+
+    // The grid of a row or a search.
+    property <length> gap: compact ? 12px : 20px;
+    property <int> columns: max(2, floor((root.width - 2 * pad + gap) / (card-width + gap)));
+    property <length> cell-width: (root.width - 2 * pad - (columns - 1) * gap) / columns;
+    property <length> pitch: cell-width * 1.5 + 78px + gap;
+    out property <int> first-visible: max(0, floor(-grid.content-y / pitch) * columns);
+    out property <int> last-visible: min(Finds.list.length, ceil((-grid.content-y + grid.visible-height) / pitch) * columns) - 1;
+    changed first-visible => { Finds.visible(first-visible, last-visible); }
+    changed last-visible => { Finds.visible(first-visible, last-visible); }
+
+    // The grid comes in from the right, the rows step back.
+    property <float> listing: Finds.list-open ? 1 : 0;
+    animate listing { duration: Theme.reduce-motion ? 0ms : 440ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    // Back closes what is open, the book's page first.
+    public function back() -> bool {
+        if Finds.detail-open {
+            Finds.close-detail();
+            return true;
+        }
+        if Finds.list-open {
+            Finds.close-list();
+            return true;
+        }
+        false
+    }
+
+    head := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: self.preferred-height;
+        padding-left: pad;
+        padding-right: pad;
+        padding-top: compact ? 16px : 28px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            if Finds.list-open: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: @image-url("icons/back.svg");
+                    label: @tr("Back");
+                    tint: Theme.text;
+                    clicked => { Finds.close-list(); }
+                }
+            }
+            VerticalLayout {
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Finds.list-open ? Finds.list-title : @tr("Discover");
+                    font-family: Type.serif;
+                    font-size: compact ? 30px : 38px;
+                    color: Theme.text;
+                    overflow: elide;
+                    accessible-role: text;
+                }
+                Text {
+                    text: Finds.list-open ? Finds.list-count : @tr("Millions of books from Open Library's open catalog");
+                    font-size: 14px;
+                    color: Theme.text-2;
+                    overflow: elide;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            FindBox {
+                horizontal-stretch: 1;
+                max-width: 520px;
+                search(text) => { Finds.search(text); }
+                cleared => {
+                    if Finds.list-open {
+                        Finds.close-list();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Chip {
+                    text: @tr("Free only");
+                    on <=> Finds.free;
+                    toggled(on) => { Finds.free-changed(on); }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0.0001;
+            }
+        }
+    }
+
+    rows := ListView {
+        x: -root.width * 0.12 * listing;
+        y: head.height;
+        width: root.width;
+        height: root.height - head.height;
+        opacity: 1 - listing;
+        visible: listing < 1;
+        for row[r] in Finds.rows: Rectangle {
+            height: row.kind == 1 ? 210px : row-height;
+            init => { Finds.row-shown(r); }
+            if row.kind == 0: BookRow {
+                line: row;
+                card-width: card-width;
+                pad: pad;
+                touch-screen: root.touch-screen;
+                open(i) => { Finds.open(r, i); }
+                see-all => { Finds.see-all(r); }
+                retry => { Finds.retry(r); }
+            }
+            if row.kind == 1: Invitation {
+                pad: pad;
+                connect => { Finds.connect(); }
+            }
+        }
+    }
+
+    grid := ListView {
+        x: root.width * 0.12 * (1 - listing);
+        y: head.height;
+        width: root.width;
+        height: root.height - head.height;
+        opacity: listing;
+        visible: listing > 0;
+        for line in ceil(Finds.list.length / columns) + (Finds.list-loading || Finds.list-failed ? 1 : 0): Rectangle {
+            height: line * columns < Finds.list.length ? pitch : 120px;
+            if line * columns < Finds.list.length: Rectangle {
+                for column in columns: Rectangle {
+                    property <int> index: line * columns + column;
+                    x: pad + column * (cell-width + gap);
+                    y: gap / 2;
+                    width: cell-width;
+                    height: pitch - gap;
+                    visible: index < Finds.list.length;
+                    accessible-role: button;
+                    accessible-label: Finds.list[index].title;
+                    accessible-action-default => { Finds.open(-1, index); }
+                    FoundCard {
+                        book: Finds.list[index];
+                        cover-height: cell-width * 1.5;
+                        hovered: cell-touch.has-hover;
+                        held: cell-touch.pressed;
+                    }
+                    cell-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Finds.open(-1, index); }
+                    }
+                }
+            }
+            if line * columns >= Finds.list.length && Finds.list-loading: RibbonLoader {
+                label: @tr("Loading");
+            }
+            if line * columns >= Finds.list.length && Finds.list-failed: HorizontalLayout {
+                alignment: center;
+                spacing: 14px;
+                Text {
+                    text: @tr("It didn't load. Are you online?");
+                    color: Theme.text-2;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    QuietButton {
+                        height: 36px;
+                        text: @tr("Try again");
+                        clicked => { Finds.retry(-1); }
+                    }
+                }
+            }
+        }
+    }
+
+    if Finds.list-open && !Finds.list-loading && !Finds.list-failed && Finds.list.length == 0: Text {
+        y: head.height + 60px;
+        x: pad;
+        width: root.width - 2 * pad;
+        text: Finds.free ? @tr("No free books found. Try without \"Free only\".") : @tr("No books found. Try other words.");
+        font-size: 15px;
+        color: Theme.text-2;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    FoundDetail {
+        compact: root.compact;
+        inset-bottom: root.inset-bottom;
+        close => { Finds.close-detail(); }
+    }
+}

@@ -8,6 +8,7 @@ pub mod assistant;
 pub mod catalog;
 pub mod covers;
 pub mod device;
+pub mod discover;
 pub mod frames;
 pub mod loader;
 pub mod pages;

@@ -533,3 +533,69 @@ msgstr "Tu estante está vacío"
 
 msgid "Books you add to the library stand here."
 msgstr "Los libros que sumes a la biblioteca se paran acá."
+
+msgid "Discover"
+msgstr "Descubrir"
+
+msgid "Free"
+msgstr "Gratis"
+
+msgid "It didn't load. Are you online?"
+msgstr "No cargó. ¿Tenés conexión?"
+
+msgid "Try again"
+msgstr "Reintentar"
+
+msgid "Previous"
+msgstr "Anteriores"
+
+msgid "Next"
+msgstr "Siguientes"
+
+msgid "Picked for you"
+msgstr "Elegidos para vos"
+
+msgid "With a Colophon Connect account, Discover learns from your favorites, your ratings and what your friends read, and picks books for you."
+msgstr "Con una cuenta de Colophon Connect, Descubrir aprende de tus favoritos, tus reseñas y lo que leen tus amigos, y elige libros para vos."
+
+msgid "Sign in to Connect"
+msgstr "Entrar a Connect"
+
+msgid "Title, author or subject"
+msgstr "Título, autor o tema"
+
+msgid "Search books"
+msgstr "Buscar libros"
+
+msgid "Free, in the public domain"
+msgstr "Gratis, de dominio público"
+
+msgid "It's in your library"
+msgstr "Está en tu biblioteca"
+
+msgid "Read less"
+msgstr "Leer menos"
+
+msgid "Read more"
+msgstr "Leer más"
+
+msgid "Where to get it"
+msgstr "Dónde conseguirlo"
+
+msgid "Colophon sells nothing and takes no commission. It opens EPUB books without DRM: many stores sell them with DRM, so look for \"DRM-free\". PDF books can't be read in Colophon yet."
+msgstr "Colophon no vende nada ni cobra comisión. Abre libros EPUB sin DRM: muchas tiendas los venden con DRM, así que buscá que digan «sin DRM» o «DRM-free». Los libros en PDF todavía no se pueden leer en Colophon."
+
+msgid "Millions of books from Open Library's open catalog"
+msgstr "Millones de libros del catálogo abierto de Open Library"
+
+msgid "Free only"
+msgstr "Solo gratis"
+
+msgid "No free books found. Try without \"Free only\"."
+msgstr "No hay libros gratis con eso. Probá sin «Solo gratis»."
+
+msgid "No books found. Try other words."
+msgstr "No se encontraron libros. Probá con otras palabras."
+
+msgid "Books from Open Library's open catalog. It contacts openlibrary.org only while Discover is open, and never sends what is in your library. Off, the tab goes away."
+msgstr "Libros del catálogo abierto de Open Library. Solo se conecta a openlibrary.org mientras Descubrir está abierto, y nunca envía qué hay en tu biblioteca. Apagado, la pestaña desaparece."
