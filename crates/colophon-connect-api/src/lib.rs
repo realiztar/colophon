@@ -1,0 +1,406 @@
+//! Colophon Connect: an optional account that syncs reading progress
+//! between devices, keeps the statistics, a profile with favorite books,
+//! friends and their activity, reading a book together, and the signals
+//! that Discover picks books from.
+//!
+//! This crate holds what the app and the server say to each other, as
+//! JSON, and with the `client` feature the app's side of it.
+
+use serde::{Deserialize, Serialize};
+
+#[cfg(feature = "client")]
+pub mod client;
+
+/// The version of the API, in every path: `/v1/...`.
+pub const VERSION: &str = "v1";
+
+/// A book, as both sides name it. `id` is how the server tells books
+/// apart: the Open Library work when it is known, otherwise title and
+/// author reduced (see [`BookRef::new`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct BookRef {
+    pub id: String,
+    /// Title and author reduced: the same for two copies of a book.
+    pub key: String,
+    pub title: String,
+    pub author: String,
+    /// Open Library's work key, "/works/OL…W".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<String>,
+    /// Open Library's cover id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<u64>,
+}
+
+impl BookRef {
+    /// A book named by its Open Library work when there is one, else by
+    /// `key`, its title and author reduced to what two copies share.
+    pub fn new(title: &str, author: &str, key: &str, work: Option<&str>, cover: Option<u64>) -> Self {
+        Self {
+            id: match work {
+                Some(work) => work.to_string(),
+                None => format!("m:{key}"),
+            },
+            key: key.to_string(),
+            title: title.to_string(),
+            author: author.to_string(),
+            work: work.map(str::to_string),
+            cover,
+        }
+    }
+}
+
+// Accounts.
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SignUp {
+    pub username: String,
+    pub display_name: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogIn {
+    pub username: String,
+    pub password: String,
+}
+
+/// A new session: the token goes in `Authorization: Bearer …`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub token: String,
+    pub me: Me,
+}
+
+/// The signed-in reader's own account.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Me {
+    pub username: String,
+    pub display_name: String,
+    pub bio: String,
+    pub has_avatar: bool,
+    /// Anyone can see the profile; otherwise friends only.
+    pub public: bool,
+    /// Favorites are a top, in order; otherwise in no order.
+    pub ranked: bool,
+    /// Supporter of Colophon (Connect+).
+    #[serde(default)]
+    pub plus: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MeChange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ranked: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Password {
+    pub password: String,
+}
+
+// Sync.
+
+/// Where the reader is in a book. `updated` (seconds since 1970) decides
+/// which side's is newer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    pub book: BookRef,
+    /// 0 to 1.
+    pub progress: f32,
+    pub finished: bool,
+    pub updated: i64,
+}
+
+/// Seconds read in a day ("2026-12-13").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Day {
+    pub day: String,
+    pub seconds: u32,
+}
+
+/// Both ways: the app sends what changed, the server answers with all it
+/// has, newest wins.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Sync {
+    pub progress: Vec<Progress>,
+    pub days: Vec<Day>,
+}
+
+/// The statistics, only with Connect.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Stats {
+    pub total_seconds: u64,
+    /// Monday to Sunday of this week.
+    pub week: [u32; 7],
+    pub last_week_seconds: u64,
+    /// Days in a row with some reading, up to today or yesterday.
+    pub streak: u32,
+    pub best_streak: u32,
+    /// Average of the last 30 days, in minutes.
+    pub daily_minutes: f32,
+    pub started: u32,
+    pub finished: u32,
+    pub finished_this_year: u32,
+    /// Books finished each year, oldest first.
+    pub by_year: Vec<(i32, u32)>,
+    /// The day with the most reading, and how long.
+    pub best_day: Option<Day>,
+}
+
+// The profile.
+
+/// A favorite book, with why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Favorite {
+    pub book: BookRef,
+    pub note: String,
+}
+
+/// From 1 to 5 stars, and an optional review.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rating {
+    pub book: BookRef,
+    pub stars: u8,
+    pub review: String,
+}
+
+/// Another reader, in a list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Person {
+    pub username: String,
+    pub display_name: String,
+    pub has_avatar: bool,
+    #[serde(default)]
+    pub plus: bool,
+}
+
+/// What a reader is reading, and how far.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reading {
+    pub book: BookRef,
+    pub progress: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Relation {
+    /// The reader's own profile.
+    Me,
+    Friend,
+    /// The reader asked them to be friends.
+    Asked,
+    /// They asked the reader.
+    AskedMe,
+    #[default]
+    None,
+}
+
+/// A reader's profile, as another sees it. Friends-only profiles show
+/// strangers the name alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub person: Person,
+    pub bio: String,
+    pub relation: Relation,
+    /// False when the profile is for friends only and they are not.
+    pub visible: bool,
+    pub ranked: bool,
+    pub favorites: Vec<Favorite>,
+    pub reading: Vec<Reading>,
+    pub finished: u32,
+    pub ratings: Vec<Rating>,
+}
+
+// Friends.
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Friends {
+    pub friends: Vec<Friend>,
+    /// Asked by others, to answer.
+    pub incoming: Vec<Person>,
+    /// Asked by the reader, waiting.
+    pub outgoing: Vec<Person>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Friend {
+    pub person: Person,
+    pub reading: Option<Reading>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Report {
+    pub username: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    Started,
+    Finished,
+    Rated,
+    Favorited,
+    /// Recommended a book to the reader.
+    Recommended,
+    /// Started reading a book together.
+    Grouped,
+}
+
+/// A friend did something.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    pub person: Person,
+    pub kind: EventKind,
+    pub book: BookRef,
+    /// Stars for `Rated`, the note for `Recommended`.
+    pub detail: String,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Recommend {
+    pub to: String,
+    pub book: BookRef,
+    pub note: String,
+}
+
+/// A book both have started, side by side.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Shared {
+    pub book: BookRef,
+    pub mine: f32,
+    pub theirs: f32,
+    pub my_stars: Option<u8>,
+    pub their_stars: Option<u8>,
+}
+
+// Reading together.
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewGroup {
+    pub name: String,
+    pub book: BookRef,
+    /// Friends to invite.
+    pub invite: Vec<String>,
+}
+
+/// A group reading a book together. Each member's place in it is their
+/// own, apart from their personal progress in the same book.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: i64,
+    pub name: String,
+    pub book: BookRef,
+    pub owner: String,
+    pub members: Vec<Member>,
+    /// Where the group agreed to get to, and by when ("2026-12-20").
+    pub target: Option<f32>,
+    pub target_day: Option<String>,
+    /// The reader has accepted the invitation.
+    pub joined: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Member {
+    pub person: Person,
+    pub progress: f32,
+    pub joined: bool,
+    pub updated: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupProgress {
+    pub progress: f32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GroupTarget {
+    pub target: Option<f32>,
+    pub target_day: Option<String>,
+}
+
+// Recommendations.
+
+/// What Discover picks books from: the reader's own taste, weighted, and
+/// what friends loved or recommended.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Signals {
+    pub mine: Vec<Signal>,
+    pub friends: Vec<Signal>,
+    /// Books the reader has started or finished: not to recommend.
+    pub known: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Signal {
+    pub book: BookRef,
+    /// How much it says about the reader's taste: a favorite most, then 5
+    /// stars, 4 stars, finished, started.
+    pub weight: f32,
+    /// The friend, for friends' signals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+}
+
+/// Everything the server keeps about the reader, to take away.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Export {
+    pub me: Me,
+    pub progress: Vec<Progress>,
+    pub days: Vec<Day>,
+    pub favorites: Vec<Favorite>,
+    pub ratings: Vec<Rating>,
+    pub friends: Vec<Person>,
+    pub groups: Vec<Group>,
+}
+
+/// What the server answers when something is wrong.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Problem {
+    /// A word to branch on: "taken", "wrong_password", "not_found"...
+    pub code: String,
+    pub message: String,
+}
+
+/// A username: 3 to 24 lowercase letters, digits, dots or underscores.
+pub fn valid_username(name: &str) -> bool {
+    (3..=24).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_')
+}
+
+pub const MIN_PASSWORD: usize = 8;
+pub const MAX_BIO: usize = 600;
+pub const MAX_NOTE: usize = 400;
+pub const MAX_REVIEW: usize = 4000;
+pub const MAX_FAVORITES: usize = 12;
+pub const MAX_AVATAR: usize = 256 * 1024;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usernames_are_short_and_plain() {
+        assert!(valid_username("ana_l.92"));
+        assert!(!valid_username("Ana"));
+        assert!(!valid_username("an"));
+        assert!(!valid_username("ana lópez"));
+    }
+
+    #[test]
+    fn books_are_named_by_their_work_when_known() {
+        assert_eq!(
+            BookRef::new("Dune", "Frank Herbert", "dune|herbert", Some("/works/OL1W"), None).id,
+            "/works/OL1W"
+        );
+        assert_eq!(BookRef::new("Dune", "Frank Herbert", "dune|herbert", None, None).id, "m:dune|herbert");
+    }
+}

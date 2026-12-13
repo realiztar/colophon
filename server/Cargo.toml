@@ -1,0 +1,29 @@
+[package]
+name = "colophon-connect"
+description = "Colophon Connect's server: accounts, sync, statistics, friends and reading together"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "AGPL-3.0-or-later"
+repository.workspace = true
+
+[dependencies]
+colophon-connect-api = { path = "../crates/colophon-connect-api" }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+argon2 = "0.5"
+rand = "0.9"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+log.workspace = true
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
+
+[dev-dependencies]
+colophon-connect-api = { path = "../crates/colophon-connect-api", features = ["client"] }
+
+[lints]
+workspace = true
