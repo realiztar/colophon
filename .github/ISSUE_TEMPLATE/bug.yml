@@ -1,0 +1,48 @@
+name: Something isn't working
+description: Report a bug in Colophon
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for letting us know.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Say what you did, what happened and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the library
+        2. Tap a book
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Colophon version
+      description: On Windows it appears in Settings, Apps, Colophon. Leave it empty if you don't know.
+      placeholder: "0.1.31"
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux
+        - Android
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: The system version and, if you know it, the graphics card or the phone model.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else
+      description: You can drag images here. Please don't upload copyrighted books.

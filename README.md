@@ -1,80 +1,76 @@
 <p align="center">
-  <img src="assets/brand/banner.png" alt="Colophon: tu biblioteca y lector de libros. Abierto, local y hecho con cuidado." width="100%">
+  <img src="assets/brand/banner.png" alt="Colophon: your library and ebook reader. Open, local and made with care." width="100%">
 </p>
 
 <p align="center">
-  <b>Español</b> · <a href="README.en.md">English</a>
+  <img alt="GPL-3.0 license" src="https://img.shields.io/badge/license-GPL--3.0-e3a857?style=flat-square&labelColor=1f1d1a">
+  <img alt="Android, Windows and Linux" src="https://img.shields.io/badge/Android%20·%20Windows%20·%20Linux-292622?style=flat-square">
+  <img alt="Made with Rust" src="https://img.shields.io/badge/Rust-292622?style=flat-square&logo=rust&logoColor=efe9de">
+  <img alt="Status: technical trial" src="https://img.shields.io/badge/status-Phase%200-aaa398?style=flat-square&labelColor=1f1d1a">
 </p>
 
-<p align="center">
-  <img alt="Licencia GPL-3.0" src="https://img.shields.io/badge/licencia-GPL--3.0-e3a857?style=flat-square&labelColor=1f1d1a">
-  <img alt="Android, Windows y Linux" src="https://img.shields.io/badge/Android%20·%20Windows%20·%20Linux-292622?style=flat-square">
-  <img alt="Hecho en Rust" src="https://img.shields.io/badge/Rust-292622?style=flat-square&logo=rust&logoColor=efe9de">
-  <img alt="Estado: prueba técnica" src="https://img.shields.io/badge/estado-Fase%200-aaa398?style=flat-square&labelColor=1f1d1a">
-</p>
+**Colophon** is an ebook library and reader for Android, Windows and Linux. It is made so that reading on a screen feels calm and cared for: good typography, smooth motion, colors that follow your system, and your data always on your device.
 
-**Colophon** es una biblioteca y un lector de libros digitales para Android, Windows y Linux. Está pensado para que leer en pantalla se sienta tranquilo y cuidado: tipografía buena, animaciones suaves, colores que siguen al sistema y tus datos siempre en tu dispositivo.
-
-Lee EPUB sin DRM. No trae libros, no necesita cuentas y no manda nada a ningún lado.
+It reads DRM-free EPUB. It ships no books, needs no account and sends nothing anywhere.
 
 > [!NOTE]
-> Colophon está en su **Fase 0**: una prueba técnica para elegir bien las bases antes de construir la app de verdad. Lo que podés descargar hoy es una app de prueba, con una biblioteca de libros inventados para medir el rendimiento y algunos libros de dominio público.
+> Colophon is in **Phase 0**: a technical trial to choose the foundations well before building the real app. What you can download today is a test app, with a library of invented books for measuring performance and a few public-domain books.
 
 <p align="center">
-  <img src="docs/images/home.png" alt="La pantalla de inicio de Colophon en escritorio: el libro que estás leyendo, los demás libros empezados y tu semana de lectura." width="100%">
+  <img src="docs/images/home.png" alt="Colophon's home screen on desktop: the book you are reading, your other started books and your reading week." width="100%">
 </p>
 
 <table>
   <tr>
-    <td width="68%"><img src="docs/images/library.png" alt="La biblioteca con el panel de detalle de un libro abierto al costado."></td>
-    <td width="32%"><img src="docs/images/phone-home.png" alt="La pantalla de inicio en un teléfono."></td>
+    <td width="68%"><img src="docs/images/library.png" alt="The library with a book's detail pane open beside it."></td>
+    <td width="32%"><img src="docs/images/phone-home.png" alt="The home screen on a phone."></td>
   </tr>
   <tr>
-    <td align="center"><sub>La biblioteca, con el detalle del libro al costado</sub></td>
-    <td align="center"><sub>El inicio en un teléfono</sub></td>
+    <td align="center"><sub>The library, with the book's detail beside it</sub></td>
+    <td align="center"><sub>Home on a phone</sub></td>
   </tr>
 </table>
 
-## Qué hace
+## What it does
 
-### Hoy, en la app de prueba
+### Today, in the test app
 
-- **Inicio**: el libro que estás leyendo, con un botón para seguir justo donde lo dejaste; los otros libros empezados; y tu semana de lectura, con la racha de días.
-- **Biblioteca**: cuadrícula de portadas que se adapta al tamaño de la ventana, con el avance de cada libro marcado con una cinta.
-- **Lector**: páginas maquetadas por un motor propio, con separación en sílabas en español e inglés y vuelta de página con animación (deslizar o doblar la hoja).
-- **Estante 3D**: tus libros como objetos en un estante, con una versión plana para equipos más modestos.
-- **Color**: toma el color de acento de tu sistema (Material You en Android, el acento de Windows o el de tu escritorio Linux) y, si no hay, usa el ámbar de Colophon. Cada libro tiñe su ficha con los colores de su portada.
-- **Español e inglés**, tema claro y oscuro, y respeto por la opción de reducir movimiento.
-- **Instalador para Windows** clásico (elegís carpeta, accesos directos, para vos o para todos) que se actualiza desde la misma app.
+- **Home**: the book you are reading, with a button to pick up exactly where you left off; your other started books; and your reading week, with your streak of days.
+- **Library**: a cover grid that adapts to the window size, with each book's progress marked by a ribbon.
+- **Reader**: pages laid out by Colophon's own engine, with hyphenation in Spanish and English and animated page turns (slide or page curl).
+- **3D shelf**: your books as objects on a shelf, with a flat version for more modest hardware.
+- **Color**: takes your system's accent color (Material You on Android, the Windows accent or your Linux desktop's) and falls back to Colophon's amber. Each book tints its page with the colors of its cover.
+- **English and Spanish**, light and dark themes, and respect for the reduce-motion setting.
+- **A classic Windows installer** (choose the folder, shortcuts, just you or everyone) that updates from inside the app.
 
-### Lo que viene
+### What's next
 
-| Fase | Qué trae |
+| Phase | What it brings |
 | --- | --- |
-| **1. Primera versión** | Importar tus EPUB, biblioteca local, lector con ajustes de texto y temas, progreso guardado, marcadores y subrayados. |
-| **2. Leer mejor** | Estadísticas y sesiones de lectura, notas exportables a Markdown, búsqueda, colecciones y libros 3D pulidos. |
-| **3. IA opcional** | Explicar, traducir, resumir sin spoilers y conversar sobre el libro, con tu propia clave de API. También lectura en voz alta. |
-| **4. Más lejos** | Sincronización entre tus dispositivos, catálogos OPDS, widgets y PDF. |
+| **1. First release** | Import your EPUBs, local library, reader with text settings and themes, saved progress, bookmarks and highlights. |
+| **2. Reading better** | Reading statistics and sessions, notes exportable to Markdown, search, collections and polished 3D books. |
+| **3. Optional AI** | Explain, translate, summarize without spoilers and chat about the book, with your own API key. Also read-aloud. |
+| **4. Further** | Sync between your devices, OPDS catalogs, widgets and PDF. |
 
-## Privacidad
+## Privacy
 
-- **Sin telemetría.** Colophon no mide qué hacés ni manda estadísticas.
-- **Sin cuentas.** No hace falta registrarse para nada.
-- **Tus datos son locales.** La biblioteca, el progreso y las notas quedan en tu dispositivo.
-- **La IA es opcional y la llamás vos.** Usa tu propia clave, que se guarda en el almacén seguro del sistema, y solo se envía texto cuando lo pedís.
-- **Solo libros sin DRM.** Colophon no saltea protecciones ni enlaza sitios de descargas piratas. Para conseguir libros libres y legales recomendamos [Standard Ebooks](https://standardebooks.org) y [Project Gutenberg](https://www.gutenberg.org).
+- **No telemetry.** Colophon does not track what you do or send statistics.
+- **No accounts.** You never need to sign up.
+- **Your data is local.** Your library, progress and notes stay on your device.
+- **AI is optional and on your terms.** It uses your own key, kept in the system's secure store, and text is sent only when you ask.
+- **DRM-free books only.** Colophon does not bypass protections or link to pirate download sites. For free and legal books we recommend [Standard Ebooks](https://standardebooks.org) and [Project Gutenberg](https://www.gutenberg.org).
 
-## Descargar
+## Download
 
-Las versiones de prueba para Windows están en [Releases](https://github.com/realiztar/colophon/releases). Bajá `Colophon-Setup.exe` y seguí el asistente.
+Windows test builds are in [Releases](https://github.com/realiztar/colophon/releases). Download `Colophon-Setup.exe` and follow the wizard.
 
-Windows puede avisar que el programa es de un editor desconocido, porque todavía no está firmado. En ese aviso tocá **Más información** y después **Ejecutar de todas formas**.
+Windows may warn that the program comes from an unknown publisher, because it is not signed yet. In that warning, choose **More info** and then **Run anyway**.
 
-Las versiones para Linux y Android se generan en cada cambio, pero por ahora solo para pruebas.
+Linux and Android builds are made on every change, but for testing only for now.
 
-## Compilar desde el código
+## Building from source
 
-Necesitás [Rust](https://rustup.rs). La versión exacta la elige `rust-toolchain.toml` sola.
+You need [Rust](https://rustup.rs). `rust-toolchain.toml` picks the exact version for you.
 
 ```bash
 git clone https://github.com/realiztar/colophon.git
@@ -88,57 +84,54 @@ cd colophon
 cargo run --release -p colophon-spike-slint
 ```
 
-En Linux también hacen falta las bibliotecas de fuentes. En Debian o Ubuntu:
+On Linux you also need the font libraries. On Debian or Ubuntu:
 
 ```bash
 sudo apt-get install libfontconfig-dev libfreetype-dev
 ```
 
-Para tener libros de dominio público con los que probar, `tools/corpus/fetch.sh` los baja de Standard Ebooks y Project Gutenberg a la carpeta `corpus/`. Para Android, mirá `tools/android/build-apk.sh`.
+For public-domain books to test with, `tools/corpus/fetch.sh` downloads them from Standard Ebooks and Project Gutenberg into `corpus/`. For Android, see `tools/android/build-apk.sh`.
 
-## Cómo está hecho
+## How it's built
 
-Colophon está escrito en **Rust**, sin un navegador escondido adentro.
+Colophon is written in **Rust**, with no browser hidden inside.
 
-- **[Slint](https://slint.dev)** dibuja la interfaz, en escritorio y en Android, con aceleración por GPU.
-- **[Blitz](https://github.com/DioxusLabs/blitz)** maqueta el contenido de los libros: entiende el HTML y el CSS de los EPUB usando piezas del motor de Firefox (Stylo), Taffy y Parley.
-- **[wgpu](https://wgpu.rs)** dibuja los libros en 3D y la animación de doblar la página.
-- Las posiciones de lectura se guardan con **EPUB CFI**, el estándar que no se rompe si cambiás el tamaño de letra.
+- **[Slint](https://slint.dev)** draws the interface, on desktop and Android, GPU-accelerated.
+- **[Blitz](https://github.com/DioxusLabs/blitz)** lays out the books' content: it understands EPUB HTML and CSS using parts of Firefox's engine (Stylo), Taffy and Parley.
+- **[wgpu](https://wgpu.rs)** draws the 3D books and the page curl.
+- Reading positions are saved as **EPUB CFI**, the standard that survives changing the font size.
 
-Las decisiones de diseño, con su porqué, están en [`docs/diseno.md`](docs/diseno.md).
+### Code layout
 
-### Organización del código
+- `crates/colophon-epub`: reads EPUB (metadata, spine, resources, language) and handles EPUB CFI positions.
+- `crates/colophon-layout`: lays out chapters with Blitz, paginates, hyphenates and draws pages.
+- `crates/colophon-theme`: Material 3 color schemes, reading themes and colors from covers.
+- `spikes/ui-slint`: the Slint test app, the one that is published.
+- `spikes/ui-dioxus`: the same app built with Dioxus Native, for comparison.
+- `spikes/ui-common`: what the two share (pages, strings, test data).
+- `spikes/books3d`: the 3D shelf and the page curl.
+- `spikes/reader`: the first experiment's test reader, with built-in measurements.
+- `tools/`: test corpus, fidelity tests, APK, desktop packages and the Windows installer.
+- `assets/`: the icon, fonts and brand images.
 
-- `crates/colophon-epub`: lee EPUB (metadatos, índice, recursos, idioma) y maneja posiciones EPUB CFI.
-- `crates/colophon-layout`: maqueta capítulos con Blitz, pagina, separa en sílabas y dibuja páginas.
-- `crates/colophon-theme`: esquemas de color Material 3, temas de lectura y colores desde la portada.
-- `spikes/ui-slint`: la app de prueba con Slint, la que se publica.
-- `spikes/ui-dioxus`: la misma app hecha con Dioxus Native, para comparar.
-- `spikes/ui-common`: lo que comparten las dos (páginas, textos, datos de prueba).
-- `spikes/books3d`: el estante 3D y la página que se dobla.
-- `spikes/reader`: el lector de prueba del primer experimento ([cómo usarlo](spikes/reader/README.md)).
-- `tools/`: corpus de prueba, pruebas de fidelidad, APK, paquetes de escritorio e instalador de Windows.
-- `assets/`: el ícono, las tipografías y las imágenes de la marca.
+## Project status
 
-## Estado del proyecto
+Phase 0 is a set of five experiments that choose Colophon's foundations before the real app is built:
 
-La Fase 0 tiene cinco experimentos. Ya están el motor de libros (A), la elección de interfaz (B, ganó Slint), el color dinámico (C) y casi todo el 3D (D). Falta el puente con Android (E).
+- [x] **A. The book engine**: laying out, paginating and hyphenating EPUB with Blitz, and keeping reading positions stable.
+- [x] **B. The interface**: Slint against Dioxus Native on desktop and Android. Slint won.
+- [x] **C. Dynamic color**: reading the system accent on Android, Windows and Linux.
+- [ ] **D. 3D books**: the 3D shelf, the page curl and a flat fallback. Nearly done.
+- [ ] **E. The Android bridge**: the file picker, "Open with" and sharing, secure key storage, screen brightness and a signed APK.
 
-- [Brief del proyecto](docs/brief.md)
-- [Plan de la Fase 0](docs/fase-0/plan.md)
-- [Checkpoint 1: el motor de libros](docs/fase-0/checkpoint-1.md)
-- [Prueba A5: fidelidad y estabilidad de posiciones](docs/fase-0/a5-fidelidad.md)
-- [Checkpoint 2: la interfaz y el color dinámico](docs/fase-0/checkpoint-2.md)
-- [Dirección de diseño](docs/diseno.md)
+## Contributing
 
-## Colaborar
+Found a bug or have an idea? Open an [issue](https://github.com/realiztar/colophon/issues). Before sending code, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
-¿Encontraste un error o tenés una idea? Abrí un [issue](https://github.com/realiztar/colophon/issues). Antes de mandar código, leé [CONTRIBUTING.md](CONTRIBUTING.md).
+## License
 
-## Licencia
+Colophon is free software under the [GNU General Public License v3.0 or later](LICENSE). You can use, study, change and share it; if you distribute a modified version, it must stay free under the same license.
 
-Colophon es software libre bajo la [GNU General Public License v3.0 o posterior](LICENSE). Podés usarlo, estudiarlo, modificarlo y compartirlo; si distribuís una versión modificada, tiene que seguir siendo libre bajo la misma licencia.
+The [Instrument Sans](https://github.com/Instrument/instrument-sans) and Instrument Serif typefaces are by Instrument, under the [SIL Open Font License 1.1](assets/fonts/OFL-InstrumentSans.txt).
 
-Las tipografías [Instrument Sans](https://github.com/Instrument/instrument-sans) e Instrument Serif son de Instrument y se distribuyen bajo la [SIL Open Font License 1.1](assets/fonts/OFL-InstrumentSans.txt).
-
-<p align="center"><sub>Un colofón es la nota al final de un libro que cuenta cómo se hizo.</sub></p>
+<p align="center"><sub>A colophon is the note at the end of a book that tells how it was made.</sub></p>

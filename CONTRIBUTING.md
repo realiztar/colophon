@@ -1,20 +1,18 @@
-# Cómo colaborar con Colophon
+# Contributing to Colophon
 
-Gracias por querer ayudar. Colophon todavía está en su Fase 0, una prueba técnica, así que el código cambia rápido y muchas piezas son experimentos. Las ideas y los reportes de errores valen tanto como el código.
+Thank you for wanting to help. Colophon is still in Phase 0, a technical trial, so the code changes quickly and many parts are experiments. Ideas and bug reports are worth as much as code.
 
-Podés escribir en español o en inglés.
+## Reporting a bug or suggesting an idea
 
-## Reportar un error o proponer una idea
+Open an [issue](https://github.com/realiztar/colophon/issues/new/choose) and pick the matching template. For a bug, say what happened, what you expected and on which device (system, Colophon version). A screenshot helps a lot.
 
-Abrí un [issue](https://github.com/realiztar/colophon/issues/new/choose) y elegí la plantilla que corresponda. Para un error, contá qué pasó, qué esperabas y en qué equipo (sistema, versión de Colophon). Una captura ayuda mucho.
+For a security problem, do not open a public issue: use **Report a vulnerability** in the repository's **Security** tab, which reaches the maintainers privately.
 
-Para un problema de seguridad, no abras un issue público: usá **Report a vulnerability** en la pestaña **Security** del repositorio, que llega en privado.
+## Before sending code
 
-## Antes de mandar código
+For larger changes, open an issue first so we can talk about the idea. That way nobody spends time on something that does not fit the project's direction.
 
-Para cambios grandes, abrí primero un issue y charlemos la idea. Así nadie pierde tiempo en algo que no encaja con el [brief](docs/brief.md) o con la [dirección de diseño](docs/diseno.md).
-
-Al mandar un cambio, revisá que pasen estas comprobaciones:
+Before sending a change, make sure these pass:
 
 ```bash
 cargo fmt --all
@@ -28,24 +26,24 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## Cómo escribimos
+## How we write
 
-- **Código y comentarios en inglés.** La documentación, en español.
-- **Nada de `unsafe`.** El proyecto lo prohíbe en todo el workspace.
-- **Comentarios que explican el porqué**, no lo que el código ya dice.
-- **Textos de la interfaz traducidos.** Todo texto nuevo va en español y en inglés.
-- **Diseño:** seguí [`docs/diseno.md`](docs/diseno.md). Nada de degradés, brillos ni emojis; las animaciones respetan la opción de reducir movimiento.
+- **Everything in the repository is in English**: code, comments, documentation, commits and issues.
+- **No `unsafe`.** The workspace forbids it.
+- **Comments explain why**, not what the code already says.
+- **Interface text is translated.** Every new string ships in English and Spanish, the two languages the app supports.
+- **Design:** no gradients, glows or emoji; animations respect the reduce-motion setting.
 
-## Lo que Colophon no va a hacer
+## What Colophon will not do
 
-Para que nadie se lleve una sorpresa, hay cosas que no se aceptan:
+So nobody is surprised, these are not accepted:
 
-- Saltear DRM o ayudar a hacerlo.
-- Enlazar o recomendar sitios de descargas piratas. Solo fuentes legales.
-- Incluir libros con copyright en el repositorio o en la app.
-- Telemetría, analíticas o cuentas obligatorias.
-- Enviar datos a una IA sin que la persona lo pida.
+- Bypassing DRM or helping to do so.
+- Linking to or recommending pirate download sites. Legal sources only.
+- Including copyrighted books in the repository or the app.
+- Telemetry, analytics or required accounts.
+- Sending data to an AI service without the person asking for it.
 
-## Licencia
+## License
 
-Al mandar un cambio aceptás que se publique bajo la misma licencia del proyecto, la [GPL-3.0 o posterior](LICENSE).
+By sending a change you agree that it is published under the project's license, [GPL-3.0-or-later](LICENSE).
