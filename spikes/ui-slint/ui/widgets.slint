@@ -1,7 +1,7 @@
 // Material 3 controls drawn from primitives, so they follow the app's own
 // scheme (light, dark, system or cover colors) and not the style's.
 
-import { Theme, Ease } from "theme.slint";
+import { Theme, Ease, Type } from "theme.slint";
 
 export component FilledButton inherits Rectangle {
     in property <string> text;
@@ -535,5 +535,90 @@ export component QuietButton inherits Rectangle {
 
     touch := TouchArea {
         clicked => { root.clicked(); }
+    }
+}
+
+// A hardcover drawn flat that still reads as an object: the block of
+// pages behind and to the right, the spine's fold by the left edge, a sheen
+// across the jacket and a shadow that grows as it lifts.
+export component Hardcover inherits Rectangle {
+    in property <image> art;
+    in property <bool> has-cover;
+    in property <color> placeholder;
+    // Shown on the placeholder until the cover is in.
+    in property <string> title;
+    // Raised a little, under the pointer.
+    in property <bool> lifted;
+    // How much of the pages shows, by the book's width.
+    property <length> edge: max(3px, self.width * 0.035);
+
+    // The pages.
+    Rectangle {
+        x: edge;
+        y: edge * 0.6;
+        width: parent.width;
+        height: parent.height - edge * 1.2;
+        border-radius: 3px;
+        background: @linear-gradient(90deg, #efe8d9 0%, #e6dece 85%, #c9bda6 100%);
+        drop-shadow-color: #00000070;
+        drop-shadow-blur: lifted ? 26px : 14px;
+        drop-shadow-offset-x: lifted ? 6px : 3px;
+        drop-shadow-offset-y: lifted ? 16px : 8px;
+        animate drop-shadow-blur, drop-shadow-offset-x, drop-shadow-offset-y {
+            duration: Theme.short;
+        }
+        Rectangle {
+            x: parent.width - edge * 0.36;
+            width: 1px;
+            background: #00000017;
+        }
+        Rectangle {
+            x: parent.width - edge * 0.7;
+            width: 1px;
+            background: #00000010;
+        }
+    }
+
+    // The jacket.
+    Rectangle {
+        border-radius: 3px;
+        clip: true;
+        background: placeholder;
+        Text {
+            x: 10px;
+            y: 12px;
+            width: parent.width - 20px;
+            text: title;
+            visible: !has-cover;
+            color: #ffffffe6;
+            font-family: Type.serif;
+            font-size: 16px;
+            wrap: word-wrap;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.art;
+            image-fit: cover;
+            opacity: has-cover ? 1 : 0;
+            animate opacity { duration: Theme.short; }
+        }
+        // The spine's fold: a shade, a ridge of light, then the cover.
+        Rectangle {
+            x: 0;
+            width: 11%;
+            background: @linear-gradient(90deg, #00000059 0%, #0000001c 45%, #ffffff24 62%, #ffffff00 100%);
+        }
+        // The sheen of a laminated jacket, brighter as it lifts.
+        Rectangle {
+            background: lifted
+                ? @linear-gradient(120deg, #ffffff00 22%, #ffffff1e 42%, #ffffff00 60%)
+                : @linear-gradient(120deg, #ffffff00 25%, #ffffff0d 42%, #ffffff00 58%);
+        }
+        Rectangle {
+            height: 1px;
+            y: 0;
+            background: #ffffff1a;
+        }
     }
 }

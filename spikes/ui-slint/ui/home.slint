@@ -5,64 +5,16 @@
 // each time the screen comes into view.
 
 import { Theme, Type, BookItem } from "theme.slint";
-import { FilledButton, QuietButton, Ribbon, RibbonLoader } from "widgets.slint";
+import { FilledButton, QuietButton, Ribbon, RibbonLoader, Hardcover } from "widgets.slint";
 import { EmptyLibrary } from "library.slint";
 
-// A book as an object: the cover, a spine's shade, the pages' edge and a
-// shadow under it.
-component BookObject inherits Rectangle {
+// A book as an object.
+component BookObject inherits Hardcover {
     in property <BookItem> book;
-    // Lifted a little, under the pointer.
-    in property <bool> lifted;
-
-    // The pages' edge, behind the cover, a little to the right.
-    Rectangle {
-        x: 5px;
-        y: 3px;
-        width: parent.width;
-        height: parent.height - 6px;
-        border-radius: 3px;
-        background: #e9e2d2;
-        drop-shadow-color: #00000066;
-        drop-shadow-blur: lifted ? 30px : 20px;
-        drop-shadow-offset-y: lifted ? 16px : 10px;
-        animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.short; }
-    }
-    Rectangle {
-        border-radius: 3px;
-        clip: true;
-        background: book.placeholder;
-        Text {
-            x: 10px;
-            y: 12px;
-            width: parent.width - 20px;
-            text: book.title;
-            visible: !book.has-cover;
-            color: #ffffffe6;
-            font-family: Type.serif;
-            font-size: 16px;
-            wrap: word-wrap;
-        }
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: book.cover;
-            image-fit: cover;
-            opacity: book.has-cover ? 1 : 0;
-            animate opacity { duration: Theme.short; }
-        }
-        // The spine: a fold of shade and a line of light.
-        Rectangle {
-            x: 0;
-            width: 7%;
-            background: #00000038;
-        }
-        Rectangle {
-            x: parent.width * 7%;
-            width: 1px;
-            background: #ffffff1f;
-        }
-    }
+    art: book.cover;
+    has-cover: book.has-cover;
+    placeholder: book.placeholder;
+    title: book.title;
 }
 
 // A book of the "also reading" row.

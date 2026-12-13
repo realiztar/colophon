@@ -39,7 +39,7 @@ It reads DRM-free EPUB. It ships no books, needs no account and sends nothing an
 - **Home**: the book you are reading, with a button to pick up exactly where you left off; your other started books; and your reading week, with your streak of days.
 - **Library**: a cover grid that adapts to the window size, with each book's progress marked by a ribbon.
 - **Reader**: pages laid out by Colophon's own engine, with hyphenation in Spanish and English and animated page turns (slide or page curl).
-- **3D shelf**: your books as objects on a shelf, with a flat version for more modest hardware.
+- **Shelf**: your books in 3D, standing on wooden ledges and turning toward the pointer, with a flat version for more modest hardware.
 - **Color**: takes your system's accent color (Material You on Android, the Windows accent or your Linux desktop's) and falls back to Colophon's amber. Each book tints its page with the colors of its cover.
 - **English and Spanish**, light and dark themes, and respect for the reduce-motion setting.
 - **A classic Windows installer** (choose the folder, shortcuts, just you or everyone) that updates from inside the app.

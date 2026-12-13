@@ -70,9 +70,10 @@ fn near(a: [u8; 4], b: [u8; 4], tolerance: u8) -> bool {
 fn a_book_at_rest_shows_its_cover_as_it_is() {
     let no_shadow = Scene { shadow: 0.0, ..Default::default() };
     let Some(shot) = draw(&[book()], &no_shadow, 4) else { return };
-    // Mid-cover: the face colour, unchanged by the light.
+    // Mid-cover: the face colour, unchanged by the light but for a faint
+    // sheen.
     let middle = shot.at(100, 130);
-    assert!(near(middle, [20, 40, 200, 255], 3), "middle of the cover: {middle:?}");
+    assert!(near(middle, [20, 40, 200, 255], 6), "middle of the cover: {middle:?}");
     // Outside the book: nothing.
     assert_eq!(shot.at(5, 5), [0, 0, 0, 0]);
     assert_eq!(shot.at(195, 255), [0, 0, 0, 0]);

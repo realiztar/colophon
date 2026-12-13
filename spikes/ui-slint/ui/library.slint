@@ -2,7 +2,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Theme, Type, BookItem } from "theme.slint";
-import { Ribbon, RibbonLoader, FilledButton, QuietButton } from "widgets.slint";
+import { Ribbon, RibbonLoader, FilledButton, QuietButton, Hardcover } from "widgets.slint";
 
 // No books yet: how to bring them in, and where free ones are.
 export component EmptyLibrary inherits Rectangle {
@@ -91,43 +91,18 @@ component BookCell inherits Rectangle {
         open(frame.absolute-position.x, frame.absolute-position.y, frame.width, frame.height);
     }
 
-    frame := Rectangle {
+    frame := Hardcover {
         x: 0;
-        y: touch.has-hover && !lifted ? -3px : 0;
+        y: touch.has-hover && !root.lifted ? -3px : 0;
         width: parent.width;
         height: cover-height;
-        border-radius: 4px;
-        clip: true;
-        background: book.placeholder;
+        art: book.cover;
+        // While the hero flies, its place stays empty.
+        has-cover: book.has-cover && !root.lifted;
+        placeholder: book.placeholder;
+        title: book.title;
+        lifted: touch.has-hover && !root.lifted;
         animate y { duration: Theme.short; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-        Text {
-            x: 10px;
-            y: 12px;
-            width: parent.width - 20px;
-            text: book.title;
-            visible: !book.has-cover;
-            color: #ffffffe6;
-            font-family: Type.serif;
-            font-size: 17px;
-            wrap: word-wrap;
-        }
-
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: book.cover;
-            image-fit: cover;
-            opacity: book.has-cover && !lifted ? 1 : 0;
-            animate opacity { duration: Theme.short; }
-        }
-
-        // The spine's shade.
-        Rectangle {
-            x: 0;
-            width: 6%;
-            background: #00000030;
-        }
     }
 
     // Started: the ribbon hangs longer the further along.
