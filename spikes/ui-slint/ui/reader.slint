@@ -179,7 +179,8 @@ export component Reader inherits Rectangle {
     in-out property <int> line-spacing;
     in-out property <int> font;
     in-out property <bool> justify;
-    // 0 automatic, 1 one page, 2 two pages.
+    // 0 one page at a time, like an ebook; 1 two side by side, like an
+    // open book, where the window is wide enough.
     in-out property <int> layout;
     // 0 animated, 1 none, 2 a curl.
     in-out property <int> page-turn;
@@ -205,7 +206,7 @@ export component Reader inherits Rectangle {
     property <length> room-width: root.width - 96px;
     property <length> room-height: root.height - top-bar - bottom-bar - 16px;
     // Two pages when both get a decent line.
-    out property <bool> spread: desk && layout != 1 && (layout == 2 || room-width >= 2 * 360px);
+    out property <bool> spread: desk && layout == 1 && room-width >= 2 * 300px;
     property <length> leaf-width: round(min(spread ? room-width / 2 : room-width, room-height * 0.74, spread ? 620px : 680px) / 1px) * 1px;
     property <length> leaf-height: round(min(room-height, leaf-width / 0.6) / 1px) * 1px;
     property <length> book-width: spread ? 2 * leaf-width : leaf-width;
@@ -234,6 +235,12 @@ export component Reader inherits Rectangle {
     property <bool> forward: direction > 0;
     property <float> rise: min(turn * 2, 1);
     property <float> land: max(turn * 2 - 1, 0);
+    // One page: the leaf turns on its left edge, as in a book held open on
+    // the left. Forward, the page read lifts away; back, the one before
+    // comes down over it.
+    property <bool> leafing: !spread && turn < 1 && page-turn == 0;
+    // How far the turning leaf still covers the page under it.
+    property <float> cover: forward ? 1 - turn : turn;
 
     background: desk ? @radial-gradient(circle, #2b2620 0%, #191613 55%, #0f0e0c 100%) : paper;
 
@@ -288,24 +295,51 @@ export component Reader inherits Rectangle {
         clip: true;
         background: paper;
 
-        // A slide (one page), or nothing.
+        // The page as it lies: the one arriving, or, turning back, the one
+        // the leaf comes down on.
         if !flipping: Image {
             width: parent.width;
             height: parent.height;
-            x: -direction * turn * parent.width;
-            source: old-page;
-            visible: turn < 1 && !spread;
-            image-fit: fill;
-        }
-
-        if !flipping: Image {
-            width: parent.width;
-            height: parent.height;
-            x: spread ? 0 : direction * (1 - turn) * parent.width;
-            source: page;
+            source: leafing && !forward ? old-page : page;
             image-fit: fill;
             accessible-role: text;
             accessible-label: location;
+        }
+
+        // One page: the leaf's shadow on the page under it, longest while
+        // the leaf stands up.
+        if leafing: Rectangle {
+            x: parent.width * cover;
+            width: min(parent.width - self.x, 24px + 140px * sin(180deg * cover));
+            background: @linear-gradient(90deg, #00000070 0%, #00000024 35%, #00000000 100%);
+            opacity: 0.35 + 0.65 * sin(180deg * cover);
+        }
+        // The leaf, foreshortened as it turns on the binding, and a little
+        // nearer the eye at its free edge.
+        if leafing: Rectangle {
+            property <float> near: 1 + 0.05 * sin(180deg * cover);
+            x: 0;
+            y: -parent.height * (near - 1) / 2;
+            width: parent.width * cover;
+            height: parent.height * near;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: forward ? old-page : page;
+                image-fit: fill;
+            }
+            // Turned from the light toward its edge, a ridge of light by
+            // the binding.
+            Rectangle {
+                background: @linear-gradient(90deg, #ffffff00 0%, #ffffff00 55%, #00000038 88%, #00000070 100%);
+                opacity: 1 - cover;
+            }
+            Rectangle {
+                x: 0;
+                width: max(2px, parent.width * 0.06);
+                background: @linear-gradient(90deg, #00000030 0%, #ffffff1a 60%, #ffffff00 100%);
+            }
         }
 
         // A turn in a spread: under the sheet, the page it uncovers and the

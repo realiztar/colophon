@@ -781,12 +781,12 @@ export component Settings inherits Rectangle {
                         title: @tr("Turning pages");
                         Row {
                             title: @tr("Pages");
-                            hint: @tr("Two side by side, like an open book, when the window is wide enough.");
+                            hint: @tr("One at a time, like an ebook, or two side by side, like an open book, when the window is wide enough.");
                             also: "spread doble";
                             control-width: 340px;
                             control-height: 40px;
                             Segmented {
-                                options: [@tr("Automatic"), @tr("One"), @tr("Two")];
+                                options: [@tr("One"), @tr("Two")];
                                 current <=> root.page-layout;
                                 selected => { reading-changed(); }
                             }

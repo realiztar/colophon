@@ -220,20 +220,28 @@ export component App inherits Window {
     // The content's panel, inset from the window on medium and wide ones.
     property <length> gutter: compact ? 0 : 8px;
 
-    // A new screen comes in: it fades and rises a little.
+    // A new screen comes in: it fades and glides in from the side of the
+    // menu it came from, below for a place further down, above for one
+    // further up.
     property <float> enter: 1;
     property <duration> enter-duration: 0ms;
     animate enter { duration: enter-duration; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    // The places in the menu's order, settings last.
+    property <int> order: tab == 1 ? 9 : slot;
+    property <int> last-order: 0;
+    property <float> from-below: 1;
     changed tab => {
+        from-below = order >= last-order ? 1 : -1;
+        last-order = order;
         enter-duration = 0ms;
         enter = 0;
-        enter-duration = Theme.reduce-motion ? 0ms : 320ms;
+        enter-duration = Theme.reduce-motion ? 0ms : 440ms;
         enter = 1;
         if tab == 4 {
             home-shown();
         }
     }
-    property <length> rise: 10px * (1 - enter);
+    property <length> rise: 28px * from-below * (1 - enter);
     property <length> nav-item-height: side ? 40px : 60px;
 
     // The side menu's places, top to bottom, and the selection that
@@ -325,7 +333,8 @@ export component App inherits Window {
     // A page turn: 0 to 1, a slide or nothing.
     property <float> turn: 1;
     property <duration> turn-duration: 0ms;
-    animate turn { duration: turn-duration; easing: ease-out; }
+    // Quick to lift, slow to settle, as paper does.
+    animate turn { duration: turn-duration; easing: cubic-bezier(0.3, 0.05, 0.2, 1); }
     property <int> direction: 1;
 
     out property <length> page-width: reader.page-width;
@@ -396,7 +405,7 @@ export component App inherits Window {
         turn = 0;
         turn-duration = Theme.reduce-motion || page-turn == 1 ? 0ms
             : reader.spread ? 560ms
-            : page-turn == 0 ? 250ms
+            : page-turn == 0 ? 460ms
             : 0ms;
         turn = 1;
     }
@@ -497,15 +506,49 @@ export component App inherits Window {
                 }
             }
 
-            // The selection, sliding to the chosen place.
+            // The selection, sliding to the chosen place: it stretches as it
+            // leaves, overshoots a little and settles, and its mark of
+            // color grows in.
             if slot >= 0 || tab == 1: Rectangle {
+                property <length> target: tab == 1 ? settings-item.y : nav.y + slot * (nav-item-height + 2px);
+                property <length> stretch: 0;
+                property <duration> stretch-time: 0ms;
+                animate stretch { duration: stretch-time; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                property <length> moved-from: target;
+                property <float> mark: 1;
+                property <duration> mark-time: 0ms;
+                animate mark { duration: mark-time; easing: cubic-bezier(0.34, 1.7, 0.5, 1); }
+                changed target => {
+                    if !Theme.reduce-motion {
+                        stretch-time = 0ms;
+                        stretch = min(abs(target - moved-from) * 0.35, 28px);
+                        stretch-time = 460ms;
+                        stretch = 0;
+                        mark-time = 0ms;
+                        mark = 0;
+                        mark-time = 560ms;
+                        mark = 1;
+                    }
+                    moved-from = target;
+                }
+                property <length> glide: target;
+                animate glide { duration: Theme.long; easing: cubic-bezier(0.34, 1.25, 0.64, 1); }
                 x: inset-left + (side ? 12px : 8px);
                 width: rail-width - (side ? 24px : 16px);
-                y: tab == 1 ? settings-item.y : nav.y + slot * (nav-item-height + 2px);
-                height: nav-item-height;
+                // The stretch trails behind, on the side it came from.
+                y: glide - (glide > target ? 0 : stretch);
+                height: nav-item-height + stretch;
                 border-radius: 10px;
                 background: Theme.raised;
-                animate y { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    width: 3px;
+                    height: max(0, 18px * mark);
+                    border-radius: 1.5px;
+                    background: Theme.accent;
+                    visible: side;
+                }
             }
 
             nav := VerticalLayout {

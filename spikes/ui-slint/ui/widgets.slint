@@ -3,6 +3,55 @@
 
 import { Theme, Ease, Type } from "theme.slint";
 
+
+// The ink of a press: a circle that spreads from where the finger or the
+// pointer went down, and fades once it lifts. Put it inside the element,
+// before its content, and bind it to the element's touch area.
+export component Ripple inherits Rectangle {
+    in property <bool> pressed;
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <color> ink: Theme.text;
+    property <float> spread;
+    property <float> shown;
+    property <duration> spread-time: 0ms;
+    property <duration> shown-time: 0ms;
+    animate spread { duration: spread-time; easing: cubic-bezier(0.2, 0.7, 0.3, 1); }
+    animate shown { duration: shown-time; easing: ease-out; }
+    property <length> reach: sqrt(self.width * self.width / 1px / 1px + self.height * self.height / 1px / 1px) * 1px;
+    property <length> cx: at-x;
+    property <length> cy: at-y;
+    changed pressed => {
+        if pressed && !Theme.reduce-motion {
+            spread-time = 0ms;
+            spread = 0;
+            spread-time = 520ms;
+            spread = 1;
+            shown-time = 60ms;
+            shown = 1;
+        } else {
+            shown-time = Theme.reduce-motion ? 0ms : 420ms;
+            shown = 0;
+        }
+    }
+
+    Rectangle {
+        property <length> r: max(8px, reach * spread);
+        x: cx - r;
+        y: cy - r;
+        width: 2 * r;
+        height: 2 * r;
+        border-radius: r;
+        background: ink.with-alpha(0.16 * shown);
+    }
+}
+
+// How a pressed element gives: it sinks a little, and springs back past its
+// size before it settles.
+export global Press {
+    out property <float> down: 0.95;
+}
+
 export component FilledButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
@@ -18,10 +67,22 @@ export component FilledButton inherits Rectangle {
         : touch.pressed ? container.mix(content, 0.84)
         : touch.has-hover ? container.mix(content, 0.92)
         : container;
+    animate background { duration: Theme.short; }
+    clip: true;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? Press.down : touch.has-hover ? 1.02 : 1;
+    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     accessible-role: button;
     accessible-label: text;
     accessible-enabled: enabled;
     accessible-action-default => { if enabled { clicked(); } }
+
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+        ink: content;
+    }
 
     HorizontalLayout {
         padding-left: 24px;
@@ -53,15 +114,27 @@ export component IconButton inherits Rectangle {
     height: 48px;
     border-radius: 24px;
     background: touch.pressed ? tint.with-alpha(0.12) : touch.has-hover ? tint.with-alpha(0.08) : transparent;
+    animate background { duration: Theme.short; }
+    clip: true;
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { clicked(); }
+
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+        ink: tint;
+    }
 
     Image {
         source: icon;
         width: 24px;
         height: 24px;
         colorize: tint;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: touch.pressed ? 0.86 : touch.has-hover ? 1.08 : 1;
+        animate transform-scale { duration: 280ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     }
 
     touch := TouchArea {
@@ -99,7 +172,7 @@ export component Switch inherits Rectangle {
         y: (parent.height - self.height) / 2;
         border-radius: self.width / 2;
         background: checked ? Theme.s.on-primary : Theme.s.outline;
-        animate x, width { duration: Theme.short; easing: ease-out; }
+        animate x, width { duration: Theme.medium; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     }
 
     touch := TouchArea {
@@ -195,9 +268,18 @@ export component Segmented inherits Rectangle {
     clip: true;
     accessible-role: radio-group;
 
+    // The selection, sliding to the chosen option.
+    if options.length > 0: Rectangle {
+        x: root.width * current / max(1, options.length);
+        width: root.width / max(1, options.length);
+        background: Theme.accent.with-alpha(0.24);
+        animate x { duration: Theme.medium; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
+    }
+
     HorizontalLayout {
         for option[index] in options: Rectangle {
-            background: index == current ? Theme.accent.with-alpha(0.24) : touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
+            background: index != current && touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
+            animate background { duration: Theme.short; }
             accessible-role: radio-button;
             accessible-label: option;
             accessible-checkable: true;
@@ -217,6 +299,9 @@ export component Segmented inherits Rectangle {
                 overflow: elide;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-scale: touch.pressed ? 0.92 : 1;
+                animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
             }
 
             if index > 0: Rectangle {
@@ -308,14 +393,23 @@ export component NavItem inherits Rectangle {
             Rectangle {
                 width: 56px;
                 height: 32px;
-                border-radius: 16px;
-                background: selected ? Theme.s.secondary-container : touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
-                animate background { duration: Theme.short; }
+                // The pill grows out from the middle when chosen.
+                Rectangle {
+                    width: parent.width * (selected ? 1 : 0.4);
+                    height: parent.height;
+                    border-radius: 16px;
+                    background: selected ? Theme.s.secondary-container : touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
+                    animate background { duration: Theme.short; }
+                    animate width { duration: Theme.long; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                }
                 Image {
                     source: icon;
                     width: 24px;
                     height: 24px;
                     colorize: selected ? Theme.s.on-secondary-container : Theme.s.on-surface-variant;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-scale: touch.pressed ? 0.85 : selected ? 1.08 : 1;
+                    animate transform-scale { duration: 320ms; easing: cubic-bezier(0.34, 1.8, 0.5, 1); }
                 }
             }
         }
@@ -442,11 +536,31 @@ export component SideItem inherits Rectangle {
     border-radius: 10px;
     background: touch.has-hover && !selected ? Theme.text.with-alpha(0.05) : transparent;
     animate background { duration: Theme.short; }
+    clip: true;
+    // Chosen: the icon dips, then springs up past its size and settles.
+    property <float> pop: 1;
+    property <duration> pop-time: 0ms;
+    animate pop { duration: pop-time; easing: cubic-bezier(0.34, 1.9, 0.5, 1); }
+    changed selected => {
+        if selected && !Theme.reduce-motion {
+            pop-time = 0ms;
+            pop = 0;
+            pop-time = 520ms;
+            pop = 1;
+        }
+    }
+    property <float> icon-scale: (0.72 + 0.28 * pop) * (touch.pressed ? 0.88 : touch.has-hover ? 1.06 : 1);
     accessible-role: tab;
     accessible-label: label;
     accessible-item-selectable: true;
     accessible-item-selected: selected;
     accessible-action-default => { clicked(); }
+
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+    }
 
     if !narrow: HorizontalLayout {
         padding-left: 12px;
@@ -459,6 +573,9 @@ export component SideItem inherits Rectangle {
             height: 20px;
             colorize: selected ? Theme.text : Theme.text-3;
             animate colorize { duration: Theme.short; }
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: icon-scale;
+            animate transform-scale { duration: 200ms; easing: ease-out; }
         }
         Text {
             text: label;
@@ -487,6 +604,10 @@ export component SideItem inherits Rectangle {
             width: 22px;
             height: 22px;
             colorize: selected ? Theme.text : Theme.text-3;
+            animate colorize { duration: Theme.short; }
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: icon-scale;
+            animate transform-scale { duration: 200ms; easing: ease-out; }
         }
         Text {
             text: label;
@@ -516,9 +637,20 @@ export component QuietButton inherits Rectangle {
     border-color: content.with-alpha(0.22);
     background: touch.pressed ? content.with-alpha(0.12) : touch.has-hover ? content.with-alpha(0.07) : transparent;
     animate background { duration: Theme.short; }
+    clip: true;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? Press.down : touch.has-hover ? 1.02 : 1;
+    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { clicked(); }
+
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+        ink: content;
+    }
 
     HorizontalLayout {
         padding-left: 22px;
@@ -549,6 +681,11 @@ export component Hardcover inherits Rectangle {
     in property <string> title;
     // Raised a little, under the pointer.
     in property <bool> lifted;
+    // Held down: it sinks toward the shelf, then springs back.
+    in property <bool> pressed;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: pressed ? 0.96 : lifted ? 1.025 : 1;
+    animate transform-scale { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     // How much of the pages shows, by the book's width.
     property <length> edge: max(3px, self.width * 0.035);
 
