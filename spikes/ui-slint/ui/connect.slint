@@ -834,6 +834,9 @@ component Tile inherits Rectangle {
     in property <string> note;
     in property <int> order;
     in property <bool> shown;
+    // Side by side, tiles share the row evenly, whatever they say.
+    preferred-width: 100px;
+    horizontal-stretch: 1;
     property <float> in: shown ? 1 : 0;
     animate in {
         duration: Theme.reduce-motion ? 0ms : 560ms;
@@ -1631,7 +1634,6 @@ export component ConnectScreen inherits Rectangle {
         property <float> goal: 50;
         HorizontalLayout {
             spacing: 18px;
-            alignment: start;
             Hardcover {
                 width: 104px;
                 height: 156px;
@@ -1641,6 +1643,7 @@ export component ConnectScreen inherits Rectangle {
                 title: Connect.group.title;
             }
             VerticalLayout {
+                horizontal-stretch: 1;
                 spacing: 6px;
                 alignment: start;
                 Text {
@@ -1953,7 +1956,6 @@ export component ConnectScreen inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 18px;
-            alignment: start;
             Avatar {
                 size: 88px;
                 picture: Connect.person.avatar;
@@ -1962,6 +1964,7 @@ export component ConnectScreen inherits Rectangle {
                 tint: Connect.person.tint;
             }
             VerticalLayout {
+                horizontal-stretch: 1;
                 alignment: center;
                 spacing: 4px;
                 HorizontalLayout {

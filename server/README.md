@@ -20,8 +20,9 @@ It speaks plain HTTP. For anything beyond trying it on one computer, put a
 reverse proxy with HTTPS in front of it (Caddy, nginx). The app accepts
 `http://` only for `localhost` and `127.0.0.1`.
 
-In the app, set the server's address in **Settings → Connect**, or build the
-app with `COLOPHON_CONNECT_URL=https://…` to make it the default.
+In the app, write the server's address under the sign-in form on the
+**Connect** screen, or build the app with `COLOPHON_CONNECT_URL=https://…` to
+make it the default.
 
 ## What it keeps
 
@@ -38,4 +39,4 @@ public.
 The server is licensed under the GNU Affero General Public License,
 version 3 or later (AGPL-3.0-or-later): anyone who runs a modified version
 as a service must offer its source to its users. The Colophon app itself
-stays under GPL-3.0-or-later.
+stays under GPL-3.0-or-later. The full text is in [LICENSE](LICENSE).

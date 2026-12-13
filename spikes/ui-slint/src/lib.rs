@@ -890,7 +890,7 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     let image = Image::from_rgba8_premultiplied(buffer);
     app.set_old_page(app.get_page());
     app.set_page(image);
-    app.set_reader_title(event.title.into());
+    app.set_reader_title(connect::reader_title(event.title).into());
     app.set_reader_location(location_text(lang, event.location, event.shown).into());
     app.set_reader_progress(event.progress);
     if let Some(forward) = event.forward {

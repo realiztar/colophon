@@ -166,7 +166,12 @@ fn work_book(work: &Work) -> BookRef {
 /// The library's books by their Connect key.
 fn library_keys() -> HashMap<String, usize> {
     with_state(|s| {
-        s.books.iter().enumerate().map(|(i, b)| (found::match_key(&b.title, &b.author), i)).collect()
+        let mut keys = HashMap::new();
+        for (i, b) in s.books.iter().enumerate() {
+            // Two copies of a book: the first one added.
+            keys.entry(found::match_key(&b.title, &b.author)).or_insert(i);
+        }
+        keys
     })
     .unwrap_or_default()
 }
@@ -1454,12 +1459,12 @@ fn open_group(app: &App, id: i64) {
 /// "Read with the group": the book opens at the reader's place in the
 /// group's reading, which is its own.
 fn read_group(app: &App) {
-    let Some((id, key, title, place, name)) = with(|c| {
+    let Some((id, key, place)) = with(|c| {
         let id = c.group?;
         let group = c.groups.iter().find(|g| g.id == id)?;
         let me = c.me.as_ref()?.username.clone();
         let place = group.members.iter().find(|m| m.person.username == me).map_or(0.0, |m| m.progress);
-        Some((id, group.book.key.clone(), group.book.title.clone(), place, group.name.clone()))
+        Some((id, group.book.key.clone(), place))
     })
     .flatten() else {
         return;
@@ -1468,7 +1473,20 @@ fn read_group(app: &App) {
     app.global::<Connect>().set_group_open(false);
     with(|c| c.reading_group = Some(id));
     crate::open_reader_as(app, index, Some(place));
-    app.set_reader_title(format!("{title} · {name}").into());
+}
+
+/// The reader's title: the book's, and the group's name while reading
+/// with one.
+pub fn reader_title(title: String) -> String {
+    let group = with(|c| {
+        let id = c.reading_group?;
+        c.groups.iter().find(|g| g.id == id).map(|g| g.name.clone())
+    })
+    .flatten();
+    match group {
+        Some(name) => format!("{title} · {name}"),
+        None => title,
+    }
 }
 
 /// The reader closed. True if it was a group's reading: its place goes to
