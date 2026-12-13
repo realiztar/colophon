@@ -126,7 +126,10 @@ pub fn run(launch: Launch) {
         let on_error = messages.clone();
         PageWorker::spawn(
             move |event| {
-                let _ = on_page.unbounded_send(Message::Page(event));
+                // This app shows pages as they come; it keeps none ahead.
+                if event.ahead.is_none() {
+                    let _ = on_page.unbounded_send(Message::Page(event));
+                }
             },
             move |error| {
                 let _ = on_error.unbounded_send(Message::PageError(error));

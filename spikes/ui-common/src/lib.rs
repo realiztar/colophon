@@ -17,7 +17,32 @@ pub mod report;
 pub mod strings;
 pub mod worker;
 
-pub use colophon_layout::{Settings, font_context};
+pub use colophon_layout::Settings;
+
+/// The fonts the reader offers besides the book's own: Literata, a serif
+/// made for reading on screens, and Atkinson Hyperlegible, a sans made to
+/// tell letters apart. Both under the SIL Open Font License.
+pub const READING_FONTS: [&str; 2] = ["Literata", "Atkinson Hyperlegible"];
+
+/// The system's fonts and the reader's own.
+pub fn font_context() -> blitz_dom::FontContext {
+    let mut fonts = colophon_layout::font_context();
+    colophon_layout::register_fonts(
+        &mut fonts,
+        &[
+            include_bytes!("../../../assets/fonts/reading/Literata-Regular.ttf"),
+            include_bytes!("../../../assets/fonts/reading/Literata-Italic.ttf"),
+            include_bytes!("../../../assets/fonts/reading/Literata-Bold.ttf"),
+            include_bytes!("../../../assets/fonts/reading/Literata-BoldItalic.ttf"),
+            include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Regular.ttf"),
+            include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Italic.ttf"),
+            include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Bold.ttf"),
+            include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-BoldItalic.ttf"),
+        ],
+    );
+    fonts
+}
+
 pub use colophon_theme as theme;
 
 /// The build the app comes from (set by the APK and CI scripts), to tell

@@ -6,6 +6,9 @@ import "../../../assets/fonts/InstrumentSans-Regular.ttf";
 import "../../../assets/fonts/InstrumentSans-Medium.ttf";
 import "../../../assets/fonts/InstrumentSans-SemiBold.ttf";
 import "../../../assets/fonts/InstrumentSerif-Regular.ttf";
+// The reading fonts, for the text panel's samples.
+import "../../../assets/fonts/reading/Literata-Regular.ttf";
+import "../../../assets/fonts/reading/AtkinsonHyperlegible-Regular.ttf";
 
 import { Theme, Type, Scheme, BookItem } from "theme.slint";
 import { NavItem, SideItem, Ribbon, RibbonLoader } from "widgets.slint";
@@ -13,7 +16,7 @@ import { Home } from "home.slint";
 import { Intro } from "intro.slint";
 import { Library } from "library.slint";
 import { Detail } from "detail.slint";
-import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant } from "reader.slint";
+import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf } from "reader.slint";
 import { Settings, Swatch, SettingsSearch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
@@ -22,7 +25,7 @@ import { ConnectScreen } from "connect.slint";
 import { AccountCard, QuietItem, AccountMenu, AccountTab } from "account.slint";
 import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick } from "social.slint";
 
-export { Theme, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
+export { Theme, Leaf, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
 
 export component App inherits Window {
     title: "Colophon";
@@ -96,7 +99,29 @@ export component App inherits Window {
     in-out property <bool> reading;
     in property <image> page;
     in property <image> old-page;
+    // The pages a turn would show, painted ahead: a drag brings them in.
+    in property <image> next-page;
+    in property <image> previous-page;
+    in property <bool> has-next-page;
+    in property <bool> has-previous-page;
     in property <string> reader-title;
+    // The time left, at the reader's own pace.
+    in property <string> reader-time-chapter;
+    in property <string> reader-time-book;
+    // Where the book's parts start, for marks along the progress line.
+    in property <[float]> reader-parts;
+    // The page may have links: taps ask Rust first.
+    in property <bool> reader-links;
+    in property <string> reader-note;
+    in-out property <bool> reader-note-shown;
+    in property <string> reader-jump-label;
+    in-out property <bool> reader-jump-shown;
+    in-out property <bool> reader-chrome: true;
+    callback reader-tapped(float, float, int);
+    callback reader-go-to-note();
+    callback reader-jump-back();
+    pure callback reader-part-at(float) -> string;
+    callback toggle-full-screen();
     in property <string> reader-location;
     in property <float> reader-progress;
     in property <color> paper: #ffffff;
@@ -141,8 +166,10 @@ export component App inherits Window {
     in-out property <float> font-size: 18;
     // 0 tight, 1 normal, 2 loose.
     in-out property <int> line-spacing: 1;
-    // 0 the book's, 1 serif, 2 sans.
-    in-out property <int> reading-font;
+    // 0 the book's, 1 Literata, 2 Atkinson Hyperlegible.
+    in-out property <int> reading-font: 1;
+    // The length of the lines: 0 short, 1 medium, 2 long.
+    in-out property <int> line-length: 1;
     in-out property <bool> justify: true;
     // 0 automatic, 1 one page, 2 two pages.
     in-out property <int> page-layout;
@@ -247,8 +274,12 @@ export component App inherits Window {
     }
     function show-friends() {
         leave-connect-pages();
-        Connect.section = friends-section;
+        Connect.section = part-on(friends-section) ? friends-section : Connect.first-social;
         tab = 6;
+    }
+    // Whether a part of the friends' page is on.
+    function part-on(section: int) -> bool {
+        section == 1 ? Connect.friends-on : section == 2 ? Connect.activity-on : Connect.together-on
     }
     function show-statistics() {
         leave-connect-pages();
@@ -398,12 +429,14 @@ export component App inherits Window {
         reader-closed();
     }
 
-    // A page turn: 0 to 1, a slide or nothing.
+    // A page turn: 0 to 1.
     property <float> turn: 1;
     property <duration> turn-duration: 0ms;
-    // Quick to lift, slow to settle, as paper does.
-    animate turn { duration: turn-duration; easing: cubic-bezier(0.3, 0.05, 0.2, 1); }
+    // Off at once, then settling, as a page let go of.
+    animate turn { duration: turn-duration; easing: cubic-bezier(0.25, 0.8, 0.25, 1); }
     property <int> direction: 1;
+    // Where the next turn starts: a drag let go halfway goes on from there.
+    property <float> turn-from;
 
     out property <length> page-width: reader.page-width;
     out property <length> page-height: reader.page-height;
@@ -472,11 +505,14 @@ export component App inherits Window {
     public function start-turn(forward: bool) {
         direction = forward ? 1 : -1;
         turn-duration = 0ms;
-        turn = 0;
-        turn-duration = Theme.reduce-motion || page-turn == 1 ? 0ms
+        turn = turn-from;
+        turn-from = 0;
+        // A slide is quick, and quicker still from a drag let go; a leaf
+        // takes its time. The curl draws itself.
+        turn-duration = Theme.reduce-motion || page-turn == 1 || page-turn == 2 ? 0ms
+            : page-turn == 0 ? max(140ms, (reader.desk ? 280ms : 320ms) * (1 - turn))
             : reader.spread ? 560ms
-            : page-turn == 0 ? 460ms
-            : 0ms;
+            : 460ms;
         turn = 1;
     }
 
@@ -500,6 +536,8 @@ export component App inherits Window {
             account-menu = false;
         } else if shrinking {
             // On its way back to the shelf already.
+        } else if reading && reader-note-shown {
+            reader-note-shown = false;
         } else if reading && reader-panel != 0 {
             reader-panel = 0;
         } else if reading {
@@ -535,13 +573,66 @@ export component App inherits Window {
             if event.text == Key.Back || event.text == Key.Escape {
                 return go-back() ? EventResult.accept : EventResult.reject;
             }
-            if reading {
-                if event.text == Key.RightArrow || event.text == Key.PageDown || event.text == " " {
+            if reading && event.text == Key.F11 {
+                toggle-full-screen();
+                return accept;
+            }
+            // In a panel, the keys are the panel's: its field, its list.
+            if reading && reader-panel == 0 {
+                if event.modifiers.control {
+                    if event.text == "f" || event.text == "F" {
+                        reader-panel = 2;
+                        return accept;
+                    }
+                    if event.text == "t" || event.text == "T" {
+                        reader-panel = 1;
+                        return accept;
+                    }
+                    if event.text == "d" || event.text == "D" {
+                        reader-toggle-bookmark();
+                        return accept;
+                    }
+                    if event.text == "+" || event.text == "=" {
+                        font-size = min(32, font-size + 1);
+                        reading-changed();
+                        return accept;
+                    }
+                    if event.text == "-" {
+                        font-size = max(12, font-size - 1);
+                        reading-changed();
+                        return accept;
+                    }
+                    if event.text == "0" {
+                        font-size = 18;
+                        reading-changed();
+                        return accept;
+                    }
+                    return reject;
+                }
+                if event.modifiers.alt && event.text == Key.LeftArrow {
+                    if reader-jump-shown {
+                        reader-jump-back();
+                    }
+                    return accept;
+                }
+                if event.text == Key.RightArrow || event.text == Key.DownArrow || event.text == Key.PageDown
+                    || (event.text == " " && !event.modifiers.shift) {
+                    reader-chrome = false;
                     turn-page(1);
                     return accept;
                 }
-                if event.text == Key.LeftArrow || event.text == Key.PageUp {
+                if event.text == Key.LeftArrow || event.text == Key.UpArrow || event.text == Key.PageUp
+                    || event.text == " " {
+                    reader-chrome = false;
                     turn-page(-1);
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    reader-seek(0);
+                    return accept;
+                }
+                if event.text == Key.Return {
+                    reader-chrome = !reader-chrome;
                     return accept;
                 }
             }
@@ -749,7 +840,7 @@ export component App inherits Window {
             // statistics, and the card with their picture, which opens to
             // their profile and the settings.
             property <length> corner-top: Connect.signed-in ? stats-item.y : card.y;
-            if Connect.signed-in: friends-item := QuietItem {
+            if Connect.signed-in && Connect.any-social: friends-item := QuietItem {
                 x: inset-left + (side ? 12px : 8px);
                 y: stats-item.y - self.height - 2px;
                 width: rail-width - (side ? 24px : 16px);
@@ -887,6 +978,7 @@ export component App inherits Window {
                 font-size <=> root.font-size;
                 swatch-names: root.swatch-names;
                 line-spacing <=> root.line-spacing;
+                line-length <=> root.line-length;
                 reading-font <=> root.reading-font;
                 justify <=> root.justify;
                 page-layout <=> root.page-layout;
@@ -1088,6 +1180,21 @@ export component App inherits Window {
             opacity: grow < 1 ? clamp((grow - 0.8) / 0.2, 0, 1) : 1;
             page: root.page;
             old-page: root.old-page;
+            next-page: root.next-page;
+            previous-page: root.previous-page;
+            has-next-page: root.has-next-page;
+            has-previous-page: root.has-previous-page;
+            turn-from <=> root.turn-from;
+            time-chapter: root.reader-time-chapter;
+            time-book: root.reader-time-book;
+            parts: root.reader-parts;
+            links: root.reader-links;
+            note: root.reader-note;
+            note-shown <=> root.reader-note-shown;
+            jump-label: root.reader-jump-label;
+            jump-shown <=> root.reader-jump-shown;
+            chrome <=> root.reader-chrome;
+            measure <=> root.line-length;
             curl: root.reader-curl;
             curling: root.reader-curling;
             turn: root.turn;
@@ -1123,6 +1230,10 @@ export component App inherits Window {
                 go-back();
             }
             turn-page(step) => { root.turn-page(step); }
+            tapped(x, y, side) => { root.reader-tapped(x, y, side); }
+            go-to-note => { root.reader-go-to-note(); }
+            jump-back => { root.reader-jump-back(); }
+            part-at(at) => { return root.reader-part-at(at); }
             seek(at) => { root.reader-seek(at); }
             go-to-contents(index) => { root.reader-go-to-contents(index); }
             go-to-bookmark(index) => { root.reader-go-to-bookmark(index); }

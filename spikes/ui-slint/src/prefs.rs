@@ -44,9 +44,16 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("justify", app.get_justify().to_string()),
         ("two-pages", (app.get_page_layout() == 1).to_string()),
         ("page-turn", app.get_page_turn().to_string()),
+        ("line-length", app.get_line_length().to_string()),
         ("shelf-style", app.get_shelf_style().to_string()),
         ("discover", app.get_discover_enabled().to_string()),
         ("connect-server", app.global::<Connect>().get_server().trim().to_string()),
+        ("connect-sync-progress", app.global::<Connect>().get_sync_progress().to_string()),
+        ("connect-sync-time", app.global::<Connect>().get_sync_time().to_string()),
+        ("connect-social", app.global::<Connect>().get_social().to_string()),
+        ("connect-friends", app.global::<Connect>().get_friends_on().to_string()),
+        ("connect-activity", app.global::<Connect>().get_activity_on().to_string()),
+        ("connect-together", app.global::<Connect>().get_together_on().to_string()),
     ])
 }
 
@@ -95,10 +102,19 @@ pub fn load(app: &App, dir: &Path) -> Option<i32> {
             // "pages" once meant 0 automatic, 1 one, 2 two: one page is the
             // default now, and two pages a choice of their own.
             "two-pages" => bool().into_iter().for_each(|v| app.set_page_layout(i32::from(v))),
-            "page-turn" => int().into_iter().for_each(|v| app.set_page_turn(v.clamp(0, 2))),
+            "page-turn" => int().into_iter().for_each(|v| app.set_page_turn(v.clamp(0, 3))),
+            "line-length" => int().into_iter().for_each(|v| app.set_line_length(v.clamp(0, 2))),
             "shelf-style" => int().into_iter().for_each(|v| app.set_shelf_style(v.clamp(0, 2))),
             "discover" => bool().into_iter().for_each(|v| app.set_discover_enabled(v)),
             "connect-server" => app.global::<Connect>().set_server(value.into()),
+            "connect-sync-progress" => {
+                bool().into_iter().for_each(|v| app.global::<Connect>().set_sync_progress(v))
+            }
+            "connect-sync-time" => bool().into_iter().for_each(|v| app.global::<Connect>().set_sync_time(v)),
+            "connect-social" => bool().into_iter().for_each(|v| app.global::<Connect>().set_social(v)),
+            "connect-friends" => bool().into_iter().for_each(|v| app.global::<Connect>().set_friends_on(v)),
+            "connect-activity" => bool().into_iter().for_each(|v| app.global::<Connect>().set_activity_on(v)),
+            "connect-together" => bool().into_iter().for_each(|v| app.global::<Connect>().set_together_on(v)),
             _ => {}
         }
     }

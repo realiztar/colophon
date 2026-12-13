@@ -144,6 +144,37 @@ impl Book {
             .map_err(|e| Error::Xml { path: self.spine()[index].path.clone(), message: e.to_string() })
     }
 
+    /// Plain text of the element with id `id` in spine item `index`: a note,
+    /// say. When the element holds no text (an empty anchor before the
+    /// note), the text of the block around it.
+    pub fn text_of_id(&self, index: usize, id: &str) -> Result<Option<String>> {
+        let source = self.document(index)?;
+        let source = roxml::xml_compatible(&source);
+        let doc = roxml::parse(&source)
+            .map_err(|e| Error::Xml { path: self.spine()[index].path.clone(), message: e.to_string() })?;
+        let Some(mut node) = doc
+            .descendants()
+            .find(|n| n.is_element() && n.attributes().any(|a| a.name() == "id" && a.value() == id))
+        else {
+            return Ok(None);
+        };
+        loop {
+            let mut out = String::new();
+            collect(node, false, &mut out);
+            let text: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            // Without the arrow back to the text that notes often end with.
+            let text =
+                text.join("\n").trim_matches(['↩', '↑', '⤴', '\u{fe0e}', '\u{fe0f}', ' ', '\n']).to_string();
+            if text.chars().filter(|c| c.is_alphanumeric()).count() > 3 {
+                return Ok(Some(text));
+            }
+            match node.parent_element() {
+                Some(parent) if !parent.has_tag_name("body") => node = parent,
+                _ => return Ok((!text.is_empty()).then_some(text)),
+            }
+        }
+    }
+
     /// Text size of every spine item, in reading order. Documents that fail to
     /// parse count as empty (and are reported in the log).
     pub fn text_stats(&self) -> Vec<TextStats> {

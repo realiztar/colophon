@@ -45,6 +45,17 @@ pub struct Timings {
     pub paginate: Duration,
 }
 
+/// A link of a page, as [`Chapter::link_at`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// Where it leads, as the book writes it: relative to its document.
+    pub href: String,
+    /// The book marks it as a note reference (`epub:type="noteref"`).
+    pub note: bool,
+    /// Its text, like "12" or "*".
+    pub text: String,
+}
+
 /// A content document laid out in pages.
 pub struct Chapter {
     doc: HtmlDocument,
@@ -345,6 +356,60 @@ impl Chapter {
             stack.extend(node.children.iter().rev().copied());
         }
         None
+    }
+
+    /// The link under a point of page `index`, given in CSS px from the
+    /// page's top left corner, margins included: where it leads as the book
+    /// writes it, and whether the book marks it as a note reference.
+    pub fn link_at(&self, index: usize, x: f32, y: f32) -> Option<Link> {
+        let page = self.pages.get(index)?;
+        let s = &self.settings;
+        let (x, y) = (x - s.margin_left, page.top + (y - s.margin_top));
+        if y < page.top || y >= page.bottom || x < 0.0 || x > s.page_width {
+            return None;
+        }
+        let hit = self.doc.hit(x, y)?;
+        let mut node = Some(hit.node_id);
+        while let Some(id) = node {
+            let current = self.doc.get_node(id)?;
+            if let Some(element) = current.element_data()
+                && &*element.name.local == "a"
+                && let Some(href) = element.attr(blitz_dom::local_name!("href"))
+            {
+                // `epub:type="noteref"`, with or without its namespace.
+                let note = element.attrs.iter().any(|a| {
+                    a.name.local.ends_with("type") && a.value.split_whitespace().any(|t| t == "noteref")
+                });
+                let text = current.text_content().trim().to_string();
+                return Some(Link { href: href.to_string(), note, text });
+            }
+            node = current.parent;
+        }
+        None
+    }
+
+    /// Whether page `index` may have a link on it: a block with a line on
+    /// the page holds one.
+    pub fn has_links(&self, index: usize) -> bool {
+        let Some(page) = self.pages.get(index) else { return false };
+        let mut seen = Vec::new();
+        for (atom, source) in self.atoms.iter().zip(&self.sources) {
+            if atom.top < page.top - 0.5 || atom.top >= page.bottom || seen.contains(&source.node) {
+                continue;
+            }
+            seen.push(source.node);
+            let mut stack = vec![source.node];
+            while let Some(id) = stack.pop() {
+                let Some(node) = self.doc.get_node(id) else { continue };
+                if node.element_data().is_some_and(|e| {
+                    &*e.name.local == "a" && e.attr(blitz_dom::local_name!("href")).is_some()
+                }) {
+                    return true;
+                }
+                stack.extend(node.children.iter().copied());
+            }
+        }
+        false
     }
 
     /// The text of page `index`, a line per line of the page, without the

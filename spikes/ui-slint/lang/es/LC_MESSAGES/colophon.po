@@ -989,3 +989,72 @@ msgstr "Todavía sin sincronizar"
 
 msgid "Syncing…"
 msgstr "Sincronizando…"
+
+msgid "Text and page"
+msgstr "Texto y página"
+
+msgid "Line length"
+msgstr "Largo de línea"
+
+msgid "Short"
+msgstr "Corta"
+
+msgid "Medium"
+msgstr "Media"
+
+msgid "Long"
+msgstr "Larga"
+
+msgid "Alignment"
+msgstr "Alineación"
+
+msgid "Left"
+msgstr "Izquierda"
+
+msgid "Justified"
+msgstr "Justificado"
+
+msgid "Two side by side"
+msgstr "Dos, lado a lado"
+
+msgid "Leaf"
+msgstr "Hoja"
+
+msgid "Go to the note"
+msgstr "Ir a la nota"
+
+msgid "Colophon Connect keeps your reading the same on all your devices, and, if you want, lets you read with friends. Turn on only what you want: with the social side off, it just syncs."
+msgstr "Colophon Connect mantiene tu lectura igual en todos tus dispositivos y, si querés, te deja leer con amigos. Activá solo lo que quieras: sin la parte social, solo sincroniza."
+
+msgid "Sync"
+msgstr "Sincronización"
+
+msgid "Reading progress"
+msgstr "Progreso de lectura"
+
+msgid "Where you left each book, the same on all your devices."
+msgstr "Dónde dejaste cada libro, igual en todos tus dispositivos."
+
+msgid "Reading time"
+msgstr "Tiempo de lectura"
+
+msgid "The minutes you read each day, for your statistics on every device."
+msgstr "Los minutos que leés cada día, para tus estadísticas en todos tus dispositivos."
+
+msgid "Social features"
+msgstr "Funciones sociales"
+
+msgid "Off, Connect only syncs: no friends, activity or reading together, and Colophon asks the server for none of it."
+msgstr "Apagadas, Connect solo sincroniza: sin amigos, actividad ni lectura en grupo, y Colophon no le pide nada de eso al servidor."
+
+msgid "Find readers, add friends and see their favorites."
+msgstr "Encontrá lectores, sumá amigos y mirá sus favoritos."
+
+msgid "What your friends start, finish and rate."
+msgstr "Lo que tus amigos empiezan, terminan y califican."
+
+msgid "Read a book with friends, toward a goal you share."
+msgstr "Leé un libro con amigos, hacia una meta compartida."
+
+msgid "Shorter lines are easier to follow on a wide window."
+msgstr "Las líneas cortas se siguen mejor en una ventana ancha."

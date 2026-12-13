@@ -7,6 +7,22 @@ import { IconButton, Segmented, Switch } from "widgets.slint";
 import { Swatch } from "settings.slint";
 import { ChatLine } from "assistant.slint";
 
+// The reader's colors, from the reading theme: the panels and bars take
+// the page's paper and ink, so a sepia page gets sepia panels.
+export global Leaf {
+    in-out property <color> paper: #f6f2ea;
+    in-out property <color> ink: #1f1c17;
+    in-out property <bool> dark;
+    out property <color> card: dark ? paper.mix(#ffffff, 0.9) : paper.mix(#ffffff, 0.42);
+    out property <color> raised: dark ? paper.mix(#ffffff, 0.82) : paper.mix(ink, 0.92);
+    out property <color> line: ink.with-alpha(0.1);
+    out property <color> text: ink;
+    out property <color> text-2: ink.with-alpha(0.68);
+    out property <color> text-3: ink.with-alpha(0.48);
+    out property <color> accent: Theme.ribbon;
+    out property <color> on-accent: #1a1408;
+}
+
 export struct ContentsEntry {
     label: string,
     // 0 for the top level.
@@ -34,12 +50,14 @@ export component Panel inherits Rectangle {
     in property <string> title;
     callback close();
 
-    background: Theme.card;
-    border-radius: 18px;
+    background: Leaf.card;
+    border-radius: 24px;
+    border-width: 1px;
+    border-color: Leaf.line;
     clip: true;
-    drop-shadow-color: #00000070;
-    drop-shadow-blur: 30px;
-    drop-shadow-offset-y: 10px;
+    drop-shadow-color: #00000048;
+    drop-shadow-blur: 36px;
+    drop-shadow-offset-y: 14px;
 
     VerticalLayout {
         padding-top: 12px;
@@ -50,15 +68,15 @@ export component Panel inherits Rectangle {
             Text {
                 text: title;
                 font-family: Type.serif;
-                font-size: 26px;
-                color: Theme.text;
+                font-size: 30px;
+                color: Leaf.text;
                 vertical-alignment: center;
                 overflow: elide;
             }
             IconButton {
                 icon: @image-url("icons/close.svg");
                 label: @tr("Close");
-                tint: Theme.text-2;
+                tint: Leaf.text-2;
                 clicked => { close(); }
             }
         }
@@ -72,7 +90,7 @@ component ListRow inherits Rectangle {
     callback clicked;
 
     border-radius: 10px;
-    background: current ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+    background: current ? Leaf.accent.with-alpha(0.14) : touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
     accessible-role: button;
     accessible-action-default => { clicked(); }
 
@@ -100,12 +118,14 @@ export component ContentsPanel inherits Panel {
         Segmented {
             options: [@tr("Contents"), @tr("Bookmarks")];
             current <=> root.section;
+            ink: Leaf.text;
+            ground: Leaf.card;
         }
     }
 
     if section == 0 && contents.length == 0: Text {
         text: @tr("This book has no table of contents.");
-        color: Theme.text-2;
+        color: Leaf.text-2;
         font-size: 14px;
         wrap: word-wrap;
         horizontal-alignment: center;
@@ -113,7 +133,7 @@ export component ContentsPanel inherits Panel {
     }
 
     if section == 0 && contents.length > 0: Flickable {
-        viewport-height: list.preferred-height;
+        content-height: list.preferred-height;
         list := VerticalLayout {
             padding-left: 8px;
             padding-right: 8px;
@@ -127,14 +147,14 @@ export component ContentsPanel inherits Panel {
                     width: 3px;
                     height: parent.height - 16px;
                     border-radius: 1.5px;
-                    background: Theme.accent;
+                    background: Leaf.accent;
                     visible: entry.current;
                 }
                 label := Text {
                     x: 14px + min(entry.depth, 4) * 16px;
                     width: parent.width - self.x - 12px;
                     text: entry.label;
-                    color: entry.current ? Theme.text : entry.depth == 0 ? Theme.text : Theme.text-2;
+                    color: entry.current ? Leaf.text : entry.depth == 0 ? Leaf.text : Leaf.text-2;
                     font-size: entry.depth == 0 ? 15px : 14px;
                     font-weight: entry.current ? 600 : 400;
                     wrap: word-wrap;
@@ -150,14 +170,14 @@ export component ContentsPanel inherits Panel {
         alignment: start;
         Text {
             text: @tr("No bookmarks yet");
-            color: Theme.text;
+            color: Leaf.text;
             font-size: 16px;
             font-weight: 600;
             horizontal-alignment: center;
         }
         Text {
             text: @tr("Tap the ribbon at the top to keep a page, and find it here.");
-            color: Theme.text-2;
+            color: Leaf.text-2;
             font-size: 14px;
             wrap: word-wrap;
             horizontal-alignment: center;
@@ -165,7 +185,7 @@ export component ContentsPanel inherits Panel {
     }
 
     if section == 1 && bookmarks.length > 0: Flickable {
-        viewport-height: marks.preferred-height;
+        content-height: marks.preferred-height;
         marks := VerticalLayout {
             padding-left: 8px;
             padding-right: 8px;
@@ -183,21 +203,21 @@ export component ContentsPanel inherits Panel {
                         spacing: 8px;
                         Text {
                             text: mark.chapter;
-                            color: Theme.text;
+                            color: Leaf.text;
                             font-size: 14px;
                             font-weight: 600;
                             overflow: elide;
                         }
                         Text {
                             text: mark.where;
-                            color: Theme.accent;
+                            color: Leaf.accent;
                             font-size: 13px;
                             horizontal-stretch: 0;
                         }
                     }
                     Text {
                         text: mark.snippet;
-                        color: Theme.text-2;
+                        color: Leaf.text-2;
                         font-size: 13px;
                         wrap: word-wrap;
                         overflow: elide;
@@ -209,7 +229,7 @@ export component ContentsPanel inherits Panel {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/close.svg");
                     label: @tr("Remove bookmark");
-                    tint: Theme.text-3;
+                    tint: Leaf.text-3;
                     clicked => { remove-bookmark(index); }
                 }
             }
@@ -240,21 +260,21 @@ export component SearchPanel inherits Panel {
         Rectangle {
             height: 44px;
             border-radius: 22px;
-            background: Theme.raised;
+            background: Leaf.raised;
             border-width: input.has-focus ? 2px : 0;
-            border-color: Theme.accent;
+            border-color: Leaf.accent;
             Image {
                 x: 14px;
                 width: 20px;
                 height: 20px;
                 source: @image-url("icons/search.svg");
-                colorize: Theme.text-3;
+                colorize: Leaf.text-3;
             }
             Text {
                 x: 44px;
                 width: parent.width - 60px;
                 text: @tr("Words in this book");
-                color: Theme.text-3;
+                color: Leaf.text-3;
                 font-size: 15px;
                 vertical-alignment: center;
                 visible: input.text == "";
@@ -263,33 +283,36 @@ export component SearchPanel inherits Panel {
                 x: 44px;
                 width: parent.width - 60px;
                 single-line: true;
-                color: Theme.text;
+                color: Leaf.text;
                 font-size: 15px;
                 vertical-alignment: center;
-                selection-background-color: Theme.accent.with-alpha(0.3);
+                selection-background-color: Leaf.accent.with-alpha(0.3);
                 accessible-label: @tr("Search");
                 accepted => { search(self.text); }
             }
         }
     }
 
-    Text {
-        height: 28px;
-        x: 20px;
-        text: searching ? @tr("Looking…")
-            : searched == "" ? @tr("Press Enter to search the whole book.")
-            : hits.length == 0 ? @tr("Nothing found for “{}”.", searched)
-            : hits.length >= 300 ? @tr("The first 300 places with “{}”.", searched)
-            : @tr("{} places with “{}”.", hits.length, searched);
-        color: Theme.text-2;
-        font-size: 13px;
-        vertical-alignment: center;
-        horizontal-alignment: left;
-        overflow: elide;
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        Text {
+            height: 28px;
+            text: searching ? @tr("Looking…")
+                : searched == "" ? @tr("Press Enter to search the whole book.")
+                : hits.length == 0 ? @tr("Nothing found for “{}”.", searched)
+                : hits.length >= 300 ? @tr("The first 300 places with “{}”.", searched)
+                : @tr("{} places with “{}”.", hits.length, searched);
+            color: Leaf.text-2;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-alignment: left;
+            overflow: elide;
+        }
     }
 
     Flickable {
-        viewport-height: found.preferred-height;
+        content-height: found.preferred-height;
         found := VerticalLayout {
             padding-left: 8px;
             padding-right: 8px;
@@ -305,19 +328,19 @@ export component SearchPanel inherits Panel {
                     spacing: 4px;
                     Text {
                         text: hit.chapter;
-                        color: Theme.text-3;
+                        color: Leaf.text-3;
                         font-size: 12px;
                         overflow: elide;
                     }
                     Text {
                         text: "…" + hit.before + hit.matched + hit.after + "…";
-                        color: Theme.text-2;
+                        color: Leaf.text-2;
                         font-size: 14px;
                         wrap: word-wrap;
                     }
                     Text {
                         text: hit.matched;
-                        color: Theme.accent;
+                        color: Leaf.accent;
                         font-size: 12px;
                         font-weight: 600;
                         overflow: elide;
@@ -331,11 +354,11 @@ export component SearchPanel inherits Panel {
 // A labelled line of the text panel.
 component Choice inherits VerticalLayout {
     in property <string> label;
-    spacing: 8px;
+    spacing: 10px;
     Text {
         text: label;
-        color: Theme.text-2;
-        font-size: 13px;
+        color: Leaf.text-3;
+        font-size: 12px;
         font-weight: 600;
     }
     @children
@@ -347,11 +370,14 @@ component Step inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     callback clicked;
-    width: 44px;
-    height: 44px;
-    border-radius: 22px;
-    background: touch.pressed ? Theme.text.with-alpha(0.16) : touch.has-hover ? Theme.text.with-alpha(0.1) : Theme.raised;
+    width: 46px;
+    height: 46px;
+    border-radius: 23px;
+    background: touch.pressed ? Leaf.text.with-alpha(0.16) : touch.has-hover ? Leaf.text.with-alpha(0.1) : Leaf.raised;
     opacity: enabled ? 1 : 0.4;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? 0.9 : 1;
+    animate transform-scale { duration: 240ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { if enabled { clicked(); } }
@@ -359,15 +385,58 @@ component Step inherits Rectangle {
         source: icon;
         width: 20px;
         height: 20px;
-        colorize: Theme.text;
+        colorize: Leaf.text;
     }
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// How the text looks: size, colors, spacing, font, and how pages show.
+// A font to read in, shown in its own letters.
+component FontCard inherits Rectangle {
+    in property <string> name;
+    in property <string> family;
+    in property <bool> chosen;
+    callback clicked;
+    height: 84px;
+    border-radius: 18px;
+    background: chosen ? Leaf.raised : touch.has-hover ? Leaf.text.with-alpha(0.05) : transparent;
+    border-width: chosen ? 2px : 1px;
+    border-color: chosen ? Leaf.accent : Leaf.line;
+    animate background, border-color { duration: Theme.short; }
+    accessible-role: radio-button;
+    accessible-label: name;
+    accessible-checkable: true;
+    accessible-checked: chosen;
+    accessible-action-default => { clicked(); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: "Aa";
+            font-family: family;
+            font-size: 28px;
+            color: Leaf.text;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: name;
+            font-size: 11.5px;
+            color: chosen ? Leaf.text : Leaf.text-2;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// How the text looks: colors, size, font, spacing, the line's length,
+// and how pages show and turn. The page behind changes as you choose.
 export component TextPanel inherits Panel {
     in property <[Swatch]> swatches;
     in property <[string]> swatch-names;
@@ -379,26 +448,73 @@ export component TextPanel inherits Panel {
     in-out property <int> line-spacing;
     in-out property <int> font;
     in-out property <bool> justify;
+    in-out property <int> measure;
     in-out property <int> layout;
+    // 0 a slide, 1 none, 2 a curl, 3 a leaf turning on the spine.
     in-out property <int> page-turn;
     callback changed-look();
 
-    title: @tr("Text");
+    title: @tr("Text and page");
 
     Flickable {
-        viewport-height: choices.preferred-height;
+        content-height: choices.preferred-height;
         choices := VerticalLayout {
             padding-left: 20px;
             padding-right: 20px;
             padding-top: 4px;
-            padding-bottom: 20px;
-            spacing: 20px;
+            padding-bottom: 24px;
+            spacing: 22px;
+
+            // The page's colors, as small pages.
+            HorizontalLayout {
+                spacing: 8px;
+                for swatch[index] in swatches: VerticalLayout {
+                    spacing: 6px;
+                    Rectangle {
+                        height: 58px;
+                        border-radius: 16px;
+                        background: swatch.paper;
+                        border-width: index == reading-theme ? 2.5px : 1px;
+                        border-color: index == reading-theme ? Leaf.accent : Leaf.line;
+                        drop-shadow-color: index == reading-theme ? Leaf.accent.with-alpha(0.35) : transparent;
+                        drop-shadow-blur: 12px;
+                        animate border-color, drop-shadow-color { duration: Theme.short; }
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale: swatch-touch.pressed ? 0.94 : index == reading-theme ? 1.04 : 1;
+                        animate transform-scale { duration: 280ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                        accessible-role: radio-button;
+                        accessible-label: swatch-names[index];
+                        accessible-checkable: true;
+                        accessible-checked: index == reading-theme;
+                        accessible-action-default => { reading-theme = index; changed-look(); }
+                        Text {
+                            text: "Aa";
+                            color: swatch.ink;
+                            font-family: "Literata";
+                            font-size: 20px;
+                        }
+                        swatch-touch := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => {
+                                reading-theme = index;
+                                changed-look();
+                            }
+                        }
+                    }
+                    Text {
+                        text: swatch-names[index];
+                        color: index == reading-theme ? Leaf.text : Leaf.text-3;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
 
             Choice {
                 label: @tr("Size");
                 HorizontalLayout {
                     spacing: 12px;
-                    alignment: start;
                     Step {
                         icon: @image-url("icons/minus.svg");
                         label: @tr("Smaller text");
@@ -408,14 +524,56 @@ export component TextPanel inherits Panel {
                             changed-look();
                         }
                     }
-                    Text {
-                        width: 72px;
-                        text: round(font-size) + " px";
-                        color: Theme.text;
-                        font-size: 16px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    Rectangle {
+                        height: 46px;
+                        border-radius: 23px;
+                        background: Leaf.text.with-alpha(0.05);
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 10px;
+                            Text {
+                                text: "A";
+                                font-family: "Literata";
+                                font-size: 13px;
+                                color: Leaf.text-3;
+                                vertical-alignment: center;
+                            }
+                            // How far between the smallest and the largest.
+                            Rectangle {
+                                width: 96px;
+                                Rectangle {
+                                    y: (parent.height - 4px) / 2;
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: Leaf.text.with-alpha(0.12);
+                                }
+                                Rectangle {
+                                    x: 0;
+                                    y: (parent.height - 4px) / 2;
+                                    width: parent.width * (font-size - 12) / 20;
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: Leaf.accent;
+                                    animate width { duration: Theme.short; }
+                                }
+                            }
+                            Text {
+                                text: "A";
+                                font-family: "Literata";
+                                font-size: 21px;
+                                color: Leaf.text-2;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: round(font-size);
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Leaf.text;
+                                vertical-alignment: center;
+                                min-width: 24px;
+                                horizontal-alignment: right;
+                            }
+                        }
                     }
                     Step {
                         icon: @image-url("icons/plus.svg");
@@ -430,44 +588,26 @@ export component TextPanel inherits Panel {
             }
 
             Choice {
-                label: @tr("Page color");
+                label: @tr("Font");
                 HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    for swatch[index] in swatches: VerticalLayout {
-                        spacing: 6px;
-                        Rectangle {
-                            width: 48px;
-                            height: 48px;
-                            border-radius: 24px;
-                            background: swatch.paper;
-                            border-width: index == reading-theme ? 3px : 1px;
-                            border-color: index == reading-theme ? Theme.accent : Theme.text.with-alpha(0.2);
-                            accessible-role: radio-button;
-                            accessible-label: swatch-names[index];
-                            accessible-checkable: true;
-                            accessible-checked: index == reading-theme;
-                            Text {
-                                text: "Aa";
-                                color: swatch.ink;
-                                font-family: Type.serif;
-                                font-size: 18px;
-                            }
-                            TouchArea {
-                                clicked => {
-                                    reading-theme = index;
-                                    changed-look();
-                                }
-                            }
-                        }
-                        Text {
-                            width: 48px;
-                            text: swatch-names[index];
-                            color: index == reading-theme ? Theme.text : Theme.text-3;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            overflow: elide;
-                        }
+                    spacing: 8px;
+                    FontCard {
+                        name: @tr("The book's");
+                        family: Type.serif;
+                        chosen: font == 0;
+                        clicked => { font = 0; changed-look(); }
+                    }
+                    FontCard {
+                        name: "Literata";
+                        family: "Literata";
+                        chosen: font == 1;
+                        clicked => { font = 1; changed-look(); }
+                    }
+                    FontCard {
+                        name: "Atkinson";
+                        family: "Atkinson Hyperlegible";
+                        chosen: font == 2;
+                        clicked => { font = 2; changed-look(); }
                     }
                 }
             }
@@ -477,47 +617,44 @@ export component TextPanel inherits Panel {
                 Segmented {
                     options: [@tr("Tight"), @tr("Normal"), @tr("Loose")];
                     current <=> root.line-spacing;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
                     selected => { changed-look(); }
                 }
             }
 
             Choice {
-                label: @tr("Font");
+                label: @tr("Line length");
                 Segmented {
-                    options: [@tr("The book's"), @tr("Serif"), @tr("Sans")];
-                    current <=> root.font;
+                    options: [@tr("Short"), @tr("Medium"), @tr("Long")];
+                    current <=> root.measure;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
                     selected => { changed-look(); }
                 }
             }
 
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    alignment: center;
-                    Text {
-                        text: @tr("Justified text");
-                        color: Theme.text;
-                        font-size: 15px;
+            Choice {
+                label: @tr("Alignment");
+                Segmented {
+                    options: [@tr("Left"), @tr("Justified")];
+                    current: justify ? 1 : 0;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected(index) => {
+                        justify = index == 1;
+                        changed-look();
                     }
-                    Text {
-                        text: @tr("Lines end even on both sides, with hyphens.");
-                        color: Theme.text-3;
-                        font-size: 12px;
-                        wrap: word-wrap;
-                    }
-                }
-                Switch {
-                    label: @tr("Justified text");
-                    checked <=> root.justify;
-                    toggled => { changed-look(); }
                 }
             }
 
             if desk: Choice {
                 label: @tr("Pages");
                 Segmented {
-                    options: [@tr("One"), @tr("Two")];
+                    options: [@tr("One"), @tr("Two side by side")];
                     current <=> root.layout;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
                     selected => { changed-look(); }
                 }
             }
@@ -525,10 +662,16 @@ export component TextPanel inherits Panel {
             Choice {
                 label: @tr("Turning pages");
                 Segmented {
-                    // 0 animated, 1 none, 2 a curl where there is one.
-                    options: curl-available ? [@tr("Animated"), @tr("None"), @tr("Curl")] : [@tr("Animated"), @tr("None")];
-                    current <=> root.page-turn;
-                    selected => { changed-look(); }
+                    options: curl-available
+                        ? [@tr("Slide"), @tr("Leaf"), @tr("Curl"), @tr("None")]
+                        : [@tr("Slide"), @tr("Leaf"), @tr("None")];
+                    current: page-turn == 0 ? 0 : page-turn == 3 ? 1 : page-turn == 2 && curl-available ? 2 : curl-available ? 3 : 2;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected(index) => {
+                        page-turn = curl-available ? [0, 3, 2, 1][index] : [0, 3, 1][index];
+                        changed-look();
+                    }
                 }
             }
         }
@@ -545,21 +688,21 @@ component Field inherits VerticalLayout {
     spacing: 6px;
     Text {
         text: label;
-        color: Theme.text-2;
+        color: Leaf.text-2;
         font-size: 13px;
         font-weight: 600;
     }
     Rectangle {
         height: 42px;
         border-radius: 10px;
-        background: Theme.raised;
+        background: Leaf.raised;
         border-width: input.has-focus ? 2px : 0;
-        border-color: Theme.accent;
+        border-color: Leaf.accent;
         Text {
             x: 12px;
             width: parent.width - 24px;
             text: placeholder;
-            color: Theme.text-3;
+            color: Leaf.text-3;
             font-size: 14px;
             vertical-alignment: center;
             visible: input.text == "";
@@ -570,10 +713,10 @@ component Field inherits VerticalLayout {
             width: parent.width - 24px;
             single-line: true;
             input-type: secret ? InputType.password : InputType.text;
-            color: Theme.text;
+            color: Leaf.text;
             font-size: 14px;
             vertical-alignment: center;
-            selection-background-color: Theme.accent.with-alpha(0.3);
+            selection-background-color: Leaf.accent.with-alpha(0.3);
             accessible-label: label;
         }
     }
@@ -588,15 +731,15 @@ component Action inherits Rectangle {
     height: 40px;
     min-width: label.preferred-width + 32px;
     border-radius: 20px;
-    background: !enabled ? Theme.text.with-alpha(0.08)
-        : primary ? (touch.pressed ? Theme.accent.darker(0.15) : touch.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
-        : (touch.pressed ? Theme.text.with-alpha(0.16) : touch.has-hover ? Theme.text.with-alpha(0.1) : Theme.raised);
+    background: !enabled ? Leaf.text.with-alpha(0.08)
+        : primary ? (touch.pressed ? Leaf.accent.darker(0.15) : touch.has-hover ? Leaf.accent.brighter(0.08) : Leaf.accent)
+        : (touch.pressed ? Leaf.text.with-alpha(0.16) : touch.has-hover ? Leaf.text.with-alpha(0.1) : Leaf.raised);
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { if enabled { clicked(); } }
     label := Text {
         text: root.text;
-        color: !enabled ? Theme.text-3 : primary ? Theme.on-accent : Theme.text;
+        color: !enabled ? Leaf.text-3 : primary ? Leaf.on-accent : Leaf.text;
         font-size: 14px;
         font-weight: 600;
     }
@@ -645,7 +788,7 @@ export component AssistantPanel inherits Panel {
 
     // Settings: the provider, the model and the key.
     if setup || !ready: Flickable {
-        viewport-height: form.preferred-height;
+        content-height: form.preferred-height;
         form := VerticalLayout {
             padding-left: 20px;
             padding-right: 20px;
@@ -653,7 +796,7 @@ export component AssistantPanel inherits Panel {
             spacing: 16px;
             Text {
                 text: @tr("Ask about what you read: a word, a passage, the story so far. Colophon only contacts the AI when you ask, shows you the text first, and sends nothing in the background. You use your own key, from the provider you choose.");
-                color: Theme.text-2;
+                color: Leaf.text-2;
                 font-size: 13px;
                 wrap: word-wrap;
             }
@@ -661,13 +804,15 @@ export component AssistantPanel inherits Panel {
                 spacing: 6px;
                 Text {
                     text: @tr("Provider");
-                    color: Theme.text-2;
+                    color: Leaf.text-2;
                     font-size: 13px;
                     font-weight: 600;
                 }
                 Segmented {
                     options: ["Anthropic", @tr("OpenAI-compatible")];
                     current <=> root.provider;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
                 }
             }
             Field {
@@ -688,7 +833,7 @@ export component AssistantPanel inherits Panel {
             }
             Text {
                 text: kept-where;
-                color: Theme.text-3;
+                color: Leaf.text-3;
                 font-size: 12px;
                 wrap: word-wrap;
             }
@@ -714,7 +859,7 @@ export component AssistantPanel inherits Panel {
 
     // What will be sent, for the reader to approve.
     if !setup && ready && confirming: Flickable {
-        viewport-height: approve.preferred-height;
+        content-height: approve.preferred-height;
         approve := VerticalLayout {
             padding-left: 20px;
             padding-right: 20px;
@@ -722,25 +867,25 @@ export component AssistantPanel inherits Panel {
             spacing: 12px;
             Text {
                 text: @tr("Before sending");
-                color: Theme.text;
+                color: Leaf.text;
                 font-size: 17px;
                 font-weight: 600;
             }
             Text {
                 text: confirm-what;
-                color: Theme.text;
+                color: Leaf.text;
                 font-size: 14px;
                 wrap: word-wrap;
             }
             Text {
                 text: @tr("To: {}", confirm-to);
-                color: Theme.text-2;
+                color: Leaf.text-2;
                 font-size: 13px;
                 wrap: word-wrap;
             }
             if confirm-size != "": Rectangle {
                 border-radius: 12px;
-                background: Theme.raised;
+                background: Leaf.raised;
                 height: excerpt.preferred-height + 24px;
                 excerpt := VerticalLayout {
                     x: 14px;
@@ -749,20 +894,20 @@ export component AssistantPanel inherits Panel {
                     spacing: 8px;
                     Text {
                         text: confirm-size;
-                        color: Theme.accent;
+                        color: Leaf.accent;
                         font-size: 12px;
                         font-weight: 600;
                         wrap: word-wrap;
                     }
                     Text {
                         text: see-all || confirm-end == "" ? confirm-all : confirm-start + "\n[…]\n" + confirm-end;
-                        color: Theme.text-2;
+                        color: Leaf.text-2;
                         font-size: 12px;
                         wrap: word-wrap;
                     }
                     if confirm-end != "": Text {
                         text: see-all ? @tr("Show less") : @tr("Show all of it");
-                        color: Theme.accent;
+                        color: Leaf.accent;
                         font-size: 13px;
                         font-weight: 600;
                         TouchArea {
@@ -813,14 +958,14 @@ export component AssistantPanel inherits Panel {
         IconButton {
             icon: @image-url("icons/settings.svg");
             label: @tr("Assistant settings");
-            tint: Theme.text-2;
+            tint: Leaf.text-2;
             clicked => { setup = true; }
         }
     }
     if chatting: Flickable {
         vertical-stretch: 1;
-        viewport-height: talk.preferred-height;
-        viewport-y: min(0, self.height - talk.preferred-height);
+        content-height: talk.preferred-height;
+        content-y: min(0, self.height - talk.preferred-height);
         talk := VerticalLayout {
             padding-left: 16px;
             padding-right: 16px;
@@ -828,20 +973,20 @@ export component AssistantPanel inherits Panel {
             spacing: 10px;
             if chat.length == 0: Text {
                 text: @tr("Explain the pages you are on, recap the story so far, translate them, or ask anything below. Answers never go past the page you are on.");
-                color: Theme.text-3;
+                color: Leaf.text-3;
                 font-size: 13px;
                 wrap: word-wrap;
             }
             for line in chat: Rectangle {
                 height: words.preferred-height + 20px;
                 border-radius: 14px;
-                background: line.mine ? Theme.accent.with-alpha(0.16) : transparent;
+                background: line.mine ? Leaf.accent.with-alpha(0.16) : transparent;
                 words := Text {
                     x: line.mine ? 12px : 2px;
                     y: 10px;
                     width: parent.width - self.x - 12px;
                     text: line.text == "" ? "…" : line.text;
-                    color: line.mine ? Theme.text : Theme.text;
+                    color: line.mine ? Leaf.text : Leaf.text;
                     font-size: line.mine ? 14px : 15px;
                     wrap: word-wrap;
                 }
@@ -863,14 +1008,14 @@ export component AssistantPanel inherits Panel {
         Rectangle {
             height: 44px;
             border-radius: 22px;
-            background: Theme.raised;
+            background: Leaf.raised;
             border-width: question.has-focus ? 2px : 0;
-            border-color: Theme.accent;
+            border-color: Leaf.accent;
             Text {
                 x: 16px;
                 width: parent.width - 32px;
                 text: @tr("Ask about the book");
-                color: Theme.text-3;
+                color: Leaf.text-3;
                 font-size: 14px;
                 vertical-alignment: center;
                 visible: question.text == "";
@@ -879,7 +1024,7 @@ export component AssistantPanel inherits Panel {
                 x: 16px;
                 width: parent.width - 32px;
                 single-line: true;
-                color: Theme.text;
+                color: Leaf.text;
                 font-size: 14px;
                 vertical-alignment: center;
                 enabled: !busy;

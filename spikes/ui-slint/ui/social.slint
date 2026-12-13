@@ -118,6 +118,20 @@ export struct Pick {
 }
 
 export global Connect {
+    // What of Connect is on: syncing, and the social side part by part.
+    // With the social side off, Connect only syncs, and the app asks the
+    // server for nothing social.
+    in-out property <bool> sync-progress: true;
+    in-out property <bool> sync-time: true;
+    in-out property <bool> social: true;
+    in-out property <bool> friends-on: true;
+    in-out property <bool> activity-on: true;
+    in-out property <bool> together-on: true;
+    out property <bool> any-social: social && (friends-on || activity-on || together-on);
+    // The first part of the friends' page that is on: 1, 2 or 3.
+    out property <int> first-social: friends-on ? 1 : activity-on ? 2 : 3;
+    callback parts-changed();
+
     // Signed in, and a server to talk to.
     in property <bool> signed-in;
     in property <bool> busy;

@@ -6,17 +6,25 @@
 //! each: the book's key, the document, how far into the book, the part's
 //! name, a few words of the page and the CFI where it starts, separated by
 //! tabs. They stay on the computer.
+//!
+//! It also learns how fast the reader reads, in letters a minute, from the
+//! time spent on each page turned forward (a glance of under five seconds
+//! says nothing, and a page left open longer than two minutes counts two
+//! minutes), and tells the time left in the part and in the book from it.
+//! That pace is kept in `pace.txt`, beside the bookmarks.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
-use colophon_spike_ui::pages::{Contents, Hit, Place};
+use colophon_spike_ui::pages::{Amounts, Contents, Hit, Place, Tapped};
 use colophon_spike_ui::worker::{PageCommand, PageEvent, Target};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::ui::{App, BookmarkEntry, ContentsEntry, SearchHit};
 use crate::with_state;
+use colophon_spike_ui::strings::Lang;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Bookmark {
@@ -42,6 +50,121 @@ struct Reading {
     marked: Option<usize>,
     hits: Vec<Hit>,
     query: String,
+    /// Where each top-level part starts, and its name.
+    parts: Vec<(f32, String)>,
+    /// Where the reader was before a jump, and the turns since.
+    jump: Option<Place>,
+    turns_since_jump: usize,
+    /// Where the open note is in the book.
+    note: Option<(usize, Option<String>)>,
+    pace: Pace,
+}
+
+/// How fast the reader reads: letters, and the seconds they took.
+#[derive(Default)]
+struct Pace {
+    file: Option<PathBuf>,
+    chars: f64,
+    seconds: f64,
+    /// The page on screen since when, and its letters.
+    since: Option<Instant>,
+    here: usize,
+    /// Pages counted since the pace was written.
+    unsaved: usize,
+}
+
+impl Pace {
+    /// Letters a second, once there is enough to go by.
+    fn speed(&self) -> Option<f64> {
+        (self.seconds >= 90.0 && self.chars >= 2000.0).then(|| self.chars / self.seconds)
+    }
+
+    /// A page turned forward: the one left counts, if it was read.
+    fn turned(&mut self, forward: Option<bool>, here: usize) {
+        let now = Instant::now();
+        if let (Some(true), Some(since)) = (forward, self.since) {
+            let spent = now.duration_since(since);
+            if spent >= Duration::from_secs(5) && spent <= Duration::from_secs(30 * 60) && self.here > 0 {
+                self.chars += self.here as f64;
+                self.seconds += spent.min(Duration::from_secs(120)).as_secs_f64();
+                // The last few hours weigh the most: a pace that changes
+                // shows soon.
+                if self.seconds > 4.0 * 3600.0 {
+                    self.chars /= 2.0;
+                    self.seconds /= 2.0;
+                }
+                self.unsaved += 1;
+                if self.unsaved >= 10 {
+                    self.save();
+                }
+            }
+        }
+        self.since = Some(now);
+        self.here = here;
+    }
+
+    fn load(&mut self, file: PathBuf) {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let numbers: Vec<f64> = text
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .flat_map(|l| l.split_whitespace())
+            .filter_map(|w| w.parse().ok())
+            .collect();
+        if let [chars, seconds] = numbers[..]
+            && chars.is_finite()
+            && seconds.is_finite()
+            && chars >= 0.0
+            && seconds >= 0.0
+        {
+            self.chars = chars;
+            self.seconds = seconds;
+        }
+        self.file = Some(file);
+    }
+
+    fn save(&mut self) {
+        self.unsaved = 0;
+        let Some(file) = &self.file else { return };
+        let text = format!(
+            "# Colophon's reading pace: letters read, and the seconds they took.\n{:.0} {:.0}\n",
+            self.chars, self.seconds
+        );
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(file, text) {
+            log::warn!("pace: {e}");
+        }
+    }
+}
+
+/// "12 min", "1 h 5 min", or "less than a minute".
+fn duration_text(lang: Lang, seconds: f64) -> String {
+    let minutes = (seconds / 60.0).round() as u64;
+    match (minutes, lang.is_spanish()) {
+        (0, true) => "menos de 1 min".into(),
+        (0, false) => "under 1 min".into(),
+        (m, _) if m < 60 => format!("{m} min"),
+        (m, _) if m % 60 == 0 => format!("{} h", m / 60),
+        (m, _) => format!("{} h {} min", m / 60, m % 60),
+    }
+}
+
+/// The time left in the part and in the book, at the reader's pace.
+fn time_left(lang: Lang, pace: &Pace, amounts: &Amounts) -> (String, String) {
+    let Some(speed) = pace.speed() else {
+        let learning =
+            if lang.is_spanish() { "Aprendiendo tu ritmo de lectura" } else { "Learning your reading pace" };
+        return (String::new(), learning.into());
+    };
+    let chapter = duration_text(lang, (amounts.chapter_left + amounts.here / 2) as f64 / speed);
+    let book = duration_text(lang, (amounts.book_left + amounts.here / 2) as f64 / speed);
+    if lang.is_spanish() {
+        (format!("{chapter} para terminar el capítulo"), format!("{book} para terminar el libro"))
+    } else {
+        (format!("{chapter} left in chapter"), format!("{book} left in book"))
+    }
 }
 
 thread_local! {
@@ -110,7 +233,9 @@ pub fn load(dir: &Path) {
             });
         }
     }
-    READING.with(|r| *r.borrow_mut() = Reading { file: Some(file), bookmarks, ..Reading::default() });
+    let mut pace = Pace::default();
+    pace.load(dir.join("pace.txt"));
+    READING.with(|r| *r.borrow_mut() = Reading { file: Some(file), bookmarks, pace, ..Reading::default() });
 }
 
 /// A book opens: its panels start empty, and the worker learns its
@@ -124,6 +249,10 @@ pub fn opened(app: &App, key: &str) {
         r.query.clear();
         r.marked = None;
         r.place = None;
+        r.parts.clear();
+        r.jump = None;
+        r.note = None;
+        r.pace.since = None;
         r.marks().into_iter().map(|b| b.place.clone()).collect::<Vec<_>>()
     });
     with_state(|s| s.pages.send(PageCommand::Marks(places)));
@@ -134,6 +263,14 @@ pub fn opened(app: &App, key: &str) {
     app.set_reader_hits(ModelRc::default());
     app.set_reader_searched("".into());
     app.set_reader_searching(false);
+    app.set_reader_parts(ModelRc::default());
+    app.set_reader_links(false);
+    app.set_reader_note_shown(false);
+    app.set_reader_jump_shown(false);
+    app.set_reader_time_chapter("".into());
+    app.set_reader_time_book("".into());
+    // The tools show at first, to find them; they go with the first turn.
+    app.set_reader_chrome(true);
     show_bookmarks(app);
 }
 
@@ -144,15 +281,40 @@ pub fn closed() {
         r.key = None;
         r.contents.clear();
         r.hits.clear();
+        r.jump = None;
+        r.note = None;
+        r.pace.since = None;
+        if r.pace.unsaved > 0 {
+            r.pace.save();
+        }
     });
 }
 
 /// A page arrived: where it is, and what the panels say about it.
 pub fn page_arrived(app: &App, event: &PageEvent) {
-    let contents = READING.with(|r| {
+    let lang = with_state(|s| s.lang).unwrap_or(Lang::En);
+    let (contents, parts, times, jump_gone) = READING.with(|r| {
         let mut r = r.borrow_mut();
         if let Some(contents) = &event.contents {
             r.contents = contents.clone();
+        }
+        let parts = event.parts.clone().map(|parts| {
+            r.parts = parts;
+            let mut starts: Vec<f32> =
+                r.parts.iter().map(|(start, _)| *start).filter(|s| *s > 0.001).collect();
+            starts.dedup();
+            starts
+        });
+        r.pace.turned(event.forward, event.amounts.here);
+        let times = time_left(lang, &r.pace, &event.amounts);
+        // The way back stays a while after a jump, then goes.
+        let mut jump_gone = false;
+        if event.forward.is_some() && r.jump.is_some() {
+            r.turns_since_jump += 1;
+            if r.turns_since_jump >= 8 {
+                r.jump = None;
+                jump_gone = true;
+            }
         }
         r.document = event.location.0.saturating_sub(1);
         r.place = event.place.clone();
@@ -161,7 +323,8 @@ pub fn page_arrived(app: &App, event: &PageEvent) {
         r.marked = event.marked;
         // The entry being read: the last one of the document, or before it.
         let current = r.contents.iter().rposition(|c| c.document <= r.document);
-        r.contents
+        let contents = r
+            .contents
             .iter()
             .enumerate()
             .map(|(i, c)| ContentsEntry {
@@ -169,8 +332,18 @@ pub fn page_arrived(app: &App, event: &PageEvent) {
                 depth: c.depth.min(8) as i32,
                 current: Some(i) == current,
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        (contents, parts, times, jump_gone)
     });
+    if let Some(parts) = parts {
+        app.set_reader_parts(ModelRc::new(VecModel::from(parts)));
+    }
+    if jump_gone {
+        app.set_reader_jump_shown(false);
+    }
+    app.set_reader_time_chapter(times.0.into());
+    app.set_reader_time_book(times.1.into());
+    app.set_reader_links(event.links);
     app.set_reader_chapter(event.chapter.as_str().into());
     app.set_reader_bookmarked(event.marked.is_some());
     app.set_reader_contents(ModelRc::new(VecModel::from(contents)));
@@ -240,10 +413,10 @@ pub fn toggle_bookmark(app: &App) {
     });
 }
 
-pub fn go_to_bookmark(index: usize) {
+pub fn go_to_bookmark(app: &App, index: usize) {
     let place = READING.with(|r| r.borrow().marks().get(index).map(|b| b.place.clone()));
     if let Some(place) = place {
-        go(Target::Place(place));
+        jump(app, Target::Place(place));
     }
 }
 
@@ -271,15 +444,96 @@ pub fn forget(key: &str) {
     });
 }
 
-pub fn go_to_contents(index: usize) {
+pub fn go_to_contents(app: &App, index: usize) {
     let entry = READING.with(|r| r.borrow().contents.get(index).cloned());
     if let Some(entry) = entry {
-        go(Target::Document { document: entry.document, fragment: entry.fragment });
+        jump(app, Target::Document { document: entry.document, fragment: entry.fragment });
     }
 }
 
-pub fn seek(progress: f32) {
-    go(Target::Progress(progress));
+pub fn seek(app: &App, progress: f32) {
+    jump(app, Target::Progress(progress));
+}
+
+/// Goes elsewhere in the book, and keeps the way back to here.
+fn jump(app: &App, target: Target) {
+    let kept = READING.with(|r| {
+        let mut r = r.borrow_mut();
+        let here = r.place.clone()?;
+        // A jump from the first jump's place keeps the first way back.
+        if r.jump.is_none() || r.turns_since_jump > 0 {
+            r.jump = Some(here);
+        }
+        r.turns_since_jump = 0;
+        Some(())
+    });
+    if kept.is_some() {
+        let lang = with_state(|s| s.lang).unwrap_or(Lang::En);
+        app.set_reader_jump_label(
+            if lang.is_spanish() { "Volver a donde estabas" } else { "Back to where you were" }.into(),
+        );
+        app.set_reader_jump_shown(true);
+    }
+    go(target);
+}
+
+/// Back to where the reader was before the last jump.
+pub fn jump_back(app: &App) {
+    let place = READING.with(|r| r.borrow_mut().jump.take());
+    app.set_reader_jump_shown(false);
+    if let Some(place) = place {
+        go(Target::Place(place));
+    }
+}
+
+/// What a tap on the page found: a link to follow, a note to show, or
+/// nothing, and then the tap does what a tap there does.
+pub fn tapped(app: &App, x: f32, y: f32, side: i32) {
+    let (reply, answer) = channel();
+    with_state(|s| s.pages.send(PageCommand::Tap { x, y, reply }));
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let tapped = answer.recv().unwrap_or(Tapped::Nothing);
+        let _ = weak.upgrade_in_event_loop(move |app| match tapped {
+            Tapped::Nothing => {
+                if side == 0 {
+                    app.set_reader_chrome(!app.get_reader_chrome());
+                } else {
+                    app.set_reader_chrome(false);
+                    app.invoke_turn_page(side);
+                }
+            }
+            Tapped::Place { document, fragment } => jump(&app, Target::Document { document, fragment }),
+            Tapped::Note { text, document, fragment } => {
+                READING.with(|r| r.borrow_mut().note = Some((document, fragment)));
+                app.set_reader_note(text.into());
+                app.set_reader_note_shown(true);
+            }
+            Tapped::Web(url) => crate::open_link(&url),
+        });
+    });
+}
+
+/// From an open note to where it is in the book.
+pub fn go_to_note(app: &App) {
+    let note = READING.with(|r| r.borrow_mut().note.take());
+    if let Some((document, fragment)) = note {
+        jump(app, Target::Document { document, fragment });
+    }
+}
+
+/// The name of the part at `progress`, for the progress line.
+pub fn part_at(progress: f32) -> String {
+    READING
+        .with(|r| {
+            r.borrow()
+                .parts
+                .iter()
+                .rev()
+                .find(|(start, _)| *start <= progress + 0.0005)
+                .map(|(_, name)| name.clone())
+        })
+        .unwrap_or_default()
 }
 
 fn go(target: Target) {
@@ -328,22 +582,63 @@ pub fn search(app: &App, query: &str) {
     });
 }
 
-pub fn go_to_hit(index: usize) {
+pub fn go_to_hit(app: &App, index: usize) {
     let target = READING.with(|r| {
         let r = r.borrow();
         let hit = r.hits.get(index)?;
         Some(Target::Hit { document: hit.document, occurrence: hit.occurrence, query: r.query.clone() })
     });
     if let Some(target) = target {
-        go(target);
+        jump(app, target);
     }
 }
 
 /// Connects the reader's tools.
 pub fn connect(app: &App) {
-    app.on_reader_seek(seek);
-    app.on_reader_go_to_contents(|index| go_to_contents(index.max(0) as usize));
-    app.on_reader_go_to_bookmark(|index| go_to_bookmark(index.max(0) as usize));
+    let weak = app.as_weak();
+    app.on_reader_seek(move |progress| {
+        if let Some(app) = weak.upgrade() {
+            seek(&app, progress);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_reader_go_to_contents(move |index| {
+        if let Some(app) = weak.upgrade() {
+            go_to_contents(&app, index.max(0) as usize);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_reader_go_to_bookmark(move |index| {
+        if let Some(app) = weak.upgrade() {
+            go_to_bookmark(&app, index.max(0) as usize);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_reader_tapped(move |x, y, side| {
+        if let Some(app) = weak.upgrade() {
+            tapped(&app, x, y, side);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_reader_go_to_note(move || {
+        if let Some(app) = weak.upgrade() {
+            go_to_note(&app);
+        }
+    });
+    let weak = app.as_weak();
+    app.on_reader_jump_back(move || {
+        if let Some(app) = weak.upgrade() {
+            jump_back(&app);
+        }
+    });
+    app.on_reader_part_at(|progress| part_at(progress).into());
+    let weak = app.as_weak();
+    app.on_toggle_full_screen(move || {
+        if let Some(app) = weak.upgrade() {
+            let window = app.window();
+            window.set_fullscreen(!window.is_fullscreen());
+        }
+    });
     let weak = app.as_weak();
     app.on_reader_remove_bookmark(move |index| {
         if let Some(app) = weak.upgrade() {
@@ -362,5 +657,10 @@ pub fn connect(app: &App) {
             search(&app, &query);
         }
     });
-    app.on_reader_go_to_hit(|index| go_to_hit(index.max(0) as usize));
+    let weak = app.as_weak();
+    app.on_reader_go_to_hit(move |index| {
+        if let Some(app) = weak.upgrade() {
+            go_to_hit(&app, index.max(0) as usize);
+        }
+    });
 }

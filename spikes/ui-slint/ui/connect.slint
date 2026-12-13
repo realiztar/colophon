@@ -2060,18 +2060,18 @@ component Account inherits Rectangle {
                     spacing: 8px;
                     alignment: start;
                     height: 38px;
-                    Tab {
+                    if Connect.friends-on: Tab {
                         text: @tr("Friends");
                         badge: Connect.incoming.length;
                         selected: Connect.section == 1;
                         clicked => { Connect.section = 1; }
                     }
-                    Tab {
+                    if Connect.activity-on: Tab {
                         text: @tr("Activity");
                         selected: Connect.section == 2;
                         clicked => { Connect.section = 2; }
                     }
-                    Tab {
+                    if Connect.together-on: Tab {
                         text: @tr("Read together");
                         badge: Connect.invitations;
                         selected: Connect.section == 3;

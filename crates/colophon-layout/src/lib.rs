@@ -15,7 +15,7 @@ pub mod hyphenate;
 mod net;
 pub mod paginate;
 
-pub use chapter::{Chapter, Timings};
+pub use chapter::{Chapter, Link, Timings};
 pub use dom::BlitzDom;
 
 /// Font context shared by every document of the app: system fonts are found
@@ -26,6 +26,15 @@ pub fn font_context() -> blitz_dom::FontContext {
         system_fonts: true,
     });
     blitz_dom::FontContext { collection, source_cache: Default::default() }
+}
+
+/// Adds fonts the app carries (TrueType or OpenType files) to `fonts`, for
+/// the reader to choose by family name over the book's own.
+pub fn register_fonts(fonts: &mut blitz_dom::FontContext, files: &[&'static [u8]]) {
+    for file in files {
+        let blob = parley::fontique::Blob::new(std::sync::Arc::new(*file));
+        fonts.collection.register_fonts(blob, None);
+    }
 }
 
 /// Errors laying out a document.

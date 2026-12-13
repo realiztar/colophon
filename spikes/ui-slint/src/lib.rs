@@ -51,7 +51,7 @@ use slint::{
     ComponentHandle, Image, Model, ModelRc, RenderingState, Rgba8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use ui::{App, BookItem, ResultLine, SettingsSearch, Swatch, Theme};
+use ui::{App, BookItem, Leaf, ResultLine, SettingsSearch, Swatch, Theme};
 
 /// What the platform hands the app at start.
 #[derive(Debug)]
@@ -98,6 +98,12 @@ struct State {
     /// Pages painted since the measurements asked for them.
     pages_painted: usize,
     measuring: bool,
+    /// The pages a turn forward and back would show, painted ahead by the
+    /// page worker: a turn shows them at once.
+    ahead: [Option<SharedPixelBuffer<Rgba8Pixel>>; 2],
+    /// A turn shown from a page painted ahead, before the worker confirms
+    /// it: true forward.
+    echo: Option<bool>,
 }
 
 thread_local! {
@@ -225,6 +231,8 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
             shown: 1,
             pages_painted: 0,
             measuring: false,
+            ahead: [None, None],
+            echo: None,
         });
     });
     apply_system_colors(&app, launch.colors);
@@ -338,6 +346,8 @@ fn connect(app: &App) {
         let book = with_state(|s| {
             s.pages.send(PageCommand::Close);
             reading::closed();
+            s.ahead = [None, None];
+            s.echo = None;
             s.reading.take().and_then(|i| Some((i, s.books.get(i)?.key.clone())))
         })
         .flatten();
@@ -375,12 +385,27 @@ fn connect(app: &App) {
         }
     });
 
-    app.on_turn_page(|step| {
-        with_state(|s| {
-            if s.reading.is_some() {
-                s.pages.send(PageCommand::Turn(step > 0));
-            }
-        });
+    let weak = app.as_weak();
+    app.on_turn_page(move |step| {
+        let forward = step > 0;
+        let shown = with_state(|s| {
+            s.reading?;
+            s.pages.send(PageCommand::Turn(forward));
+            // The page is painted already: it shows now, and the worker's
+            // answer only confirms it.
+            let page = s.ahead[usize::from(!forward)].take()?;
+            s.ahead = [None, None];
+            s.echo = Some(forward);
+            Some(page)
+        })
+        .flatten();
+        let (Some(page), Some(app)) = (shown, weak.upgrade()) else { return };
+        #[cfg(not(target_os = "android"))]
+        curl::page_arrived(&app, &page, Some(forward));
+        show_ahead(&app, [None, None]);
+        app.set_old_page(app.get_page());
+        app.set_page(Image::from_rgba8_premultiplied(page));
+        app.invoke_start_turn(forward);
     });
 
     let weak = app.as_weak();
@@ -714,7 +739,7 @@ fn library_changed(app: &App) {
 }
 
 /// Opens a web page in the system's browser.
-fn open_link(url: &str) {
+pub(crate) fn open_link(url: &str) {
     if !url.starts_with("https://") {
         return;
     }
@@ -770,6 +795,7 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     app.set_reading(true);
     app.set_page(Image::default());
     app.set_old_page(Image::default());
+    show_ahead(app, [None, None]);
     app.set_reader_title(title.into());
     app.set_reader_location("".into());
     app.set_reader_progress(0.0);
@@ -836,10 +862,15 @@ fn reading_settings(app: &App) -> colophon_spike_ui::Settings {
     // Each page of a spread gets half the area.
     let width = if app.get_reader_spread() { width / 2.0 } else { width };
     let mut settings = settings_for(width, height, app.window().scale_factor(), app.get_font_size(), theme);
-    settings.line_height = [1.3, 1.5, 1.75][app.get_line_spacing().clamp(0, 2) as usize];
+    // The part and the time left have lines of their own above and below
+    // the page: little margin there.
+    settings.margin_top = 10.0;
+    settings.margin_bottom = 14.0;
+    settings.page_height = (height - settings.margin_top - settings.margin_bottom).max(160.0);
+    settings.line_height = [1.35, 1.55, 1.8][app.get_line_spacing().clamp(0, 2) as usize];
     settings.font_family = match app.get_reading_font() {
-        1 => Some("serif".to_string()),
-        2 => Some("sans-serif".to_string()),
+        1 => Some(colophon_spike_ui::READING_FONTS[0].to_string()),
+        2 => Some(colophon_spike_ui::READING_FONTS[1].to_string()),
         _ => None,
     };
     settings.justify = app.get_justify();
@@ -865,37 +896,74 @@ fn apply_reading_theme(app: &App) {
     let colors = theme.colors();
     app.set_paper(color(colors.background));
     app.set_ink(color(colors.text));
+    // The reader's cards and panels in the page's colors.
+    let leaf = app.global::<Leaf>();
+    leaf.set_paper(color(colors.background));
+    leaf.set_ink(color(colors.text));
+    let [r, g, b] = [colors.background.r, colors.background.g, colors.background.b].map(f32::from);
+    leaf.set_dark(0.2126 * r + 0.7152 * g + 0.0722 * b < 128.0);
 }
 
 fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixel>) {
+    // A page painted ahead waits beside the one on screen.
+    if let Some(forward) = event.ahead {
+        let Some(ahead) = with_state(|s| {
+            s.reading?;
+            s.ahead[usize::from(!forward)] = Some(buffer);
+            Some(s.ahead.clone())
+        })
+        .flatten() else {
+            return;
+        };
+        show_ahead(app, ahead);
+        return;
+    }
     // A page for a book closed since is of no use.
-    let Some((lang, reading)) = with_state(|s| {
+    let Some((lang, reading, echo)) = with_state(|s| {
         s.location = Some(event.location);
         s.shown = event.shown;
         s.pages_painted += 1;
         if s.measuring {
             s.report.page_latency.push(ms(event.latency));
         }
-        (s.lang, s.reading.is_some())
+        // What was painted ahead was for the page before.
+        s.ahead = [None, None];
+        (s.lang, s.reading.is_some(), s.echo.take())
     }) else {
         return;
     };
     if !reading {
         return;
     }
+    show_ahead(app, [None, None]);
     home::turned(event.place.clone());
     reading::page_arrived(app, &event);
-    #[cfg(not(target_os = "android"))]
-    curl::page_arrived(app, &buffer, event.forward);
-    let image = Image::from_rgba8_premultiplied(buffer);
-    app.set_old_page(app.get_page());
-    app.set_page(image);
+    let image = Image::from_rgba8_premultiplied(buffer.clone());
+    if event.forward.is_some() && event.forward == echo {
+        // The turn showed this page already: no second turn. (Several
+        // quick turns paint only the last page, which then just shows.)
+        app.set_page(image);
+    } else {
+        #[cfg(not(target_os = "android"))]
+        curl::page_arrived(app, &buffer, event.forward);
+        app.set_old_page(app.get_page());
+        app.set_page(image);
+        if let Some(forward) = event.forward {
+            app.invoke_start_turn(forward);
+        }
+    }
     app.set_reader_title(connect::reader_title(event.title).into());
     app.set_reader_location(location_text(lang, event.location, event.shown).into());
     app.set_reader_progress(event.progress);
-    if let Some(forward) = event.forward {
-        app.invoke_start_turn(forward);
-    }
+}
+
+/// The pages painted ahead, for the reader to drag in: forward, then back.
+fn show_ahead(app: &App, ahead: [Option<SharedPixelBuffer<Rgba8Pixel>>; 2]) {
+    let [next, previous] = ahead;
+    app.set_has_next_page(next.is_some());
+    app.set_has_previous_page(previous.is_some());
+    app.set_next_page(next.map(Image::from_rgba8_premultiplied).unwrap_or_default());
+    app.set_previous_page(previous.map(Image::from_rgba8_premultiplied).unwrap_or_default());
 }
 
 fn apply_system_colors(app: &App, colors: SystemColors) {

@@ -1,6 +1,8 @@
 //! The thread that lays out and paints pages, so the interface never waits
 //! for the engine. It owns the fonts and the open book; the apps send it
 //! commands and get painted pages back through a callback, on its thread.
+//! Between commands it paints the pages on either side of the one shown and
+//! lays out the next document near the end of one, so turns are instant.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -9,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use colophon_layout::Settings;
 
-use crate::pages::{BookPages, Contents, Hit, PageImage, Place};
+use crate::pages::{Amounts, BookPages, Contents, Hit, PageImage, Place, Tapped};
 
 #[derive(Debug)]
 pub enum PageCommand {
@@ -39,6 +41,12 @@ pub enum PageCommand {
         so_far: bool,
         limit: usize,
         reply: Sender<String>,
+    },
+    /// What is under a tap, at fractions of the page image: sent back.
+    Tap {
+        x: f32,
+        y: f32,
+        reply: Sender<Tapped>,
     },
     /// New typography or page size, keeping the position.
     Settings(Settings),
@@ -81,6 +89,16 @@ pub struct PageEvent {
     pub layout: Option<Duration>,
     /// From receiving the command to the painted page.
     pub latency: Duration,
+    /// Not the page on screen: the one a turn forward (true) or back
+    /// (false) would show, painted ahead for the app to keep until then.
+    pub ahead: Option<bool>,
+    /// The text around the page, for the time left.
+    pub amounts: Amounts,
+    /// The page may have links: a tap asks with `Tap` before turning.
+    pub links: bool,
+    /// Where each top-level part starts, 0 to 1, when the book was just
+    /// opened.
+    pub parts: Option<Vec<(f32, String)>>,
 }
 
 #[derive(Debug)]
@@ -123,7 +141,44 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
     let fonts = crate::font_context();
     let mut book: Option<BookPages> = None;
     let mut marks: Vec<Place> = Vec::new();
-    while let Ok(first) = receiver.recv() {
+    // The view the pages ahead were sent for, and which were sent.
+    let mut sent = (None, [false, false]);
+    loop {
+        // While nothing is asked, paint and lay out what the next turns
+        // need, a piece at a time, so that a turn only shows a page; the
+        // pages on either side go to the app as soon as they are painted.
+        let first = loop {
+            match receiver.try_recv() {
+                Ok(command) => break command,
+                Err(TryRecvError::Disconnected) => return,
+                Err(TryRecvError::Empty) => {
+                    let Some(pages) = book.as_mut() else {
+                        match receiver.recv() {
+                            Ok(command) => break command,
+                            Err(_) => return,
+                        }
+                    };
+                    let view = Some(pages.view());
+                    if sent.0 != view {
+                        sent = (view, [false, false]);
+                    }
+                    for (side, forward) in [(0, true), (1, false)] {
+                        if !sent.1[side]
+                            && let Some(image) = pages.ahead(forward)
+                        {
+                            sent.1[side] = true;
+                            on_page(ahead_event(pages, image, forward));
+                        }
+                    }
+                    if !pages.prepare(&fonts) {
+                        match receiver.recv() {
+                            Ok(command) => break command,
+                            Err(_) => return,
+                        }
+                    }
+                }
+            }
+        };
         let start = Instant::now();
         // Apply everything queued before painting: several turns or
         // settings in a row paint only the last page.
@@ -135,7 +190,10 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
         // Only text was asked for: nothing to paint.
         let mut paint = false;
         while let Some(command) = next.take() {
-            paint |= !matches!(command, PageCommand::Text { .. } | PageCommand::Search { .. });
+            paint |= !matches!(
+                command,
+                PageCommand::Text { .. } | PageCommand::Search { .. } | PageCommand::Tap { .. }
+            );
             match command {
                 PageCommand::Open { path, settings, at, spread } => match match &at {
                     Some(place) => BookPages::open_at(&path, settings, &fonts, place),
@@ -206,6 +264,10 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                     };
                     let _ = reply.send(text);
                 }
+                PageCommand::Tap { x, y, reply } => {
+                    let tapped = book.as_ref().map_or(Tapped::Nothing, |pages| pages.tap(x, y));
+                    let _ = reply.send(tapped);
+                }
                 PageCommand::Settings(settings) => {
                     if let Some(pages) = &mut book
                         && pages.settings() != &settings
@@ -247,8 +309,34 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                 forward,
                 layout: laid_out,
                 latency: start.elapsed(),
+                ahead: None,
+                amounts: pages.amounts(),
+                links: pages.has_links(),
+                parts: opened.then(|| pages.parts()),
             });
         }
+    }
+}
+
+/// A page painted ahead, beside the one on screen.
+fn ahead_event(pages: &BookPages, image: PageImage, forward: bool) -> PageEvent {
+    PageEvent {
+        image,
+        title: pages.title.clone(),
+        location: pages.location(),
+        shown: pages.shown(),
+        chapter: String::new(),
+        contents: None,
+        marked: None,
+        progress: pages.progress(),
+        place: None,
+        forward: None,
+        layout: None,
+        latency: Duration::ZERO,
+        ahead: Some(forward),
+        amounts: Amounts::default(),
+        links: false,
+        parts: None,
     }
 }
 

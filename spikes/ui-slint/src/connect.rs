@@ -378,6 +378,23 @@ fn wire(app: &App) {
             section_shown(&app, section);
         }
     });
+    // A part of Connect turned on or off: the friends' page shows a part
+    // that is on, and what turned on loads.
+    let weak = app.as_weak();
+    c.on_parts_changed(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let connect = app.global::<Connect>();
+        let section = connect.get_section();
+        if (1..=3).contains(&section) && !part_on(&app, section) {
+            connect.set_section(if connect.get_any_social() { connect.get_first_social() } else { 0 });
+        }
+        if with(|c| c.me.is_some()).unwrap_or(false) {
+            section_shown(&app, connect.get_section());
+            if part_on(&app, 1) {
+                load_friends(&app);
+            }
+        }
+    });
     let weak = app.as_weak();
     app.on_connect_shown(move |shown| {
         let Some(app) = weak.upgrade() else { return };
@@ -886,7 +903,9 @@ fn signed_in(app: &App, me: Me) {
     show_me(app);
     sync(app);
     load_mine(app);
-    load_friends(app);
+    if part_on(app, 1) {
+        load_friends(app);
+    }
     crate::discover::signed_in_changed(app);
     home::refresh(app);
 }
@@ -952,12 +971,30 @@ fn change_me(app: &App, change: MeChange) {
 
 /// What this device knows: each library book's progress and when it
 /// changed, and the time read each day.
-fn local_changes() -> Sync {
+/// Whether a part of the friends' page is on: 1 friends, 2 activity, 3
+/// reading together.
+fn part_on(app: &App, section: i32) -> bool {
+    let c = app.global::<Connect>();
+    c.get_social()
+        && match section {
+            1 => c.get_friends_on(),
+            2 => c.get_activity_on(),
+            3 => c.get_together_on(),
+            _ => true,
+        }
+}
+
+/// What this device has to tell the server: the progress and the reading
+/// days, each only if it is synced.
+fn local_changes(app: &App) -> Sync {
+    let connect = app.global::<Connect>();
+    let (send_progress, send_days) = (connect.get_sync_progress(), connect.get_sync_time());
     let books: Vec<(String, String, String)> =
         with_state(|s| s.books.iter().map(|b| (b.key.clone(), b.title.clone(), b.author.clone())).collect())
             .unwrap_or_default();
     let progress = books
         .iter()
+        .filter(|_| send_progress)
         .filter_map(|(key, title, author)| {
             let (progress, updated) = home::progress_stamped(key)?;
             (progress > 0.0).then(|| Progress {
@@ -968,7 +1005,7 @@ fn local_changes() -> Sync {
             })
         })
         .collect();
-    let mut days = home::days();
+    let mut days = if send_days { home::days() } else { Vec::new() };
     days.reverse();
     days.truncate(DAYS_SENT);
     let days = days
@@ -991,7 +1028,7 @@ pub fn sync(app: &App) {
     if !ready {
         return;
     }
-    let changes = local_changes();
+    let changes = local_changes(app);
     app.global::<Connect>().set_syncing(true);
     ask(
         app,
@@ -1019,7 +1056,9 @@ pub fn sync(app: &App) {
 fn merge(app: &App, answer: Sync) {
     let keys = library_keys();
     let mut moved = Vec::new();
-    for p in &answer.progress {
+    let connect = app.global::<Connect>();
+    let (take_progress, take_days) = (connect.get_sync_progress(), connect.get_sync_time());
+    for p in answer.progress.iter().filter(|_| take_progress) {
         let Some(&index) = keys.get(&p.book.key) else { continue };
         let Some(key) = with_state(|s| s.books.get(index).map(|b| b.key.clone())).flatten() else { continue };
         let (mine, at) = home::progress_stamped(&key).unwrap_or((0.0, 0));
@@ -1028,8 +1067,12 @@ fn merge(app: &App, answer: Sync) {
             moved.push((index, p.progress));
         }
     }
-    let days: Vec<(NaiveDate, u64)> =
-        answer.days.iter().filter_map(|d| Some((d.day.parse().ok()?, u64::from(d.seconds)))).collect();
+    let days: Vec<(NaiveDate, u64)> = answer
+        .days
+        .iter()
+        .filter(|_| take_days)
+        .filter_map(|d| Some((d.day.parse().ok()?, u64::from(d.seconds))))
+        .collect();
     home::merge_days(&days);
     if !moved.is_empty() {
         let model = with_state(|s| {
@@ -1079,6 +1122,9 @@ fn show_synced(app: &App) {
 }
 
 fn section_shown(app: &App, section: i32) {
+    if !part_on(app, section) {
+        return;
+    }
     match section {
         0 => load_mine(app),
         1 => load_friends(app),

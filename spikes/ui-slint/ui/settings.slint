@@ -6,6 +6,7 @@
 import { Theme, Type } from "theme.slint";
 import { FilledButton, Segmented, Switch } from "widgets.slint";
 import { Assistant } from "assistant.slint";
+import { Connect } from "social.slint";
 
 export struct Swatch {
     paper: color,
@@ -398,6 +399,8 @@ export component Settings inherits Rectangle {
     in-out property <int> shelf-style;
     in-out property <float> font-size;
     in-out property <int> line-spacing;
+    // How long a line may grow: 0 short, 1 medium, 2 long.
+    in-out property <int> line-length;
     in-out property <int> reading-font;
     in-out property <bool> justify;
     in-out property <int> page-layout;
@@ -455,6 +458,7 @@ export component Settings inherits Rectangle {
         { icon: @image-url("icons/contrast.svg"), label: @tr("Appearance") },
         { icon: @image-url("icons/book-open.svg"), label: @tr("Reading") },
         { icon: @image-url("icons/assistant.svg"), label: @tr("Assistant") },
+        { icon: @image-url("icons/sync.svg"), label: "Connect" },
         { icon: @image-url("icons/shield.svg"), label: @tr("Privacy and data") },
         { icon: @image-url("icons/info.svg"), label: @tr("About") },
     ];
@@ -544,7 +548,7 @@ export component Settings inherits Rectangle {
         flick := Flickable {
             y: wide || listing ? 0px : 56px;
             height: parent.height - self.y;
-            viewport-height: pages.preferred-height;
+            content-height: pages.preferred-height;
             pages := VerticalLayout {
                 x: (content-area.width - column-width) / 2;
                 width: column-width;
@@ -756,13 +760,25 @@ export component Settings inherits Rectangle {
                             }
                         }
                         Row {
+                            title: @tr("Line length");
+                            hint: @tr("Shorter lines are easier to follow on a wide window.");
+                            also: "measure ancho columna width";
+                            control-width: 340px;
+                            control-height: 40px;
+                            Segmented {
+                                options: [@tr("Short"), @tr("Medium"), @tr("Long")];
+                                current <=> root.line-length;
+                                selected => { reading-changed(); }
+                            }
+                        }
+                        Row {
                             title: @tr("Font");
                             hint: @tr("The book's own, or one of Colophon's.");
                             also: "typeface tipografía serif sans";
                             control-width: 340px;
                             control-height: 40px;
                             Segmented {
-                                options: [@tr("The book's"), @tr("Serif"), @tr("Sans")];
+                                options: [@tr("The book's"), "Literata", "Atkinson"];
                                 current <=> root.reading-font;
                                 selected => { reading-changed(); }
                             }
@@ -802,9 +818,12 @@ export component Settings inherits Rectangle {
                             last: true;
                             Segmented {
                                 options: curl-available
-                                    ? [@tr("Animated"), @tr("No animation"), @tr("Curl")]
-                                    : [@tr("Animated"), @tr("No animation")];
-                                current <=> root.page-turn;
+                                    ? [@tr("Slide"), @tr("Leaf"), @tr("Curl"), @tr("None")]
+                                    : [@tr("Slide"), @tr("Leaf"), @tr("None")];
+                                current: page-turn == 0 ? 0 : page-turn == 3 ? 1 : page-turn == 2 && curl-available ? 2 : curl-available ? 3 : 2;
+                                selected(index) => {
+                                    page-turn = curl-available ? [0, 3, 2, 1][index] : [0, 3, 1][index];
+                                }
                             }
                         }
                     }
@@ -900,6 +919,95 @@ export component Settings inherits Rectangle {
 
                 Page {
                     on: searching || showing == 4;
+                    title: "Connect";
+                    intro: @tr("Colophon Connect keeps your reading the same on all your devices, and, if you want, lets you read with friends. Turn on only what you want: with the social side off, it just syncs.");
+                    Section {
+                        title: @tr("Sync");
+                        Row {
+                            title: @tr("Reading progress");
+                            hint: @tr("Where you left each book, the same on all your devices.");
+                            also: "sync sincronizar progreso devices dispositivos";
+                            Switch {
+                                label: @tr("Reading progress");
+                                checked <=> Connect.sync-progress;
+                            }
+                        }
+                        Row {
+                            title: @tr("Reading time");
+                            hint: @tr("The minutes you read each day, for your statistics on every device.");
+                            also: "sync sincronizar tiempo minutos statistics estadísticas";
+                            last: true;
+                            Switch {
+                                label: @tr("Reading time");
+                                checked <=> Connect.sync-time;
+                            }
+                        }
+                    }
+                    Section {
+                        title: @tr("Social features");
+                        Row {
+                            title: @tr("Social features");
+                            hint: @tr("Off, Connect only syncs: no friends, activity or reading together, and Colophon asks the server for none of it.");
+                            also: "social amigos friends";
+                            Switch {
+                                label: @tr("Social features");
+                                checked <=> Connect.social;
+                                toggled => { Connect.parts-changed(); }
+                            }
+                        }
+                        Row {
+                            title: @tr("Friends");
+                            hint: @tr("Find readers, add friends and see their favorites.");
+                            also: "amigos friends people personas";
+                            Switch {
+                                label: @tr("Friends");
+                                enabled: Connect.social;
+                                checked <=> Connect.friends-on;
+                                toggled => { Connect.parts-changed(); }
+                            }
+                        }
+                        Row {
+                            title: @tr("Activity");
+                            hint: @tr("What your friends start, finish and rate.");
+                            also: "actividad activity feed";
+                            Switch {
+                                label: @tr("Activity");
+                                enabled: Connect.social;
+                                checked <=> Connect.activity-on;
+                                toggled => { Connect.parts-changed(); }
+                            }
+                        }
+                        Row {
+                            title: @tr("Read together");
+                            hint: @tr("Read a book with friends, toward a goal you share.");
+                            also: "leer juntos groups grupos together";
+                            last: true;
+                            Switch {
+                                label: @tr("Read together");
+                                enabled: Connect.social;
+                                checked <=> Connect.together-on;
+                                toggled => { Connect.parts-changed(); }
+                            }
+                        }
+                    }
+                    if Connect.signed-in: Section {
+                        title: @tr("Profile");
+                        Row {
+                            title: @tr("Public profile");
+                            hint: @tr("Off: only your friends see your favorites and what you read.");
+                            also: "perfil público public profile visible";
+                            last: true;
+                            Switch {
+                                label: @tr("Public profile");
+                                checked <=> Connect.public;
+                                toggled(on) => { Connect.public-changed(on); }
+                            }
+                        }
+                    }
+                }
+
+                Page {
+                    on: searching || showing == 5;
                     title: @tr("Privacy and data");
                     Section {
                         title: @tr("Privacy");
@@ -945,7 +1053,7 @@ export component Settings inherits Rectangle {
                 }
 
                 Page {
-                    on: searching || showing == 5;
+                    on: searching || showing == 6;
                     title: @tr("About");
                     Section {
                         Row {
