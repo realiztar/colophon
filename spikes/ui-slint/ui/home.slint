@@ -40,6 +40,7 @@ component BookTile inherits Rectangle {
         height: cover-width * 1.5;
         book: root.book;
         lifted: touch.has-hover;
+        pressed: touch.pressed;
         animate y { duration: Theme.short; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     }
     // Where the reading is: the ribbon hangs longer the further along.
@@ -285,6 +286,7 @@ export component Home inherits Rectangle {
                     height: w * 1.5;
                     book: hero;
                     lifted: hero-touch.has-hover;
+                    pressed: hero-touch.pressed;
                     hero-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { see-it(); }

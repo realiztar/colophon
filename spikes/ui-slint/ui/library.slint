@@ -102,6 +102,7 @@ component BookCell inherits Rectangle {
         placeholder: book.placeholder;
         title: book.title;
         lifted: touch.has-hover && !root.lifted;
+        pressed: touch.pressed;
         animate y { duration: Theme.short; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     }
 

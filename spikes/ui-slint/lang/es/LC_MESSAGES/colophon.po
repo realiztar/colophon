@@ -465,8 +465,8 @@ msgstr "Tamaño de letra"
 msgid "The book's own, or one of Colophon's."
 msgstr "La del libro, o una de Colophon."
 
-msgid "Two side by side, like an open book, when the window is wide enough."
-msgstr "Dos lado a lado, como un libro abierto, cuando la ventana es bastante ancha."
+msgid "One at a time, like an ebook, or two side by side, like an open book, when the window is wide enough."
+msgstr "De a una, como un ebook, o dos lado a lado, como un libro abierto, cuando la ventana es bastante ancha."
 
 msgid "How the page moves when you turn it."
 msgstr "Cómo se mueve la página cuando la pasás."

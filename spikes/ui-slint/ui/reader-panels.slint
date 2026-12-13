@@ -516,7 +516,7 @@ export component TextPanel inherits Panel {
             if desk: Choice {
                 label: @tr("Pages");
                 Segmented {
-                    options: [@tr("Automatic"), @tr("One"), @tr("Two")];
+                    options: [@tr("One"), @tr("Two")];
                     current <=> root.layout;
                     selected => { changed-look(); }
                 }
