@@ -34,12 +34,17 @@ all = { level = "warn", priority = -1 }
 [profile.release]
 debug = "line-tables-only"
 
-# Builds people install (the APK, the desktop packages): about a fifth
-# smaller and a little faster, but several minutes longer to compile.
+# Builds people install (the APK, the desktop packages): smaller and a
+# little faster, but several minutes longer to compile. Thin LTO, and the
+# app's own crate in several units: fat LTO, or the app's generated
+# interface code in one unit, ran a 16 GB Windows runner out of memory.
 [profile.dist]
 inherits = "release"
-lto = "fat"
+lto = "thin"
 codegen-units = 1
+
+[profile.dist.package.colophon]
+codegen-units = 16
 
 # Line numbers in panics are enough. Full debug info took target/ past
 # 40 GB with the three test apps, more than a CI runner's disk.

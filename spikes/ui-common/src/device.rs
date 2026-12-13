@@ -100,6 +100,7 @@ pub fn cores() -> usize {
 }
 
 /// The value after `key` in `text`, up to `end`.
+#[cfg(not(windows))]
 fn field<'a>(text: &'a str, key: &str, end: char) -> Option<&'a str> {
     let start = text.find(key)? + key.len();
     let rest = &text[start..];
@@ -107,6 +108,7 @@ fn field<'a>(text: &'a str, key: &str, end: char) -> Option<&'a str> {
 }
 
 /// A field of `/proc/self/status` or `/proc/meminfo`, in kB (Linux, Android).
+#[cfg(not(windows))]
 fn proc_kb(file: &str, key: &str) -> Option<u64> {
     let text = std::fs::read_to_string(file).ok()?;
     field(&text, key, '\n')?.trim_start_matches(':').split_whitespace().next()?.parse().ok()
