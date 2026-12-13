@@ -571,6 +571,10 @@ fn watch_frames(app: &App) {
                 _ => "wgpu, Vulkan".to_string(),
             };
             log::info!("renderer: Skia on {api}");
+            #[cfg(not(target_os = "android"))]
+            if let Some(app) = weak.upgrade() {
+                pace::log_refresh_rate(&app);
+            }
             with_state(|s| s.report.framework = format!("Slint 1.19.1 · Skia ({api})"));
             #[cfg(not(target_os = "android"))]
             if let Some(app) = weak.upgrade() {
@@ -613,21 +617,71 @@ fn watch_frames(app: &App) {
                     s.frames.record(now, draw);
                 }
             });
-            // Slint asks for an animation's next frame from its event loop,
-            // and on GitHub's Windows machines that frame mostly never came:
-            // an animation showed its first frame and then its last. Asked
-            // from here, as the 3D books ask, the frames come.
             #[cfg(not(target_os = "android"))]
             if let Some(app) = weak.upgrade()
                 && app.window().has_active_animations()
             {
                 app.window().request_redraw();
+                pace::next_frame(&app);
             }
         }
         _ => {}
     });
     if let Err(e) = result {
         log::error!("no frame timing: {e}");
+    }
+}
+
+/// Slint paces an animation's frames with a timer at the display's refresh
+/// rate. Windows reports some displays at 1 Hz, the value its documentation
+/// gives for "the hardware's default" (virtual machines, basic display
+/// drivers; GitHub's Windows machines among them), and Slint then drew one
+/// frame a second: an animation showed its first frame and its last. So while
+/// something moves, the app asks winit for the next frame itself, at 60 Hz.
+#[cfg(not(target_os = "android"))]
+mod pace {
+    use super::App;
+    use slint::ComponentHandle;
+    use slint::winit_030::WinitWindowAccessor;
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    /// A little longer than a frame at 60 Hz, so that where Slint paces
+    /// well its frame comes first, and this one is skipped.
+    const WAIT: Duration = Duration::from_millis(18);
+    const RECENT: Duration = Duration::from_millis(12);
+
+    thread_local! {
+        static NEXT: slint::Timer = slint::Timer::default();
+        static LAST: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    /// Called after each frame drawn while something moves.
+    pub fn next_frame(app: &App) {
+        LAST.with(|last| last.set(Some(Instant::now())));
+        NEXT.with(|timer| {
+            if timer.running() {
+                return;
+            }
+            let weak = app.as_weak();
+            timer.start(slint::TimerMode::SingleShot, WAIT, move || {
+                let recent = LAST.with(Cell::get).is_some_and(|at| at.elapsed() < RECENT);
+                if !recent && let Some(app) = weak.upgrade() {
+                    app.window().with_winit_window(|window| window.request_redraw());
+                }
+            });
+        });
+    }
+
+    pub fn log_refresh_rate(app: &App) {
+        let rate = app
+            .window()
+            .with_winit_window(|window| window.current_monitor().and_then(|m| m.refresh_rate_millihertz()))
+            .flatten();
+        match rate {
+            Some(millihertz) => log::info!("display refresh rate: {:.1} Hz", f64::from(millihertz) / 1000.0),
+            None => log::info!("display refresh rate: unknown"),
+        }
     }
 }
 
