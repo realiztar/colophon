@@ -28,7 +28,7 @@ fontique = { version = "0.12", default-features = false, features = ["fontconfig
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 # The 3D books (experiment D), on the desktop for now: Slint renders with
 # wgpu there, and lends its device to draw the books into a texture.
-slint = { version = "=1.19.1", default-features = false, features = ["unstable-wgpu-30"] }
+slint = { version = "=1.19.1", default-features = false, features = ["unstable-wgpu-30", "unstable-winit-030"] }
 colophon-spike-books3d = { path = "../books3d" }
 
 [target.'cfg(windows)'.dependencies]
