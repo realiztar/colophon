@@ -1,0 +1,36 @@
+// The reading assistant's state, shared by the reader's panel and Settings.
+
+export struct ChatLine {
+    // The reader's words, or the assistant's.
+    mine: bool,
+    text: string,
+}
+
+// What the assistant panel shows; Rust fills it.
+export global Assistant {
+    in property <bool> ready;
+    in-out property <bool> setup;
+    in property <string> kept-where;
+    in-out property <int> provider;
+    in-out property <string> model;
+    in-out property <string> base-url;
+    in-out property <string> key;
+    in property <bool> has-key;
+    in property <[ChatLine]> chat;
+    in property <bool> busy;
+    in property <string> error;
+    in property <bool> confirming;
+    in property <string> confirm-what;
+    in property <string> confirm-to;
+    in property <string> confirm-size;
+    in property <string> confirm-start;
+    in property <string> confirm-end;
+    in property <string> confirm-all;
+    callback save-setup();
+    callback forget-key();
+    callback act(int, string);
+    callback send();
+    callback cancel-send();
+    callback stop();
+    callback new-chat();
+}

@@ -404,3 +404,129 @@ msgstr "Detener"
 
 msgid "New"
 msgstr "Nueva"
+
+msgid "Search settings"
+msgstr "Buscar en los ajustes"
+
+msgid "Clear the search"
+msgstr "Borrar la búsqueda"
+
+msgid "General"
+msgstr "General"
+
+msgid "Privacy and data"
+msgstr "Privacidad y datos"
+
+msgid "About"
+msgstr "Acerca de"
+
+msgid "Home greets you with it."
+msgstr "El inicio te saluda con él."
+
+msgid "Language of the app"
+msgstr "Idioma de la app"
+
+msgid "Books keep their own language."
+msgstr "Los libros conservan su propio idioma."
+
+msgid "Colophon only looks for a new version when you ask."
+msgstr "Colophon solo busca una versión nueva cuando se lo pedís."
+
+msgid "Check"
+msgstr "Buscar"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Light, dark, or as the system is."
+msgstr "Claro, oscuro o como esté el sistema."
+
+msgid "The system's accent color; otherwise Colophon's amber."
+msgstr "El color de acento del sistema; si no, el ámbar de Colophon."
+
+msgid "Each book's page takes the colors of its cover."
+msgstr "La ficha de cada libro toma los colores de su portada."
+
+msgid "Motion"
+msgstr "Movimiento"
+
+msgid "Without animations; the system can ask for it too."
+msgstr "Sin animaciones; el sistema también puede pedirlo."
+
+msgid "How every book looks. The Text button while reading changes the same settings."
+msgstr "Cómo se ven todos los libros. El botón Texto, mientras leés, cambia estos mismos ajustes."
+
+msgid "Page"
+msgstr "Página"
+
+msgid "Text size"
+msgstr "Tamaño de letra"
+
+msgid "The book's own, or one of Colophon's."
+msgstr "La del libro, o una de Colophon."
+
+msgid "Two side by side, like an open book, when the window is wide enough."
+msgstr "Dos lado a lado, como un libro abierto, cuando la ventana es bastante ancha."
+
+msgid "How the page moves when you turn it."
+msgstr "Cómo se mueve la página cuando la pasás."
+
+msgid "Anthropic, or any service that speaks OpenAI's API, a local one included."
+msgstr "Anthropic, o cualquier servicio que hable la API de OpenAI, incluso uno local."
+
+msgid "Empty for Colophon's choice."
+msgstr "Vacío para usar el que elige Colophon."
+
+msgid "The model's name at your provider."
+msgstr "El nombre del modelo en tu proveedor."
+
+msgid "Where the service answers."
+msgstr "Dónde responde el servicio."
+
+msgid "Saved. Open a book and tap the assistant."
+msgstr "Guardado. Abrí un libro y tocá el asistente."
+
+msgid "Saved. It still needs a key."
+msgstr "Guardado. Todavía falta la clave."
+
+msgid "Privacy"
+msgstr "Privacidad"
+
+msgid "No telemetry, no accounts"
+msgstr "Sin telemetría ni cuentas"
+
+msgid "Colophon sends nothing about how you use it, and needs no account. Your books, notes and places stay on this device."
+msgstr "Colophon no envía nada sobre cómo lo usás y no necesita cuenta. Tus libros, marcadores y avances quedan en este dispositivo."
+
+msgid "The assistant"
+msgstr "El asistente"
+
+msgid "It only contacts the provider you set up, when you ask, after showing you what it will send."
+msgstr "Solo se comunica con el proveedor que configures, cuando lo pedís, y después de mostrarte lo que va a enviar."
+
+msgid "Your data"
+msgstr "Tus datos"
+
+msgid "Colophon's folder"
+msgstr "Carpeta de Colophon"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "A reader for your own e-books, without DRM."
+msgstr "Un lector para tus propios libros electrónicos, sin DRM."
+
+msgid "License"
+msgstr "Licencia"
+
+msgid "Free software: you can read, change and share its code."
+msgstr "Software libre: podés leer, cambiar y compartir su código."
+
+msgid "Made with"
+msgstr "Hecho con"
+
+msgid "No setting matches “{}”."
+msgstr "Ningún ajuste coincide con «{}»."
