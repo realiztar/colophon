@@ -1,0 +1,160 @@
+import { Theme, Type } from "theme.slint";
+import { FilledButton, QuietButton } from "widgets.slint";
+
+// A book the import left out because a DRM scheme locks it.
+export struct LockedBook {
+    // The file's name.
+    name: string,
+    // Which lock, and the authorized app that opens it.
+    about: string,
+}
+
+// What DRM is, which books have it, and where to read them: Colophon
+// reads DRM-free books and never removes or gets around a lock.
+export component LockedDialog inherits Rectangle {
+    in property <bool> open;
+    in property <[LockedBook]> books;
+    // Discover can be off in Settings; then its button hides.
+    in property <bool> discover-enabled;
+    callback close();
+    callback discover();
+
+    // Escape (and Back) close it, whatever had the keys before.
+    changed open => {
+        if open {
+            scope.focus();
+        }
+    }
+    scope := FocusScope {
+        enabled: open;
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Back {
+                close();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    property <float> in: open ? 1 : 0;
+    animate in { duration: Theme.reduce-motion ? 0ms : 380ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    visible: in > 0;
+
+    Rectangle {
+        background: #000000.with-alpha(0.5 * in);
+        TouchArea {
+            clicked => { close(); }
+        }
+    }
+
+    card := Rectangle {
+        width: min(root.width - 32px, 500px);
+        height: min(root.height - 48px, body.preferred-height);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + 28px * (1 - in);
+        opacity: in;
+        border-radius: 24px;
+        background: Theme.page;
+        border-width: 1px;
+        border-color: Theme.hairline;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 14px;
+        clip: true;
+        accessible-role: groupbox;
+        accessible-label: heading.text;
+        TouchArea { }
+
+        Flickable {
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                padding: 28px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 52px;
+                        height: 52px;
+                        border-radius: 26px;
+                        background: Theme.accent.with-alpha(0.14);
+                        Image {
+                            width: 24px;
+                            height: 24px;
+                            source: @image-url("icons/lock.svg");
+                            colorize: Theme.accent;
+                        }
+                    }
+                }
+
+                heading := Text {
+                    text: books.length == 1 ? @tr("This book is locked with DRM") : @tr("These books are locked with DRM");
+                    font-family: Type.serif;
+                    font-size: 30px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: @tr("DRM is a lock some stores put on a book so that only the apps they authorize can open it. Colophon reads DRM-free books and doesn't remove or get around a lock, so locked books stay out of your library. Nothing was copied.");
+                    font-size: 14px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+
+                Rectangle {
+                    border-radius: 16px;
+                    background: Theme.card;
+                    VerticalLayout {
+                        for book[index] in books: VerticalLayout {
+                            if index > 0: Rectangle {
+                                height: 1px;
+                                background: Theme.hairline;
+                            }
+                            VerticalLayout {
+                                padding: 16px;
+                                padding-top: 13px;
+                                padding-bottom: 13px;
+                                spacing: 3px;
+                                Text {
+                                    text: book.name;
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: book.about;
+                                    font-size: 13px;
+                                    color: Theme.text-2;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: @tr("To read a locked book in Colophon, look for a DRM-free edition: many publishers and stores sell them, often marked “DRM-free”, and classics in the public domain come without DRM in Discover.");
+                    font-size: 14px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    padding-top: 6px;
+                    if discover-enabled: QuietButton {
+                        text: @tr("Open Discover");
+                        clicked => { discover(); }
+                    }
+                    FilledButton {
+                        text: @tr("Got it");
+                        clicked => { close(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -23,9 +23,10 @@ import { Shelf, FlatBook } from "shelf.slint";
 import { Discover, Finds, FoundBook, DiscoverRow, StoreLink } from "discover.slint";
 import { ConnectScreen } from "connect.slint";
 import { AccountCard, QuietItem, AccountMenu, AccountTab } from "account.slint";
+import { LockedDialog, LockedBook } from "locked.slint";
 import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick } from "social.slint";
 
-export { Theme, Leaf, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
+export { Theme, Leaf, Scheme, BookItem, LockedBook, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
 
 export component App inherits Window {
     title: "Colophon";
@@ -82,6 +83,9 @@ export component App inherits Window {
     // A short message at the bottom, for a few seconds.
     in property <string> notice;
     in property <bool> notice-shown;
+    // Books the import left out because DRM locks them.
+    in property <[LockedBook]> locked-books;
+    in-out property <bool> locked-shown;
     in property <[BookItem]> books;
     in property <string> library-subtitle;
     in property <bool> covers-loading;
@@ -532,7 +536,9 @@ export component App inherits Window {
 
     // Back (Android) or Escape: closes what is open; false when nothing is.
     public function go-back() -> bool {
-        if account-menu {
+        if locked-shown {
+            locked-shown = false;
+        } else if account-menu {
             account-menu = false;
         } else if shrinking {
             // On its way back to the shelf already.
@@ -1328,6 +1334,21 @@ export component App inherits Window {
                 font-size: 14px;
                 wrap: word-wrap;
                 vertical-alignment: center;
+            }
+        }
+
+        LockedDialog {
+            open: locked-shown;
+            books: locked-books;
+            discover-enabled: root.discover-enabled;
+            close => {
+                locked-shown = false;
+                keys.focus();
+            }
+            discover => {
+                locked-shown = false;
+                tab = 5;
+                keys.focus();
             }
         }
 

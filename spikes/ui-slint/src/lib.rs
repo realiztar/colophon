@@ -624,7 +624,7 @@ fn cover_arrived(app: &App, id: usize, buffer: SharedPixelBuffer<Rgba8Pixel>) {
 /// Books came in: show them, make their covers and say what happened.
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub(crate) fn books_imported(app: &App, results: Vec<library::Imported>) {
-    let (mut added, mut already, mut failed) = (0usize, 0usize, Vec::new());
+    let (mut added, mut already, mut failed, mut locked) = (0usize, 0usize, Vec::new(), Vec::new());
     let Some((lang, thumbnails)) = with_state(|s| {
         for result in results {
             match result {
@@ -635,6 +635,10 @@ pub(crate) fn books_imported(app: &App, results: Vec<library::Imported>) {
                     added += 1;
                 }
                 library::Imported::AlreadyThere => already += 1,
+                library::Imported::Locked(path, scheme) => {
+                    log::info!("import {}: locked with {scheme}", path.display());
+                    locked.push((path, scheme));
+                }
                 library::Imported::Failed(path, why) => {
                     log::warn!("import {}: {why}", path.display());
                     failed
@@ -679,6 +683,17 @@ pub(crate) fn books_imported(app: &App, results: Vec<library::Imported>) {
     }
     if !parts.is_empty() {
         notify(app, parts.join(" · "));
+    }
+    if !locked.is_empty() {
+        let books: Vec<ui::LockedBook> = locked
+            .iter()
+            .map(|(path, scheme)| ui::LockedBook {
+                name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into(),
+                about: locked_about(scheme, spanish).into(),
+            })
+            .collect();
+        app.set_locked_books(std::rc::Rc::new(slint::VecModel::from(books)).into());
+        app.set_locked_shown(true);
     }
     if added > 0 {
         app.set_covers_loading(true);
@@ -759,6 +774,28 @@ thread_local! {
 }
 
 /// A short message at the bottom of the window, for a few seconds.
+/// Which DRM locks a book, and the authorized app that opens it.
+fn locked_about(scheme: &str, spanish: bool) -> String {
+    match (scheme, spanish) {
+        ("Adobe ADEPT", true) => {
+            "DRM de Adobe. Se abre con Adobe Digital Editions o con la app de la tienda donde lo compraste.".into()
+        }
+        ("Adobe ADEPT", false) => {
+            "Adobe DRM. It opens in Adobe Digital Editions, or in the app of the store you bought it from.".into()
+        }
+        ("Readium LCP", true) => {
+            "DRM LCP, de bibliotecas y algunas tiendas. Se abre con Thorium Reader o con la app de tu biblioteca o tienda.".into()
+        }
+        ("Readium LCP", false) => {
+            "LCP DRM, used by libraries and some stores. It opens in Thorium Reader, or in your library's or store's app.".into()
+        }
+        ("Apple FairPlay", true) => "DRM de Apple. Se abre en Apple Books.".into(),
+        ("Apple FairPlay", false) => "Apple DRM. It opens in Apple Books.".into(),
+        (_, true) => "Tiene DRM. Se abre con la app de la tienda donde lo compraste.".into(),
+        (_, false) => "It has DRM. It opens in the app of the store you bought it from.".into(),
+    }
+}
+
 pub(crate) fn notify(app: &App, text: String) {
     app.set_notice(text.into());
     app.set_notice_shown(true);

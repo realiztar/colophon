@@ -63,7 +63,7 @@ It reads DRM-free EPUB. It ships no books, needs no account and sends nothing an
 - **AI is optional and on your terms.** It uses your own key, kept in the system's secure store, and text is sent only when you ask.
 - **Connect keeps only what it needs.** Your books never leave your device: Connect stores each book's title, author and progress, your reading time per day, your profile and your friends. Profiles are for friends only unless you make yours public. You can export your data or delete the account from the app at any time. The session key is kept in the system's secure store.
 - **Discover asks only while it is open.** It contacts openlibrary.org (and the free libraries' covers) only while you have Discover open, never sends what is in your library, and can be turned off in Settings.
-- **DRM-free books only.** Colophon does not bypass protections or link to pirate download sites. For free and legal books we recommend [Standard Ebooks](https://standardebooks.org) and [Project Gutenberg](https://www.gutenberg.org).
+- **DRM-free books only.** Colophon does not bypass protections or link to pirate download sites. When you add a book with DRM (Adobe, Readium LCP or Apple), it says which lock the book has and which authorized app opens it, and leaves the book out of the library. For free and legal books we recommend [Standard Ebooks](https://standardebooks.org) and [Project Gutenberg](https://www.gutenberg.org).
 
 ## Download
 

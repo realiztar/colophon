@@ -1058,3 +1058,21 @@ msgstr "Leé un libro con amigos, hacia una meta compartida."
 
 msgid "Shorter lines are easier to follow on a wide window."
 msgstr "Las líneas cortas se siguen mejor en una ventana ancha."
+
+msgid "This book is locked with DRM"
+msgstr "Este libro tiene DRM"
+
+msgid "These books are locked with DRM"
+msgstr "Estos libros tienen DRM"
+
+msgid "DRM is a lock some stores put on a book so that only the apps they authorize can open it. Colophon reads DRM-free books and doesn't remove or get around a lock, so locked books stay out of your library. Nothing was copied."
+msgstr "El DRM es un candado que algunas tiendas le ponen a un libro para que solo lo abran las apps que ellas autorizan. Colophon lee libros sin DRM y no saca ni esquiva ese candado, así que los libros con DRM quedan fuera de tu biblioteca. No se copió nada."
+
+msgid "To read a locked book in Colophon, look for a DRM-free edition: many publishers and stores sell them, often marked “DRM-free”, and classics in the public domain come without DRM in Discover."
+msgstr "Para leer un libro con DRM en Colophon, buscá una edición sin DRM: muchas editoriales y tiendas las venden, a menudo marcadas “sin DRM” o “DRM-free”, y en Descubrir los clásicos de dominio público vienen sin DRM."
+
+msgid "Open Discover"
+msgstr "Ir a Descubrir"
+
+msgid "Got it"
+msgstr "Entendido"

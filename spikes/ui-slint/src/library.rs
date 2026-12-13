@@ -50,6 +50,8 @@ pub enum Imported {
     AlreadyThere,
     /// Not an EPUB Colophon can read, or it could not be copied.
     Failed(PathBuf, String),
+    /// Locked with DRM (the scheme's name): left out, never copied.
+    Locked(PathBuf, String),
 }
 
 #[derive(Debug, Clone)]
@@ -171,8 +173,12 @@ impl Library {
             return Imported::AlreadyThere;
         }
         // Read before it is copied: what Colophon cannot open stays out.
-        if let Err(e) = colophon_epub::Book::open(path) {
-            return failed(e.to_string());
+        match colophon_epub::Book::open(path) {
+            Ok(_) => {}
+            Err(colophon_epub::Error::DrmProtected { scheme }) => {
+                return Imported::Locked(path.to_path_buf(), scheme);
+            }
+            Err(e) => return failed(e.to_string()),
         }
         let target = self.book_path(&key);
         let copied = target
