@@ -18,10 +18,6 @@ use colophon_spike_ui::{accent, device};
 
 fn main() -> Result<(), slint::PlatformError> {
     let started = Instant::now();
-    // First of all: Setup.exe and the updates run the program to install
-    // it, update it or remove it, and it quits on its own then.
-    #[cfg(windows)]
-    velopack::VelopackApp::build().run();
     init_log();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let books = device::desktop_books(include_str!("../books.txt"), &repo);
