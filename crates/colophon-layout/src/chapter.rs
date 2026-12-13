@@ -332,6 +332,54 @@ impl Chapter {
     pub fn atoms(&self) -> &[Atom] {
         &self.atoms
     }
+
+    /// The page where the element with this `id` starts: the target of a
+    /// link such as a table of contents entry's `#fragment`.
+    pub fn page_of_id(&self, id: &str) -> Option<usize> {
+        let mut stack = vec![self.doc.root_element().id];
+        while let Some(current) = stack.pop() {
+            let node = self.doc.get_node(current)?;
+            if node.element_data().and_then(|e| e.attr(blitz_dom::local_name!("id"))) == Some(id) {
+                return self.page_of(DomPoint::Element(current));
+            }
+            stack.extend(node.children.iter().rev().copied());
+        }
+        None
+    }
+
+    /// The text of page `index`, a line per line of the page, without the
+    /// soft hyphens the layout inserted: to search it, or to send it to an
+    /// assistant when the reader asks.
+    pub fn page_text(&self, index: usize) -> String {
+        let Some(page) = self.pages.get(index) else { return String::new() };
+        let mut text = String::new();
+        // The last line broke a word at a soft hyphen: the next goes on.
+        let mut joined = true;
+        for (atom, source) in self.atoms.iter().zip(&self.sources) {
+            if atom.top < page.top - 0.5 || atom.top >= page.bottom {
+                continue;
+            }
+            let Some(line) = source.line else { continue };
+            let Some(inline) =
+                self.doc.get_node(source.node).and_then(|n| n.element_data()?.inline_layout_data.as_ref())
+            else {
+                continue;
+            };
+            let Some(range) = inline.layout.get(line).map(|l| l.text_range()) else { continue };
+            let Some(words) = inline.text.get(range) else { continue };
+            let broken = words.trim_end().ends_with(SHY);
+            let words: String = words.chars().filter(|&c| c != SHY).collect();
+            let words = words.trim();
+            if !words.is_empty() {
+                if !text.is_empty() && !joined {
+                    text.push('\n');
+                }
+                text.push_str(words);
+                joined = broken;
+            }
+        }
+        text
+    }
 }
 
 impl Chapter {

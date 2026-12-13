@@ -703,7 +703,7 @@ pub(crate) fn read(mut ui: Ui, book: usize) {
     let settings = reading_settings(ui);
     with_state(|s| {
         s.page_settings = Some(settings.clone());
-        s.pages.send(PageCommand::Open { path, settings, at: None });
+        s.pages.send(PageCommand::Open { path, settings, at: None, spread: false });
     });
 }
 
