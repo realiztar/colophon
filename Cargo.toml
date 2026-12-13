@@ -6,6 +6,8 @@ members = ["crates/*", "spikes/*"]
 edition = "2024"
 rust-version = "1.90"
 publish = false
+license = "GPL-3.0-or-later"
+repository = "https://github.com/realiztar/colophon"
 
 [workspace.dependencies]
 # EPUB container and XML
