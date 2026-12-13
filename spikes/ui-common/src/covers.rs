@@ -192,9 +192,43 @@ impl Thumbnails {
         }
     }
 
-    /// Deletes the thumbnail of the book with `key`.
+    /// Deletes the thumbnail of the book with `key`, and its own cover.
     pub fn forget(&self, key: &str) {
         let _ = fs::remove_file(self.key_path(key));
+        let _ = fs::remove_file(self.own_path(key));
+    }
+
+    /// The picture the reader chose for the book with `key`, as they gave it.
+    fn own_path(&self, key: &str) -> PathBuf {
+        self.dir.join(format!("own-{key}"))
+    }
+
+    /// The book with `key` shows `image` (a JPEG, PNG, WebP or GIF file) as
+    /// its cover from now on: its thumbnail is made again from it.
+    pub fn set_own_cover(&self, book: &Book, image: &Path) -> io::Result<()> {
+        let bytes = fs::read(image)?;
+        image::load_from_memory(&bytes).map_err(io::Error::other)?;
+        fs::create_dir_all(&self.dir)?;
+        let own = self.own_path(&book.key);
+        fs::write(own.with_extension("part"), &bytes)?;
+        fs::rename(own.with_extension("part"), &own)?;
+        self.make(book, &self.key_path(&book.key))
+    }
+
+    /// The book with `key` shows its own cover again.
+    pub fn drop_own_cover(&self, book: &Book) -> io::Result<()> {
+        let _ = fs::remove_file(self.own_path(&book.key));
+        self.remake(book)
+    }
+
+    /// Makes `book`'s thumbnail again: its file changed.
+    pub fn remake(&self, book: &Book) -> io::Result<()> {
+        fs::create_dir_all(&self.dir)?;
+        self.make(book, &self.key_path(&book.key))
+    }
+
+    pub fn has_own_cover(&self, key: &str) -> bool {
+        self.own_path(key).is_file()
     }
 
     /// Makes the thumbnails that are missing, on `threads` threads, calling
@@ -243,12 +277,20 @@ impl Thumbnails {
     }
 
     fn make(&self, book: &Book, path: &Path) -> io::Result<()> {
-        let pixels = match &book.source {
-            Source::Invented { seed } => draw_invented(*seed, THUMB_WIDTH, THUMB_HEIGHT),
-            Source::Epub(epub) => match epub_cover(epub) {
-                Some(cover) => fit_cover(&cover, THUMB_WIDTH, THUMB_HEIGHT),
-                None => draw_invented(book.id as u64, THUMB_WIDTH, THUMB_HEIGHT),
-            },
+        let own =
+            fs::read(self.own_path(&book.key)).ok().and_then(|bytes| image::load_from_memory(&bytes).ok());
+        let pixels = if let Some(own) = own {
+            let own = own.to_rgba8();
+            let own = Pixels { width: own.width(), height: own.height(), rgba: own.into_raw() };
+            fit_cover(&own, THUMB_WIDTH, THUMB_HEIGHT)
+        } else {
+            match &book.source {
+                Source::Invented { seed } => draw_invented(*seed, THUMB_WIDTH, THUMB_HEIGHT),
+                Source::Epub(epub) => match epub_cover(epub) {
+                    Some(cover) => fit_cover(&cover, THUMB_WIDTH, THUMB_HEIGHT),
+                    None => draw_invented(book.id as u64, THUMB_WIDTH, THUMB_HEIGHT),
+                },
+            }
         };
         let rgb: Vec<u8> = pixels.rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
         let mut jpeg = Vec::with_capacity(32 * 1024);

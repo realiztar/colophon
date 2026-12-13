@@ -12,10 +12,10 @@ import "../../../assets/fonts/reading/AtkinsonHyperlegible-Regular.ttf";
 
 import { Theme, Type, Scheme, BookItem } from "theme.slint";
 import { NavItem, SideItem, Ribbon, RibbonLoader } from "widgets.slint";
-import { Home } from "home.slint";
+import { Home, HomePage, ShelfCard } from "home.slint";
 import { Intro } from "intro.slint";
 import { Library } from "library.slint";
-import { Detail } from "detail.slint";
+import { Detail, BookPage, Fact } from "detail.slint";
 import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf } from "reader.slint";
 import { Settings, Swatch, SettingsSearch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
@@ -24,8 +24,12 @@ import { Discover, Finds, FoundBook, DiscoverRow, StoreLink } from "discover.sli
 import { ConnectScreen } from "connect.slint";
 import { AccountCard, QuietItem, AccountMenu, AccountTab } from "account.slint";
 import { LockedDialog, LockedBook } from "locked.slint";
+import { Organize, ShelfRow, TagRow, WorkRow, BookMenu, OrganizeDialogs } from "organize.slint";
 import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick } from "social.slint";
 
+export { Organize, ShelfRow, TagRow, WorkRow }
+export { BookPage, Fact }
+export { HomePage, ShelfCard }
 export { Theme, Leaf, Scheme, BookItem, LockedBook, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
 
 export component App inherits Window {
@@ -46,7 +50,6 @@ export component App inherits Window {
     in property <bool> home-has-hero;
     in property <color> hero-seed: Theme.card;
     in property <[BookItem]> home-others;
-    in property <bool> home-others-recent;
     // For the side menu: the one to continue and a few others.
     in property <[BookItem]> reading-now;
     in property <string> greeting;
@@ -332,6 +335,11 @@ export component App inherits Window {
     property <float> from-below: 1;
     changed tab => {
         account-menu = false;
+        // A book's page belongs to the place it opened in.
+        if selected >= 0 && !detail-in-pane {
+            selected = -1;
+            hero = 0;
+        }
         from-below = order >= last-order ? 1 : -1;
         last-order = order;
         enter-duration = 0ms;
@@ -464,6 +472,23 @@ export component App inherits Window {
 
     property <Scheme> detail-scheme: cover-colors && cover-scheme-of == selected ? (Theme.dark ? cover-dark : cover-light) : Theme.s;
 
+    // A place of the menu; the one open again leaves a book's page.
+    function go-to(place: int) {
+        if place == tab && selected >= 0 && !detail-in-pane {
+            close-detail();
+        }
+        tab = place;
+    }
+
+    // A group to read book `index` together, on Connect.
+    function read-together(index: int) {
+        leave-connect-pages();
+        Connect.section = 3;
+        tab = 6;
+        Connect.new-group-book = index;
+        Connect.new-group();
+    }
+
     public function open-detail(index: int, x: length, y: length, width: length, height: length) {
         open-detail-from(index, x, y, width, height, expanded && tab == 0);
     }
@@ -537,7 +562,9 @@ export component App inherits Window {
 
     // Back (Android) or Escape: closes what is open; false when nothing is.
     public function go-back() -> bool {
-        if locked-shown {
+        if Organize.dialog != 0 {
+            Organize.dialog = 0;
+        } else if locked-shown {
             locked-shown = false;
         } else if account-menu {
             account-menu = false;
@@ -757,7 +784,7 @@ export component App inherits Window {
                     icon: @image-url("icons/home.svg");
                     label: @tr("Home");
                     selected: tab == 4;
-                    clicked => { tab = 4; }
+                    clicked => { go-to(4); }
                 }
                 SideItem {
                     height: nav-item-height;
@@ -766,7 +793,7 @@ export component App inherits Window {
                     label: @tr("Library");
                     count: root.library-count;
                     selected: tab == 0;
-                    clicked => { tab = 0; }
+                    clicked => { go-to(0); }
                 }
                 if discover-enabled: SideItem {
                     height: nav-item-height;
@@ -774,7 +801,7 @@ export component App inherits Window {
                     icon: @image-url("icons/discover.svg");
                     label: @tr("Discover");
                     selected: tab == 5;
-                    clicked => { tab = 5; }
+                    clicked => { go-to(5); }
                 }
                 if shelf-enabled: SideItem {
                     height: nav-item-height;
@@ -782,7 +809,7 @@ export component App inherits Window {
                     icon: @image-url("icons/shelf.svg");
                     label: @tr("Shelf");
                     selected: tab == 3;
-                    clicked => { tab = 3; }
+                    clicked => { go-to(3); }
                 }
                 if test-library: SideItem {
                     height: nav-item-height;
@@ -790,7 +817,7 @@ export component App inherits Window {
                     icon: @image-url("icons/results.svg");
                     label: @tr("Measurements");
                     selected: tab == 2;
-                    clicked => { tab = 2; }
+                    clicked => { go-to(2); }
                 }
             }
 
@@ -908,7 +935,6 @@ export component App inherits Window {
                 has-hero: root.home-has-hero;
                 hero-seed: root.hero-seed;
                 others: root.home-others;
-                others-recent: root.home-others-recent;
                 greeting: root.greeting;
                 summary: root.summary;
                 week: root.week;
@@ -934,7 +960,25 @@ export component App inherits Window {
                     keys.focus();
                 }
                 open-book(index, x, y, w, h) => { open-detail-from(index, x, y, w, h, false); }
-                see-library => { tab = 0; }
+                see-library => { go-to(0); }
+                open-shelf(index) => {
+                    Organize.query = "";
+                    Organize.status = 0;
+                    Organize.collection = index;
+                    Organize.view-changed();
+                    go-to(0);
+                }
+                see-friends => {
+                    leave-connect-pages();
+                    Connect.section = 2;
+                    tab = 6;
+                }
+                discover-enabled: root.discover-enabled;
+                discover => { go-to(5); }
+                new-collection => {
+                    Organize.book = -1;
+                    Organize.dialog = 3;
+                }
             }
 
             library := Library {
@@ -951,7 +995,13 @@ export component App inherits Window {
                 lifted: flying ? hero-book : -1;
                 can-import: !root.test-library;
                 importing: root.importing;
+                touch-screen: compact;
                 open(index, x, y, w, h) => { open-detail(index, x, y, w, h); }
+                menu(index, x, y) => { book-menu.open-at(index, x, y); }
+                new-collection => {
+                    Organize.book = -1;
+                    Organize.dialog = 3;
+                }
                 import => { root.import-books(); }
                 open-link(url) => { root.open-link(url); }
             }
@@ -966,13 +1016,66 @@ export component App inherits Window {
                     width: 1px;
                     background: Theme.hairline;
                 }
-                Text {
-                    text: @tr("Choose a book to see it here");
-                    color: Theme.text-3;
-                    font-size: 15px;
-                    width: parent.width - 48px;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
+                // Three faint books, and what the pane will show.
+                VerticalLayout {
+                    x: 32px;
+                    width: parent.width - 64px;
+                    alignment: center;
+                    spacing: 10px;
+                    Rectangle {
+                        height: 130px;
+                        // Left, right, then the middle one over them.
+                        for n in 3: Rectangle {
+                            property <int> i: [0, 2, 1][n];
+                            x: (parent.width - 66px) / 2 + (i - 1) * 34px;
+                            y: i == 1 ? 0 : 12px;
+                            width: 66px;
+                            height: 100px;
+                            border-radius: 5px;
+                            transform-origin: { x: self.width / 2, y: self.height };
+                            transform-rotation: (i - 1) * 9deg;
+                            background: i == 1 ? Theme.accent.with-alpha(0.22) : Theme.text-3.with-alpha(0.12);
+                            border-width: 1px;
+                            border-color: i == 1 ? Theme.accent.with-alpha(0.35) : Theme.hairline;
+                            Rectangle {
+                                x: 10px;
+                                y: 16px;
+                                width: parent.width - 20px;
+                                height: 4px;
+                                border-radius: 2px;
+                                background: Theme.text-3.with-alpha(0.3);
+                            }
+                            Rectangle {
+                                x: 10px;
+                                y: 26px;
+                                width: parent.width * 0.4;
+                                height: 4px;
+                                border-radius: 2px;
+                                background: Theme.text-3.with-alpha(0.2);
+                            }
+                        }
+                    }
+                    Text {
+                        text: @tr("Pick a book");
+                        font-family: Type.serif;
+                        font-size: 24px;
+                        color: Theme.text;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: @tr("What it's about, how long it is, where you keep it and what your friends think of it.");
+                        color: Theme.text-3;
+                        font-size: 13.5px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: @tr("Right-click a book for everything you can do with it.");
+                        color: Theme.text-3.with-alpha(0.8);
+                        font-size: 12.5px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
                 }
             }
 
@@ -1095,25 +1198,25 @@ export component App inherits Window {
                     icon: @image-url("icons/home.svg");
                     label: @tr("Home");
                     selected: tab == 4;
-                    clicked => { tab = 4; }
+                    clicked => { go-to(4); }
                 }
                 NavItem {
                     icon: @image-url("icons/library.svg");
                     label: @tr("Library");
                     selected: tab == 0;
-                    clicked => { tab = 0; }
+                    clicked => { go-to(0); }
                 }
                 if discover-enabled: NavItem {
                     icon: @image-url("icons/discover.svg");
                     label: @tr("Discover");
                     selected: tab == 5;
-                    clicked => { tab = 5; }
+                    clicked => { go-to(5); }
                 }
                 if shelf-enabled: NavItem {
                     icon: @image-url("icons/shelf.svg");
                     label: "3D";
                     selected: tab == 3;
-                    clicked => { tab = 3; }
+                    clicked => { go-to(3); }
                 }
                 AccountTab {
                     selected: tab == 1 || tab == 6;
@@ -1124,33 +1227,45 @@ export component App inherits Window {
                     icon: @image-url("icons/results.svg");
                     label: @tr("Measurements");
                     selected: tab == 2;
-                    clicked => { tab = 2; }
+                    clicked => { go-to(2); }
                 }
             }
         }
 
-        // The detail: the side pane on wide windows, a page of its own
-        // otherwise, which fades in as the cover flies to it.
+        // The detail: the side pane on wide windows, a page of the content
+        // area otherwise, beside the navigation, which fades in as the
+        // cover flies to it.
         detail := Detail {
             // In the pane it slides in from the right.
-            x: detail-in-pane ? content.x + content.width - pane-width + 24px * (1 - pane-in) : 0;
-            y: detail-in-pane ? content.y : 0;
-            width: detail-in-pane ? pane-width : root.width;
-            height: detail-in-pane ? content.height : root.height;
+            x: detail-in-pane ? content.x + content.width - pane-width + 24px * (1 - pane-in) : content.x;
+            y: content.y;
+            width: detail-in-pane ? pane-width : content.width;
+            height: content.height;
+            border-radius: detail-in-pane || compact ? 0 : 18px;
             visible: selected >= 0 && (detail-in-pane ? tab == 0 && expanded : true);
             opacity: detail-in-pane ? pane-in : hero;
             pane: detail-in-pane;
-            inset-top: detail-in-pane ? 0 : inset-top;
+            compact: compact;
             book: root.books[max(0, selected)];
             s: detail-scheme;
             hide-cover: flying;
             can-remove: !root.test-library;
             back => { close-detail(); }
-            remove => { root.remove-book(selected); }
             read => {
                 reading = true;
                 root.read(selected);
                 keys.focus();
+            }
+            menu(x, y) => { book-menu.open-at(selected, x, y); }
+            favorite => { Organize.act(selected, "favorite"); }
+            recommend => {
+                Organize.about(selected);
+                Organize.act(selected, "recommend");
+            }
+            together => { read-together(selected); }
+            connect => {
+                close-detail();
+                tab = 6;
             }
         }
 
@@ -1346,6 +1461,29 @@ export component App inherits Window {
                 wrap: word-wrap;
                 vertical-alignment: center;
             }
+        }
+
+        // A book's menu, from a right click or its button, and the dialogs
+        // it opens.
+        book-menu := BookMenu {
+            x: 0;
+            y: 0;
+            area-width: root.width;
+            area-height: root.height;
+            signed-in: Connect.signed-in;
+            social: Connect.social;
+            read(index) => {
+                reading = true;
+                root.read(index);
+                keys.focus();
+            }
+            details(index) => {
+                open-detail-from(index, self.menu-x - 30px, self.menu-y - 45px, 60px, 90px, expanded && tab == 0);
+            }
+            together(index) => { read-together(index); }
+        }
+        OrganizeDialogs {
+            closed => { keys.focus(); }
         }
 
         LockedDialog {

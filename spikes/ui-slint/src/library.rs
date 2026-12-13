@@ -44,8 +44,8 @@ struct Entry {
 /// What came of importing one file.
 #[derive(Debug)]
 pub enum Imported {
-    /// A new book, at the end of the library.
-    Added(Book),
+    /// A new book, at the end of the library, and the file it came from.
+    Added(Book, PathBuf),
     /// The library already had it.
     AlreadyThere,
     /// Not an EPUB Colophon can read, or it could not be copied.
@@ -143,7 +143,7 @@ impl Library {
         let mut results = Vec::new();
         for path in expand(paths) {
             let result = self.import_one(&path, &entries, first_id + results_added(&results));
-            if let Imported::Added(book) = &result {
+            if let Imported::Added(book, _) = &result {
                 entries.push(Entry {
                     key: book.key.clone(),
                     added: now(),
@@ -193,7 +193,42 @@ impl Library {
         if book.title.trim().is_empty() {
             book.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         }
-        Imported::Added(book)
+        Imported::Added(book, path.to_path_buf())
+    }
+
+    /// When the book with `key` was added, in seconds since 1970.
+    pub fn added(&self, key: &str) -> Option<u64> {
+        self.entries().into_iter().find(|e| e.key == key).map(|e| e.added)
+    }
+
+    /// Puts the EPUB at `path` in place of the book with `key`'s copy. The
+    /// book keeps its key, so its progress, notes and place in the library
+    /// stay; it takes the new file's title, author and language.
+    pub fn replace(&self, key: &str, path: &Path) -> Result<Book, String> {
+        let mut entries = self.entries();
+        let Some(at) = entries.iter().position(|e| e.key == key) else {
+            return Err("not in the library".into());
+        };
+        match colophon_epub::Book::open(path) {
+            Ok(_) => {}
+            Err(colophon_epub::Error::DrmProtected { scheme }) => return Err(format!("DRM: {scheme}")),
+            Err(e) => return Err(e.to_string()),
+        }
+        let bytes = fs::read(path).map_err(|e| e.to_string())?;
+        let target = self.book_path(key);
+        fs::write(target.with_extension("part"), &bytes)
+            .and_then(|()| fs::rename(target.with_extension("part"), &target))
+            .map_err(|e| e.to_string())?;
+        let mut book = catalog::from_epub(at, key.to_string(), &target);
+        if book.title.trim().is_empty() {
+            book.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        }
+        let e = &mut entries[at];
+        e.title = book.title.clone();
+        e.author = book.author.clone();
+        e.language = book.language;
+        self.write(&entries).map_err(|e| e.to_string())?;
+        Ok(book)
     }
 
     /// Takes the book with `key` out of the library, and deletes its copy.
@@ -208,7 +243,7 @@ impl Library {
 }
 
 fn results_added(results: &[Imported]) -> usize {
-    results.iter().filter(|r| matches!(r, Imported::Added(_))).count()
+    results.iter().filter(|r| matches!(r, Imported::Added(..))).count()
 }
 
 /// The files to import: each EPUB named, and the EPUBs in each folder named
@@ -283,7 +318,8 @@ mod tests {
             return;
         };
         let results = library.import(std::slice::from_ref(&epub), 0);
-        let Imported::Added(book) = &results[0] else { panic!("{results:?}") };
+        let Imported::Added(book, from) = &results[0] else { panic!("{results:?}") };
+        assert_eq!(from, &epub);
         assert!(!book.title.is_empty());
         let again = library.import(&[epub], 1);
         assert!(matches!(again[..], [Imported::AlreadyThere]));

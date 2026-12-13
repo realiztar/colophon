@@ -15,12 +15,6 @@ msgstr "Automático"
 msgid "Back"
 msgstr "Volver"
 
-msgid "Black"
-msgstr "Negro"
-
-msgid "Choose a book to see it here"
-msgstr "Elegí un libro para verlo acá"
-
 msgid "Continue reading"
 msgstr "Continuar leyendo"
 
@@ -29,18 +23,6 @@ msgstr "Colores de la portada"
 
 msgid "Dark"
 msgstr "Oscuro"
-
-msgid "Each book's page takes the colors of its cover"
-msgstr "La ficha de cada libro toma los colores de su portada"
-
-msgid "Font size"
-msgstr "Tamaño de letra"
-
-msgid "Gray"
-msgstr "Gris"
-
-msgid "Hello, {}!"
-msgstr "¡Hola, {}!"
 
 msgid "Language"
 msgstr "Idioma"
@@ -57,9 +39,6 @@ msgstr "Medir rendimiento"
 msgid "Measuring…"
 msgstr "Midiendo…"
 
-msgid "No animation"
-msgstr "Sin animación"
-
 msgid "Not started"
 msgstr "Sin empezar"
 
@@ -69,14 +48,8 @@ msgstr "Solo se abren los libros del corpus"
 msgid "Page turn"
 msgstr "Pase de página"
 
-msgid "Progress: {}%"
-msgstr "Leído: {} %"
-
 msgid "Read"
 msgstr "Leer"
-
-msgid "Reading theme"
-msgstr "Tema de lectura"
 
 msgid "Reading"
 msgstr "Lectura"
@@ -87,9 +60,6 @@ msgstr "Reducir movimiento"
 msgid "Results"
 msgstr "Resultados"
 
-msgid "Sepia"
-msgstr "Sepia"
-
 msgid "Settings"
 msgstr "Ajustes"
 
@@ -98,18 +68,6 @@ msgstr "Deslizar"
 
 msgid "System color"
 msgstr "Color del sistema"
-
-msgid "The system's accent color; otherwise Colophon's amber"
-msgstr "El color de acento del sistema; si no, el ámbar de Colophon"
-
-msgid "Try accents, ñ, ¿ and ¡"
-msgstr "Probá con tildes, ñ, ¿ y ¡"
-
-msgid "White"
-msgstr "Blanco"
-
-msgid "Without animations; the system can ask for it too"
-msgstr "Sin animaciones; el sistema también puede pedirlo"
 
 msgid "Profile"
 msgstr "Perfil"
@@ -168,9 +126,6 @@ msgstr "Continuar"
 msgid "See the book"
 msgstr "Ver el libro"
 
-msgid "Also reading"
-msgstr "También estás leyendo"
-
 msgid "See all"
 msgstr "Ver todo"
 
@@ -191,9 +146,6 @@ msgstr "Agregar libros"
 
 msgid "Looking for something to read? These libraries have thousands of free, legal books in the public domain:"
 msgstr "¿Buscás algo para leer? Estas bibliotecas tienen miles de libros gratis y legales, de dominio público:"
-
-msgid "Remove it: yes"
-msgstr "Sí, quitarlo"
 
 msgid "Remove from library"
 msgstr "Quitar de la biblioteca"
@@ -288,12 +240,6 @@ msgstr "Letra"
 msgid "The book's"
 msgstr "La del libro"
 
-msgid "Serif"
-msgstr "Con serifa"
-
-msgid "Sans"
-msgstr "Sin serifa"
-
 msgid "Justified text"
 msgstr "Texto justificado"
 
@@ -311,9 +257,6 @@ msgstr "Dos"
 
 msgid "Turning pages"
 msgstr "Al pasar página"
-
-msgid "Animated"
-msgstr "Animado"
 
 msgid "None"
 msgstr "Sin animación"
@@ -591,9 +534,6 @@ msgstr "Millones de libros del catálogo abierto de Open Library"
 msgid "Free only"
 msgstr "Solo gratis"
 
-msgid "No free books found. Try without \"Free only\"."
-msgstr "No hay libros gratis con eso. Probá sin «Solo gratis»."
-
 msgid "No books found. Try other words."
 msgstr "No se encontraron libros. Probá con otras palabras."
 
@@ -602,35 +542,14 @@ msgstr "Libros del catálogo abierto de Open Library. Solo se conecta a openlibr
 
 # Colophon Connect.
 
-msgid "Your reading on every device, and with your friends. Optional, and free."
-msgstr "Tu lectura en todos tus dispositivos, y con tus amigos. Opcional y gratis."
-
-msgid "Your progress, everywhere"
-msgstr "Tu progreso, en todos lados"
-
-msgid "Each book where you left it, on your computer and your phone."
-msgstr "Cada libro donde lo dejaste, en tu compu y en tu celular."
-
 msgid "Statistics"
 msgstr "Estadísticas"
-
-msgid "Time read, streaks, and the books of each year."
-msgstr "Tiempo de lectura, rachas y los libros de cada año."
 
 msgid "Friends"
 msgstr "Amigos"
 
-msgid "See what they read, compare and recommend books."
-msgstr "Mirá qué leen, compará y recomendá libros."
-
 msgid "Read together"
 msgstr "Leer juntos"
-
-msgid "One book, a group: each at their own pace, on the same page."
-msgstr "Un libro, un grupo: cada uno a su ritmo, en la misma página."
-
-msgid "Discover learns from your favorites and your ratings."
-msgstr "Descubrir aprende de tus favoritos y tus calificaciones."
 
 msgid "Sign in"
 msgstr "Entrar"
@@ -926,18 +845,6 @@ msgstr "Favorito"
 msgid "Rate books or mark your favorites with the heart, and Discover will pick books for you here."
 msgstr "Calificá libros o marcá tus favoritos con el corazón, y Descubrir va a elegir libros para vos acá."
 
-msgid "Your books"
-msgstr "Tus libros"
-
-msgid "finished"
-msgstr "terminados"
-
-msgid "in progress"
-msgstr "en curso"
-
-msgid "Reading time, streaks and the statistics of each year come with Colophon Connect, along with your progress on every device."
-msgstr "El tiempo de lectura, las rachas y las estadísticas de cada año vienen con Colophon Connect, junto con tu progreso en todos tus dispositivos."
-
 msgid "About Connect"
 msgstr "Sobre Connect"
 
@@ -1076,3 +983,432 @@ msgstr "Ir a Descubrir"
 
 msgid "Got it"
 msgstr "Entendido"
+
+msgid "Pick a book"
+msgstr "Elegí un libro"
+
+msgid "What it's about, how long it is, where you keep it and what your friends think of it."
+msgstr "De qué trata, cuánto dura, dónde lo guardás y qué opinan tus amigos."
+
+msgid "Right-click a book for everything you can do with it."
+msgstr "Hacé clic derecho en un libro para ver todo lo que podés hacer con él."
+
+msgid "About this book"
+msgstr "Sobre este libro"
+
+msgid "Reading the book…"
+msgstr "Leyendo el libro…"
+
+msgid "The book doesn't describe itself. Add a description of your own with Edit details, in its menu."
+msgstr "El libro no trae descripción. Agregale una tuya con Editar datos, en su menú."
+
+msgid "Details"
+msgstr "Datos"
+
+msgid "More"
+msgstr "Más"
+
+msgid "Not started yet"
+msgstr "Sin empezar"
+
+msgid "Read again"
+msgstr "Leer de nuevo"
+
+msgid "Recommend"
+msgstr "Recomendar"
+
+msgid "In no collection, with no tags. Put it in a collection, or tag it, from its menu."
+msgstr "No está en ninguna colección ni tiene etiquetas. Ponelo en una colección, o etiquetalo, desde su menú."
+
+msgid "Your review"
+msgstr "Tu reseña"
+
+msgid "Give it stars, then tell what you thought"
+msgstr "Ponele estrellas y después contá qué te pareció"
+
+msgid "Write a review"
+msgstr "Escribir una reseña"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "What did you think?"
+msgstr "¿Qué te pareció?"
+
+msgid "Your friends see it on your profile"
+msgstr "Tus amigos la ven en tu perfil"
+
+msgid "Post"
+msgstr "Publicar"
+
+msgid "Friends and this book"
+msgstr "Tus amigos y este libro"
+
+msgid "Read with friends"
+msgstr "Leé con amigos"
+
+msgid "With Colophon Connect, rate and review this book, recommend it to a friend, or read it together. It's optional, and free."
+msgstr "Con Colophon Connect podés puntuar y reseñar este libro, recomendárselo a un amigo o leerlo juntos. Es opcional y gratis."
+
+msgid "Learn more"
+msgstr "Saber más"
+
+msgid "Nothing here with these filters."
+msgstr "Nada por acá con estos filtros."
+
+msgid "Any language"
+msgstr "Cualquier idioma"
+
+msgid "English"
+msgstr "Inglés"
+
+msgid "Spanish"
+msgstr "Español"
+
+msgid "French"
+msgstr "Francés"
+
+msgid "German"
+msgstr "Alemán"
+
+msgid "Italian"
+msgstr "Italiano"
+
+msgid "Portuguese"
+msgstr "Portugués"
+
+msgid "Published"
+msgstr "Publicación"
+
+msgid "Any time"
+msgstr "Cualquier época"
+
+msgid "Last 5 years"
+msgstr "Últimos 5 años"
+
+msgid "Since 2000"
+msgstr "Desde el 2000"
+
+msgid "20th century"
+msgstr "Siglo XX"
+
+msgid "19th century"
+msgstr "Siglo XIX"
+
+msgid "Before 1800"
+msgstr "Antes de 1800"
+
+msgid "Length"
+msgstr "Extensión"
+
+msgid "Any length"
+msgstr "Cualquier extensión"
+
+msgid "Under 200 pages"
+msgstr "Menos de 200 páginas"
+
+msgid "200 to 400 pages"
+msgstr "De 200 a 400 páginas"
+
+msgid "Over 400 pages"
+msgstr "Más de 400 páginas"
+
+msgid "Order"
+msgstr "Orden"
+
+msgid "Suggested"
+msgstr "Sugerido"
+
+msgid "Most read"
+msgstr "Más leídos"
+
+msgid "Best rated"
+msgstr "Mejor valorados"
+
+msgid "Newest"
+msgstr "Más nuevos"
+
+msgid "Oldest"
+msgstr "Más antiguos"
+
+msgid "Clear the filters"
+msgstr "Quitar los filtros"
+
+msgid "Clear"
+msgstr "Quitar"
+
+msgid "No books match these filters. Try taking one away."
+msgstr "Ningún libro cumple estos filtros. Probá sacando uno."
+
+msgid "1 book"
+msgstr "1 libro"
+
+msgid "{} books"
+msgstr "{} libros"
+
+msgid "New collection"
+msgstr "Nueva colección"
+
+msgid "Group books your way"
+msgstr "Agrupá libros a tu manera"
+
+msgid "Your reading, everywhere"
+msgstr "Tu lectura, en todas partes"
+
+msgid "Reading time, streaks and yearly statistics come with Colophon Connect, along with your place on every device and your friends."
+msgstr "El tiempo de lectura, las rachas y las estadísticas del año vienen con Colophon Connect, junto con dónde quedaste en cada dispositivo y tus amigos."
+
+msgid "Streak"
+msgstr "Racha"
+
+msgid "In progress"
+msgstr "En curso"
+
+msgid "day"
+msgstr "día"
+
+msgid "days"
+msgstr "días"
+
+msgid "Keep it going today"
+msgstr "Seguila hoy"
+
+msgid "Read a page to start one"
+msgstr "Leé una página para empezar una"
+
+msgid "books started"
+msgstr "libros empezados"
+
+msgid "of 1 book in your library"
+msgstr "de 1 libro en tu biblioteca"
+
+msgid "of {} books in your library"
+msgstr "de {} libros en tu biblioteca"
+
+msgid "Keep reading"
+msgstr "Seguí leyendo"
+
+msgid "Recently added"
+msgstr "Agregados hace poco"
+
+msgid "Your collections"
+msgstr "Tus colecciones"
+
+msgid "From your friends"
+msgstr "De tus amigos"
+
+msgid "Find your next book"
+msgstr "Encontrá tu próximo libro"
+
+msgid "Free classics from Project Gutenberg and Standard Ebooks, and what readers love on Open Library."
+msgstr "Clásicos gratis de Project Gutenberg y Standard Ebooks, y lo que más gusta a los lectores de Open Library."
+
+msgid "No books match"
+msgstr "Ningún libro coincide"
+
+msgid "This collection is empty. Right-click a book, or use its ⋯ button, to put it here."
+msgstr "Esta colección está vacía. Hacé clic derecho en un libro, o usá su botón ⋯, para ponerlo acá."
+
+msgid "Try other words, or fewer filters."
+msgstr "Probá con otras palabras, o con menos filtros."
+
+msgid "Show every book"
+msgstr "Mostrar todos los libros"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Every book"
+msgstr "Todos los libros"
+
+msgid "Rename the collection"
+msgstr "Cambiar el nombre de la colección"
+
+msgid "Delete the collection"
+msgstr "Eliminar la colección"
+
+msgid "Last added"
+msgstr "Últimos agregados"
+
+msgid "Last read"
+msgstr "Últimos leídos"
+
+msgid "Title"
+msgstr "Título"
+
+msgid "Author"
+msgstr "Autor"
+
+msgid "Progress"
+msgstr "Progreso"
+
+msgid "Book details"
+msgstr "Detalles del libro"
+
+msgid "Edit details"
+msgstr "Editar datos"
+
+msgid "Change the cover"
+msgstr "Cambiar la portada"
+
+msgid "Use the book's own cover"
+msgstr "Usar la portada del libro"
+
+msgid "Add to favorites"
+msgstr "Añadir a favoritos"
+
+msgid "Add to a collection"
+msgstr "Añadir a una colección"
+
+msgid "Tags"
+msgstr "Etiquetas"
+
+msgid "Recommend to a friend"
+msgstr "Recomendar a un amigo"
+
+msgid "Show in folder"
+msgstr "Mostrar en la carpeta"
+
+msgid "Export the file"
+msgstr "Exportar el archivo"
+
+msgid "Replace the file"
+msgstr "Reemplazar el archivo"
+
+msgid "Reset progress"
+msgstr "Reiniciar el progreso"
+
+msgid "Sync it again"
+msgstr "Volver a sincronizarlo"
+
+msgid "Leave out of sync"
+msgstr "Excluir de la sincronización"
+
+msgid "Delete the file from this device"
+msgstr "Eliminar el archivo de este dispositivo"
+
+msgid "Collections"
+msgstr "Colecciones"
+
+msgid "No collections yet: make one, and put books in it to find them together."
+msgstr "Todavía no hay colecciones: creá una y poné libros en ella para encontrarlos juntos."
+
+msgid "New collection…"
+msgstr "Nueva colección…"
+
+msgid "What you change here shows in Colophon. The EPUB file stays as it is."
+msgstr "Lo que cambies acá se ve en Colophon. El archivo EPUB queda como está."
+
+msgid "Series"
+msgstr "Serie"
+
+msgid "The series and its number, if it has one"
+msgstr "La serie y su número, si tiene"
+
+msgid "Description"
+msgstr "Descripción"
+
+msgid "In Colophon Connect"
+msgstr "En Colophon Connect"
+
+msgid "Connect knows it as “{}” by {}, from Open Library."
+msgstr "Connect lo conoce como «{}» de {}, de Open Library."
+
+msgid "Connect knows it as “{}” by {}, from the file. If it isn't finding the book, look for it in Open Library and choose the right one."
+msgstr "Connect lo conoce como «{}» de {}, según el archivo. Si no encuentra el libro, buscalo en Open Library y elegí el correcto."
+
+msgid "Title or author, in any language"
+msgstr "Título o autor, en cualquier idioma"
+
+msgid "Find"
+msgstr "Buscar"
+
+msgid "This one"
+msgstr "Este"
+
+msgid "Use the file's title again"
+msgstr "Volver al título del archivo"
+
+msgid "Words of your own for “{}”. They cut across collections: filter by one or several in the library."
+msgstr "Palabras tuyas para «{}». Van por encima de las colecciones: filtrá por una o varias en la biblioteca."
+
+msgid "Remove {}"
+msgstr "Quitar {}"
+
+msgid "New tag"
+msgstr "Nueva etiqueta"
+
+msgid "To reread, borrowed, summer…"
+msgstr "Para releer, prestado, verano…"
+
+msgid "Done"
+msgstr "Listo"
+
+msgid "“{}” goes in it."
+msgstr "«{}» va en ella."
+
+msgid "Gather books that go together: a saga, a course, the summer's reading."
+msgstr "Juntá los libros que van juntos: una saga, un curso, las lecturas del verano."
+
+msgid "Fantasy, To read, Book club…"
+msgstr "Fantasía, Para leer, Club de lectura…"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "Reset the progress?"
+msgstr "¿Reiniciar el progreso?"
+
+msgid "Remove it from the library?"
+msgstr "¿Quitarlo de la biblioteca?"
+
+msgid "Delete the file?"
+msgstr "¿Eliminar el archivo?"
+
+msgid "Delete the collection?"
+msgstr "¿Eliminar la colección?"
+
+msgid "“{}” goes back to the first page, as if you never opened it. Your bookmarks stay."
+msgstr "«{}» vuelve a la primera página, como si nunca lo hubieras abierto. Tus marcadores quedan."
+
+msgid "“{}” leaves your library, with its progress and bookmarks. The file you imported it from stays where it is."
+msgstr "«{}» sale de tu biblioteca, con su progreso y sus marcadores. El archivo del que lo importaste queda donde está."
+
+msgid "“{}” leaves your library, and the file it came from is deleted from this device:\n{}"
+msgstr "«{}» sale de tu biblioteca, y el archivo del que vino se elimina de este dispositivo:\n{}"
+
+msgid "The collection goes; its books stay in your library."
+msgstr "La colección se va; sus libros quedan en tu biblioteca."
+
+msgid "Reset"
+msgstr "Reiniciar"
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Recommend it"
+msgstr "Recomendarlo"
+
+msgid "“{}” shows up in your friend's activity, with your note."
+msgstr "«{}» aparece en la actividad de tu amigo, con tu nota."
+
+msgid "Add friends in Connect to recommend them books."
+msgstr "Agregá amigos en Connect para recomendarles libros."
+
+msgid "A note"
+msgstr "Una nota"
+
+msgid "Why they'll like it"
+msgstr "Por qué le va a gustar"
+
+msgid "Short reads"
+msgstr "Lecturas cortas"
+
+msgid "Medium length"
+msgstr "Extensión media"
+
+msgid "Long reads"
+msgstr "Lecturas largas"

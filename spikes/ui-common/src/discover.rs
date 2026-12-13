@@ -121,19 +121,82 @@ pub const SUBJECTS: [(&str, &str, &str); 11] = [
     ("children's fiction", "Infantiles", "Children's books"),
 ];
 
+/// What the reader narrows Discover to: the front page's rows and every
+/// list. Each field but `free` is an index in its list below, 0 for any.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Filters {
+    /// Only free books in the public domain.
+    pub free: bool,
+    /// In [`LANGUAGES`].
+    pub language: usize,
+    /// When it was first published: see [`Filters::years`].
+    pub era: usize,
+    /// How long it is: see [`Filters::pages`].
+    pub length: usize,
+    /// In [`SORTS`]; 0 keeps the shelf's own order. Lists only.
+    pub sort: usize,
+}
+
+/// The languages Discover filters by: Open Library's code, and the one it
+/// picks a work's edition by.
+pub const LANGUAGES: [(&str, &str); 7] =
+    [("", ""), ("eng", "en"), ("spa", "es"), ("fre", "fr"), ("ger", "de"), ("ita", "it"), ("por", "pt")];
+
+/// The orders a list can take, as Open Library names them.
+pub const SORTS: [&str; 5] = ["", "readinglog", "rating", "new", "old"];
+
+impl Filters {
+    /// Whether anything but the order narrows the books.
+    pub fn narrows(&self) -> bool {
+        self.free || self.language > 0 || self.era > 0 || self.length > 0
+    }
+
+    /// The years of [`Filters::era`], from this `year`.
+    fn years(&self, year: i32) -> Option<String> {
+        Some(match self.era {
+            1 => format!("[{} TO *]", year - 5),
+            2 => "[2000 TO *]".into(),
+            3 => "[1900 TO 1999]".into(),
+            4 => "[1800 TO 1899]".into(),
+            5 => "[* TO 1799]".into(),
+            _ => return None,
+        })
+    }
+
+    /// The pages of [`Filters::length`]: short, medium or long.
+    fn pages(&self) -> Option<&'static str> {
+        Some(match self.length {
+            1 => "[1 TO 199]",
+            2 => "[200 TO 399]",
+            3 => "[400 TO *]",
+            _ => return None,
+        })
+    }
+
+    /// The language whose editions' titles a list shows: the one filtered
+    /// by, else the reader's. Open Library's code, and its two letters.
+    pub fn reads_in(&self, spanish: bool) -> (&'static str, &'static str) {
+        match LANGUAGES.get(self.language) {
+            Some(&(code, short)) if !code.is_empty() => (code, short),
+            _ if spanish => ("spa", "es"),
+            _ => ("eng", "en"),
+        }
+    }
+}
+
 impl Shelf {
     /// The rows of Discover's front page, in order. Free books are old
     /// ones, so with `free` there are no new ones, and no row of free
-    /// books apart.
-    pub fn rows(spanish: bool, free: bool) -> Vec<Shelf> {
+    /// books apart; with a language or a time chosen, no row of them.
+    pub fn rows(spanish: bool, filters: &Filters) -> Vec<Shelf> {
         let mut rows = vec![Shelf::Trending, Shelf::BestRated];
-        if !free {
+        if !filters.free && filters.era == 0 {
             rows.push(Shelf::New);
         }
-        if spanish {
+        if spanish && filters.language == 0 {
             rows.push(Shelf::Spanish);
         }
-        if !free {
+        if !filters.free {
             rows.push(Shelf::Free);
         }
         rows.extend((0..SUBJECTS.len()).map(Shelf::Subject));
@@ -163,24 +226,28 @@ impl Shelf {
         }
     }
 
-    /// The request for `limit` books from `offset`; `free` keeps the free
-    /// ones only. `year` is this year, for the new ones.
-    pub fn url(&self, spanish: bool, free: bool, offset: usize, limit: usize, year: i32) -> String {
-        let (query, sort) = match self {
+    /// The request for `limit` books from `offset`, narrowed by
+    /// `filters`. `year` is this year, for the new ones.
+    pub fn url(&self, spanish: bool, filters: &Filters, offset: usize, limit: usize, year: i32) -> String {
+        let (_, lang) = filters.reads_in(spanish);
+        let narrowed = filters.narrows();
+        let (query, mut sort) = match self {
             Shelf::ForYou => return String::new(),
-            // The weekly list takes no filter: the search's own trending
-            // order does the same with one.
-            Shelf::Trending if !free => {
+            // The weekly list takes no filter nor order: the search's own
+            // trending order does the same with a filter, and with an
+            // order, the books many readers read.
+            Shelf::Trending if !narrowed && filters.sort == 0 => {
                 // It goes by pages, from 1.
                 return format!(
-                    "https://openlibrary.org/trending/weekly.json?limit={limit}&page={}&lang={}",
+                    "https://openlibrary.org/trending/weekly.json?limit={limit}&page={}&lang={lang}",
                     offset / limit.max(1) + 1,
-                    lang(spanish)
                 );
             }
+            Shelf::Trending if !narrowed => ("readinglog_count:[100 TO *]".to_string(), "trending"),
             Shelf::Trending => (String::new(), "trending"),
-            // Fewer readers rate the free classics.
-            Shelf::BestRated if free => ("ratings_count:[25 TO *]".to_string(), "rating"),
+            // Fewer readers rate the free classics, and books in other
+            // languages.
+            Shelf::BestRated if narrowed => ("ratings_count:[25 TO *]".to_string(), "rating"),
             Shelf::BestRated => ("ratings_count:[200 TO *]".to_string(), "rating"),
             Shelf::New => {
                 (format!("first_publish_year:[{} TO *] ratings_count:[5 TO *]", year - 3), "readinglog")
@@ -193,17 +260,42 @@ impl Shelf {
             }
             Shelf::Search(q) => (q.trim().to_string(), "relevance"),
         };
-        let free = free || *self == Shelf::Free;
-        let query = match (query.is_empty(), free) {
-            (true, _) => FREE.to_string(),
-            (false, true) => format!("{query} AND {FREE}"),
-            (false, false) => query,
-        };
+        let mut clauses = Vec::new();
+        if !query.is_empty() {
+            clauses.push(query);
+        }
+        // The reader's order over the shelf's; the best rated, of books
+        // enough readers rated.
+        if let Some(&order) = SORTS.get(filters.sort).filter(|o| !o.is_empty()) {
+            if order == "rating" && sort != "rating" {
+                clauses.push("ratings_count:[10 TO *]".into());
+            }
+            // By date, of books readers logged: the catalog holds records
+            // of little else, some from the year 0 or from next year.
+            if order == "old" || order == "new" {
+                clauses.push("readinglog_count:[10 TO *]".into());
+                let years = if order == "old" { "[1 TO *]".to_string() } else { format!("[* TO {year}]") };
+                clauses.push(format!("first_publish_year:{years}"));
+            }
+            sort = order;
+        }
+        if filters.free || *self == Shelf::Free {
+            clauses.push(FREE.into());
+        }
+        if let Some(&(code, _)) = LANGUAGES.get(filters.language).filter(|(c, _)| !c.is_empty()) {
+            clauses.push(format!("language:{code}"));
+        }
+        if let Some(years) = filters.years(year) {
+            clauses.push(format!("first_publish_year:{years}"));
+        }
+        if let Some(pages) = filters.pages() {
+            clauses.push(format!("number_of_pages_median:{pages}"));
+        }
+        let query = clauses.join(" AND ");
         let sort = if sort == "relevance" { String::new() } else { format!("&sort={sort}") };
         format!(
-            "{SEARCH}?q={}{sort}&limit={limit}&offset={offset}&fields={FIELDS}&lang={}",
-            encode(&query),
-            lang(spanish)
+            "{SEARCH}?q={}{sort}&limit={limit}&offset={offset}&fields={FIELDS}&lang={lang}",
+            encode(&query)
         )
     }
 }
@@ -227,25 +319,30 @@ fn latin(title: &str) -> bool {
 /// the reader's language when there is one: Spanish with `spanish`, else
 /// English.
 pub fn parse_list(json: &str, spanish: bool) -> Result<(Vec<Work>, Option<usize>), String> {
+    parse_list_in(json, if spanish { "spa" } else { "eng" })
+}
+
+/// [`parse_list`], with the titles of the editions in `code`, Open
+/// Library's code of a language ("fre").
+pub fn parse_list_in(json: &str, code: &str) -> Result<(Vec<Work>, Option<usize>), String> {
     let value: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     if let Some(error) = value.get("error").and_then(Value::as_str) {
         return Err(error.to_string());
     }
     let docs =
         value.get("docs").or_else(|| value.get("works")).and_then(Value::as_array).ok_or("no books")?;
-    let works: Vec<Work> = docs.iter().filter_map(|d| work(d, spanish)).collect();
+    let works: Vec<Work> = docs.iter().filter_map(|d| work(d, code)).collect();
     let found = value.get("numFound").and_then(Value::as_u64).map(|n| n as usize);
     Ok((works, found))
 }
 
-fn work(doc: &Value, spanish: bool) -> Option<Work> {
+fn work(doc: &Value, code: &str) -> Option<Work> {
     let text = |v: &Value| v.as_str().map(compose);
     let first = |name: &str| doc.get(name).and_then(Value::as_array).and_then(|a| a.first()).and_then(text);
     let key = doc.get("key").and_then(text)?;
     let original = tidy(&doc.get("title").and_then(text)?);
     let edition =
         doc.get("editions").and_then(|e| e.get("docs")).and_then(Value::as_array).and_then(|d| d.first());
-    let code = if spanish { "spa" } else { "eng" };
     let readable = edition.is_some_and(|e| {
         e.get("language")
             .and_then(Value::as_array)
@@ -515,6 +612,33 @@ impl Cache {
         }
     }
 
+    /// `url`'s answer at once from the disk, however old, and whether it
+    /// is older than `fresh` and should be asked again with
+    /// [`Cache::refresh`]. Without one, asked now.
+    pub fn text_quick(&self, url: &str, fresh: Duration) -> Result<(String, bool), String> {
+        let path = self.path(url, "json");
+        let age = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if let Some(age) = age
+            && let Ok(text) = fs::read_to_string(&path)
+        {
+            return Ok((text, age >= fresh));
+        }
+        self.text(url, fresh).map(|text| (text, false))
+    }
+
+    /// Asks for `url` again and keeps the answer, for the next time.
+    pub fn refresh(&self, url: &str) {
+        match fetch(url) {
+            Ok(text) => self.keep(&self.path(url, "json"), text.as_bytes()),
+            Err(e) => log::debug!("discover refresh: {e}"),
+        }
+    }
+
+    /// Whether the cover at `url` is on the disk already.
+    pub fn has_cover(&self, url: &str) -> bool {
+        self.path(url, "img").exists()
+    }
+
     /// The cover at `url`, at most `height` px tall.
     pub fn cover(&self, url: &str, height: u32) -> Result<Pixels, String> {
         let path = self.path(url, "img");
@@ -583,27 +707,32 @@ pub fn placeholder(key: &str) -> [u8; 3] {
     COLORS[(fnv(key) % COLORS.len() as u64) as usize]
 }
 
+/// One agent for every request, so that its connections stay open: a
+/// cover goes through three servers (Open Library's, then the Internet
+/// Archive's), and opening each anew took longer than the picture.
+fn agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .timeout_recv_response(Some(Duration::from_secs(30)))
+            .max_idle_connections(32)
+            .max_idle_connections_per_host(8)
+            .user_agent(USER_AGENT)
+            .build()
+            .into()
+    })
+}
+
 /// Fetches `url` as text.
 pub fn fetch(url: &str) -> Result<String, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        .user_agent(USER_AGENT)
-        .build()
-        .into();
-    let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
+    let mut response = agent().get(url).call().map_err(|e| e.to_string())?;
     response.body_mut().with_config().limit(8 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())
 }
 
 /// Fetches `url` as bytes: a cover.
 pub fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        .user_agent(USER_AGENT)
-        .build()
-        .into();
-    let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
+    let mut response = agent().get(url).call().map_err(|e| e.to_string())?;
     response.body_mut().with_config().limit(4 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
 }
 
@@ -862,20 +991,49 @@ mod tests {
 
     #[test]
     fn requests_filter_free_books_and_ask_for_spanish_editions() {
-        let url = Shelf::Subject(0).url(true, true, 0, 20, 2026);
+        let free = Filters { free: true, ..Filters::default() };
+        let any = Filters::default();
+        let url = Shelf::Subject(0).url(true, &free, 0, 20, 2026);
         assert!(url.contains("q=subject%3A%22fantasy%22%20AND%20%28id_project_gutenberg"), "{url}");
         assert!(url.contains("&sort=readinglog") && url.ends_with("&lang=es"), "{url}");
         assert!(
             Shelf::Trending
-                .url(false, false, 40, 20, 2026)
+                .url(false, &any, 40, 20, 2026)
                 .starts_with("https://openlibrary.org/trending/weekly.json?limit=20&page=3")
         );
-        assert!(Shelf::Trending.url(false, true, 0, 20, 2026).contains("sort=trending"));
-        assert!(Shelf::New.url(false, false, 0, 20, 2026).contains("first_publish_year%3A%5B2023"));
-        let search = Shelf::Search("el principito".into()).url(true, false, 40, 20, 2026);
+        assert!(Shelf::Trending.url(false, &free, 0, 20, 2026).contains("sort=trending"));
+        assert!(Shelf::New.url(false, &any, 0, 20, 2026).contains("first_publish_year%3A%5B2023"));
+        let search = Shelf::Search("el principito".into()).url(true, &any, 40, 20, 2026);
         assert!(search.contains("q=el%20principito&limit=20&offset=40"), "{search}");
-        assert_eq!(Shelf::rows(true, false).len(), Shelf::rows(false, false).len() + 1);
-        assert!(!Shelf::rows(true, true).contains(&Shelf::New));
+        assert_eq!(Shelf::rows(true, &any).len(), Shelf::rows(false, &any).len() + 1);
+        assert!(!Shelf::rows(true, &free).contains(&Shelf::New));
+    }
+
+    #[test]
+    fn filters_narrow_every_request() {
+        // French books of the 19th century, short, the best rated first.
+        let filters = Filters { language: 3, era: 4, length: 1, sort: 2, ..Filters::default() };
+        let url = Shelf::Subject(2).url(true, &filters, 0, 20, 2026);
+        let query = "subject%3A%22mystery%22%20AND%20ratings_count%3A%5B10%20TO%20%2A%5D%20AND%20\
+                     language%3Afre%20AND%20first_publish_year%3A%5B1800%20TO%201899%5D%20AND%20\
+                     number_of_pages_median%3A%5B1%20TO%20199%5D";
+        assert!(url.contains(query), "{url}");
+        assert!(url.contains("&sort=rating&") && url.ends_with("&lang=fr"), "{url}");
+        // The weekly list can't be narrowed: the search's trending order is.
+        let trending = Shelf::Trending.url(false, &filters, 0, 20, 2026);
+        assert!(trending.starts_with(SEARCH) && trending.contains("language%3Afre"), "{trending}");
+        let oldest = Filters { sort: 4, ..Filters::default() };
+        let trending = Shelf::Trending.url(false, &oldest, 0, 20, 2026);
+        assert!(trending.contains("readinglog_count") && trending.contains("&sort=old&"), "{trending}");
+        let newest = Filters { sort: 3, ..Filters::default() };
+        assert!(Shelf::Subject(0).url(false, &newest, 0, 20, 2026).contains("%5B%2A%20TO%202026%5D"));
+        let recent = Filters { era: 1, ..Filters::default() };
+        assert!(Shelf::Search("x".into()).url(false, &recent, 0, 20, 2026).contains("%5B2021%20TO%20%2A%5D"));
+        // With a language or a time chosen, no rows of them apart.
+        assert!(!Shelf::rows(true, &filters).contains(&Shelf::Spanish));
+        assert!(!Shelf::rows(true, &filters).contains(&Shelf::New));
+        assert_eq!(filters.reads_in(true), ("fre", "fr"));
+        assert_eq!(Filters::default().reads_in(true), ("spa", "es"));
     }
 
     #[test]
@@ -918,6 +1076,12 @@ mod tests {
         let url = "https://openlibrary.org/search.json?q=x";
         cache.keep(&cache.path(url, "json"), br#"{"docs": []}"#);
         assert_eq!(cache.text(url, Duration::from_secs(60)).unwrap(), r#"{"docs": []}"#);
+        // An old answer comes at once all the same, said to be old.
+        assert_eq!(
+            cache.text_quick(url, Duration::from_secs(60)).unwrap(),
+            (r#"{"docs": []}"#.into(), false)
+        );
+        assert!(cache.text_quick(url, Duration::ZERO).unwrap().1);
         assert_ne!(cache.path(url, "json"), cache.path("https://openlibrary.org/search.json?q=y", "json"));
         cache.trim(Duration::ZERO);
         assert!(fs::read_dir(&dir).unwrap().next().is_none());
@@ -930,8 +1094,9 @@ mod tests {
     fn every_row_finds_books() {
         for spanish in [true, false] {
             for free in [false, true] {
-                for shelf in Shelf::rows(spanish, free) {
-                    let url = shelf.url(spanish, free, 0, 12, 2026);
+                let filters = Filters { free, ..Filters::default() };
+                for shelf in Shelf::rows(spanish, &filters) {
+                    let url = shelf.url(spanish, &filters, 0, 12, 2026);
                     let (works, found) = parse_list(&fetch(&url).unwrap(), spanish).unwrap();
                     println!(
                         "{:>9?} {:<28} free={free} {}",

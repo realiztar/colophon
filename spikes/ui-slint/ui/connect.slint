@@ -422,7 +422,10 @@ component Showcase inherits Rectangle {
 component SignForm inherits VerticalLayout {
     in-out property <int> mode;
     property <string> display-name;
-    property <bool> server-open: Connect.server == "";
+    // Open from the start when there is no server yet, and while the
+    // reader writes one: not closed by the first letter.
+    property <bool> server-typed;
+    property <bool> server-open: Connect.server == "" || server-typed;
 
     function send() {
         if mode == 0 {
@@ -602,7 +605,10 @@ component SignForm inherits VerticalLayout {
             label: @tr("Connect server");
             placeholder: "https://connect.example.org";
             text <=> Connect.server;
-            edited(text) => { Connect.server-edited(text); }
+            edited(text) => {
+                server-typed = true;
+                Connect.server-edited(text);
+            }
         }
         Text {
             text: Connect.server == "" ? @tr("This build has no server yet: write the address of a Colophon Connect server.") : @tr("The address of the Colophon Connect server you use.");
@@ -2972,7 +2978,8 @@ export component ConnectScreen inherits Rectangle {
         property <int> chosen: -1;
         changed open => {
             if self.open {
-                chosen = -1;
+                chosen = Connect.new-group-book;
+                Connect.new-group-book = -1;
                 group-name.text = "";
             }
         }

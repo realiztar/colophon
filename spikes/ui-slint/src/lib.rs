@@ -6,13 +6,16 @@
 
 mod assistant;
 mod bench;
+mod bookpage;
 mod connect;
+mod curate;
 #[cfg(not(target_os = "android"))]
 mod curl;
 mod discover;
 mod home;
 #[cfg(not(target_os = "android"))]
 mod import;
+mod organize;
 mod prefs;
 mod reading;
 mod secrets;
@@ -156,6 +159,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
             book.progress = progress;
         }
     }
+    curate::load(&data, &mut books);
     let model = Rc::new(VecModel::from(books.iter().map(book_item).collect::<Vec<_>>()));
     app.set_books(ModelRc::from(model.clone()));
     app.set_test_library(library.is_none());
@@ -249,6 +253,8 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     reading::connect(&app);
     assistant::connect(&app);
     discover::connect(&app, launch.cache.join("discover"));
+    curate::connect(&app, launch.cache.join("discover"));
+    curate::refresh(&app);
     connect::connect(&app, &data, launch.cache.join("connect"), !app.get_test_library());
     #[cfg(not(target_os = "android"))]
     {
@@ -319,6 +325,7 @@ fn connect(app: &App) {
     let weak = app.as_weak();
     app.on_book_opened(move |index| {
         if let Some(app) = weak.upgrade() {
+            bookpage::opened(&app, index.max(0) as usize);
             connect::detail_opened(&app, index.max(0) as usize);
         }
         let Some(thumbnails) = with_state(|s| s.thumbnails.clone()) else { return };
@@ -389,6 +396,7 @@ fn connect(app: &App) {
     app.on_home_shown(move || {
         if let Some(app) = weak.upgrade() {
             home::refresh(&app);
+            connect::feed_wanted(&app);
         }
     });
 
@@ -598,7 +606,7 @@ fn thumbnails_made(app: &App, report: std::io::Result<ThumbnailReport>) {
 }
 
 /// Asks for the covers around what the grid shows.
-fn show_covers(app: &App) {
+pub(crate) fn show_covers(app: &App) {
     let first = app.get_first_visible().max(0) as usize;
     let last = app.get_last_visible();
     // Before the first layout, a phone screen's worth.
@@ -635,8 +643,9 @@ pub(crate) fn books_imported(app: &App, results: Vec<library::Imported>) {
     let Some((lang, thumbnails)) = with_state(|s| {
         for result in results {
             match result {
-                library::Imported::Added(mut book) => {
+                library::Imported::Added(mut book, from) => {
                     book.id = s.books.len();
+                    curate::adopt(&mut book, Some(&from));
                     s.model.push(book_item(&book));
                     s.books.push(book);
                     added += 1;
@@ -737,6 +746,7 @@ pub(crate) fn remove_book(app: &App, index: usize) {
     });
     home::forget(&book.key);
     reading::forget(&book.key);
+    curate::forget(&book.key);
     app.invoke_close_detail();
     let spanish = with_state(|s| s.lang.is_spanish()).unwrap_or(false);
     notify(
@@ -751,8 +761,9 @@ pub(crate) fn remove_book(app: &App, index: usize) {
 }
 
 /// The library has other books now: everything that shows them follows.
-fn library_changed(app: &App) {
+pub(crate) fn library_changed(app: &App) {
     app.set_library_empty(with_state(|s| s.books.is_empty()).unwrap_or(true));
+    curate::refresh(app);
     refresh_texts(app);
     show_covers(app);
     discover::library_changed(app);

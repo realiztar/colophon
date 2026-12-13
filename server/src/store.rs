@@ -736,8 +736,10 @@ impl Store {
             .db
             .prepare(
                 "SELECT u.username, u.display_name, u.avatar IS NOT NULL, u.plus, e.kind,
-                        b.id, b.key, b.title, b.author, b.work, b.cover, e.detail, e.at
+                        b.id, b.key, b.title, b.author, b.work, b.cover, e.detail, e.at,
+                        CASE WHEN e.kind = 'rated' THEN COALESCE(r.review, '') ELSE '' END
                  FROM events e JOIN users u ON u.id = e.user JOIN books b ON b.id = e.book
+                 LEFT JOIN ratings r ON r.user = e.user AND r.book = e.book
                  WHERE e.user IN (SELECT b FROM friends WHERE a = ?1) AND (e.target IS NULL OR e.target = ?1)
                  ORDER BY e.at DESC, e.id DESC LIMIT 100",
             )
@@ -763,12 +765,13 @@ impl Store {
                     },
                     r.get::<_, String>(11)?,
                     r.get::<_, i64>(12)?,
+                    r.get::<_, String>(13)?,
                 ))
             })
             .map_err(db)?;
         let mut events = Vec::new();
         for row in rows {
-            let (person, kind, book, detail, at) = row.map_err(db)?;
+            let (person, kind, book, detail, at, review) = row.map_err(db)?;
             let kind = match kind.as_str() {
                 "started" => EventKind::Started,
                 "finished" => EventKind::Finished,
@@ -778,7 +781,7 @@ impl Store {
                 "grouped" => EventKind::Grouped,
                 _ => continue,
             };
-            events.push(Event { person, kind, book, detail, at });
+            events.push(Event { person, kind, book, detail, at, review });
         }
         Ok(events)
     }

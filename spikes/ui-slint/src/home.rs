@@ -16,13 +16,15 @@ use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
 use colophon_spike_ui::pages::Place;
 
-use crate::ui::{App, BookItem};
+use crate::ui::{App, BookItem, HomePage, ShelfCard};
 use crate::{pixel_buffer, with_state};
 
 /// Longer without turning a page is reading no more.
 const IDLE: Duration = Duration::from_secs(5 * 60);
-/// Books in the "also reading" row.
+/// Books in each of Home's rows.
 const OTHERS: usize = 12;
+/// Covers on a collection's card.
+const SHELF_COVERS: usize = 3;
 /// From here on, a book counts as read: the last page is rarely 100 %.
 pub const FINISHED: f32 = 0.99;
 
@@ -45,6 +47,9 @@ struct Journal {
     mark: Option<Instant>,
     /// The book the hero's color was taken from.
     seed_of: Option<usize>,
+    /// Where the hero book is: its key, the document, that chapter's name,
+    /// and the book's letters.
+    hero_place: Option<(String, Option<usize>, String, u64)>,
 }
 
 thread_local! {
@@ -153,6 +158,41 @@ pub fn forget(key: &str) {
         }
         j.seed_of = None;
         j.write();
+    });
+}
+
+/// The book read last, by its key.
+pub fn last() -> Option<String> {
+    JOURNAL.with(|j| j.borrow().last.clone())
+}
+
+/// The reader starts the book with `key` again: back at the first page,
+/// and newer than any other device's progress, so Connect doesn't bring
+/// the old one back.
+pub fn reset(key: &str) {
+    JOURNAL.with(|j| {
+        let mut j = j.borrow_mut();
+        j.progress.insert(key.to_string(), 0.0);
+        j.stamps.insert(key.to_string(), chrono::Utc::now().timestamp());
+        j.places.remove(key);
+        if j.last.as_deref() == Some(key) {
+            j.last = None;
+        }
+        j.seed_of = None;
+        j.write();
+    });
+}
+
+/// The book with `key` reads from another file: the old file's place in it
+/// doesn't fit; its progress stays.
+// Files are replaced and exported on the desktop alone.
+#[cfg(not(target_os = "android"))]
+pub fn forget_place(key: &str) {
+    JOURNAL.with(|j| {
+        let mut j = j.borrow_mut();
+        if j.places.remove(key).is_some() {
+            j.write();
+        }
     });
 }
 
@@ -277,21 +317,38 @@ pub fn refresh(app: &App) {
         .filter(|&b| books.get(b).is_some_and(|b| b.real))
         .or_else(|| books.iter().position(|b| b.real && b.progress > 0.0 && b.progress < 1.0))
         .or_else(|| books.iter().position(|b| b.real));
+    let stamp = |i: usize| progress_stamped(&keys[i]).map_or(0, |(_, at)| at);
     let mut others: Vec<usize> = books
         .iter()
         .enumerate()
-        .filter(|&(i, b)| Some(i) != hero && b.progress > 0.0 && b.progress < 1.0)
+        .filter(|&(i, b)| Some(i) != hero && b.progress > 0.0 && b.progress < FINISHED)
         .map(|(i, _)| i)
         .collect();
-    // The corpus first: those open in the reader.
-    others.sort_by_key(|&i| (!books[i].real, std::cmp::Reverse((books[i].progress * 1000.0) as i32)));
-    // Nothing else started: the books added last, newest first.
-    let recent = others.is_empty();
-    if recent {
-        others = (0..books.len()).rev().filter(|&i| Some(i) != hero && books[i].real).collect();
-    }
+    // The corpus first: those open in the reader; the last read first.
+    others.sort_by_key(|&i| (!books[i].real, std::cmp::Reverse(stamp(i))));
     others.truncate(OTHERS);
-    app.set_home_others_recent(recent);
+
+    // The rows under it: what came in last, the collections, the
+    // favorites and the finished.
+    let id_of: std::collections::HashMap<&str, usize> =
+        keys.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
+    let (favorite_keys, collections) = crate::curate::home_lists();
+    let recent: Vec<usize> =
+        (0..books.len()).rev().filter(|&i| Some(i) != hero && books[i].real).take(OTHERS).collect();
+    let mut favorites: Vec<usize> =
+        favorite_keys.iter().filter_map(|k| id_of.get(k.as_str()).copied()).collect();
+    favorites.sort_unstable_by(|a, b| b.cmp(a));
+    favorites.truncate(OTHERS);
+    let mut finished: Vec<usize> = (0..books.len()).filter(|&i| books[i].progress >= FINISHED).collect();
+    finished.sort_by_key(|&i| std::cmp::Reverse(stamp(i)));
+    finished.truncate(OTHERS);
+    let shelves: Vec<(usize, String, Vec<usize>)> = collections
+        .into_iter()
+        .enumerate()
+        .map(|(index, (name, keys))| {
+            (index, name, keys.iter().filter_map(|k| id_of.get(k.as_str()).copied()).collect::<Vec<_>>())
+        })
+        .collect();
 
     let started = books.iter().filter(|b| b.progress > 0.0 && b.progress < FINISHED).count();
     app.set_books_started(started as i32);
@@ -306,6 +363,27 @@ pub fn refresh(app: &App) {
         app.set_home_hero(pick(hero));
     }
     app.set_home_others(ModelRc::new(VecModel::from(others.iter().map(|&i| pick(i)).collect::<Vec<_>>())));
+    let row = |ids: &[usize]| ModelRc::new(VecModel::from(ids.iter().map(|&i| pick(i)).collect::<Vec<_>>()));
+    let page = app.global::<HomePage>();
+    page.set_date(date_text(spanish).into());
+    page.set_library_total(books.len() as i32);
+    page.set_recent(row(&recent));
+    page.set_favorites(row(&favorites));
+    page.set_finished(row(&finished));
+    page.set_shelves(ModelRc::new(VecModel::from(
+        shelves
+            .iter()
+            .map(|(index, name, ids)| ShelfCard {
+                index: *index as i32,
+                name: name.as_str().into(),
+                count: ids.len() as i32,
+                covers: row(&ids[..ids.len().min(SHELF_COVERS)]),
+            })
+            .collect::<Vec<_>>(),
+    )));
+    if let Some(h) = hero {
+        hero_place(app, h, &keys[h], books[h].progress, spanish);
+    }
     app.set_reading_now(ModelRc::new(VecModel::from(
         // Only books opened in the reader.
         hero.into_iter()
@@ -317,7 +395,16 @@ pub fn refresh(app: &App) {
     week(app, spanish);
 
     // Home holds its own covers: the grid lets go of those far from view.
-    let wanted: Vec<usize> = hero.into_iter().chain(others.iter().copied()).collect();
+    let mut wanted: Vec<usize> = hero
+        .into_iter()
+        .chain(others.iter().copied())
+        .chain(recent.iter().copied())
+        .chain(favorites.iter().copied())
+        .chain(finished.iter().copied())
+        .chain(shelves.iter().flat_map(|(_, _, ids)| ids.iter().take(SHELF_COVERS).copied()))
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
     let missing: Vec<usize> = wanted.iter().copied().filter(|&i| !books[i].has_cover).collect();
     let seed_for = hero.filter(|&h| JOURNAL.with(|j| j.borrow().seed_of) != Some(h));
     if missing.is_empty() && seed_for.is_none() {
@@ -330,7 +417,7 @@ pub fn refresh(app: &App) {
         for &i in &missing {
             if let Ok(pixels) = thumbnails.decode(i) {
                 if Some(i) == seed_for {
-                    seed = Some(seed_color(&pixels));
+                    seed = Some((seed_color(&pixels), backdrop(&pixels)));
                 }
                 covers.push((i, pixel_buffer(&pixels)));
             }
@@ -339,7 +426,7 @@ pub fn refresh(app: &App) {
             && seed.is_none()
             && let Ok(pixels) = thumbnails.decode(h)
         {
-            seed = Some(seed_color(&pixels));
+            seed = Some((seed_color(&pixels), backdrop(&pixels)));
         }
         let _ = weak.upgrade_in_event_loop(move |app| {
             if let Some(model) = with_state(|s| s.model.clone()) {
@@ -353,9 +440,12 @@ pub fn refresh(app: &App) {
                     }
                 }
             }
-            if let (Some(h), Some(seed)) = (seed_for, seed) {
+            if let (Some(h), Some((seed, backdrop))) = (seed_for, seed) {
                 JOURNAL.with(|j| j.borrow_mut().seed_of = Some(h));
                 app.set_hero_seed(seed);
+                let page = app.global::<HomePage>();
+                page.set_backdrop(Image::from_rgba8(backdrop));
+                page.set_has_backdrop(true);
             }
             // Again, now with the covers in the library's model.
             refresh_pinned(&app);
@@ -374,6 +464,177 @@ fn refresh_pinned(app: &App) {
     app.set_home_others(ModelRc::new(VecModel::from(others)));
     let now: Vec<BookItem> = app.get_reading_now().iter().map(update).collect();
     app.set_reading_now(ModelRc::new(VecModel::from(now)));
+    let page = app.global::<HomePage>();
+    let again =
+        |row: ModelRc<BookItem>| ModelRc::new(VecModel::from(row.iter().map(update).collect::<Vec<_>>()));
+    page.set_recent(again(page.get_recent()));
+    page.set_favorites(again(page.get_favorites()));
+    page.set_finished(again(page.get_finished()));
+    let shelves: Vec<ShelfCard> = page
+        .get_shelves()
+        .iter()
+        .map(|card| ShelfCard { covers: again(card.covers.clone()), ..card })
+        .collect();
+    page.set_shelves(ModelRc::new(VecModel::from(shelves)));
+}
+
+/// The cover, a few pixels across: drawn large, the colors blur.
+fn backdrop(pixels: &colophon_spike_ui::covers::Pixels) -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+    const W: u32 = 6;
+    const H: u32 = 9;
+    let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(W, H);
+    let (sw, sh) = (pixels.width.max(1), pixels.height.max(1));
+    let bytes = out.make_mut_bytes();
+    for y in 0..H {
+        for x in 0..W {
+            let (x0, x1) = (x * sw / W, ((x + 1) * sw / W).max(x * sw / W + 1).min(sw));
+            let (y0, y1) = (y * sh / H, ((y + 1) * sh / H).max(y * sh / H + 1).min(sh));
+            let mut sum = [0u64; 3];
+            let mut n = 0u64;
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let at = ((sy * sw + sx) * 4) as usize;
+                    if let Some(p) = pixels.rgba.get(at..at + 3) {
+                        sum[0] += u64::from(p[0]);
+                        sum[1] += u64::from(p[1]);
+                        sum[2] += u64::from(p[2]);
+                        n += 1;
+                    }
+                }
+            }
+            let at = ((y * W + x) * 4) as usize;
+            for c in 0..3 {
+                bytes[at + c] = (sum[c] / n.max(1)) as u8;
+            }
+            bytes[at + 3] = 255;
+        }
+    }
+    out
+}
+
+/// "Sunday, 13 December" / "domingo 13 de diciembre".
+fn date_text(spanish: bool) -> String {
+    let today = Local::now().date_naive();
+    let weekday = today.weekday().num_days_from_monday() as usize;
+    let month = today.month0() as usize;
+    if spanish {
+        const DAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+        const MONTHS: [&str; 12] = [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ];
+        let day = DAYS[weekday];
+        let mut first = day.chars();
+        let day = first.next().map(|c| c.to_uppercase().chain(first).collect::<String>()).unwrap_or_default();
+        format!("{day} {} de {}", today.day(), MONTHS[month])
+    } else {
+        const DAYS: [&str; 7] =
+            ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        format!("{}, {} {}", DAYS[weekday], today.day(), MONTHS[month])
+    }
+}
+
+/// The chapter the hero book was left in, and how long is left of it: its
+/// EPUB is read once for each place, on another thread.
+fn hero_place(app: &App, id: usize, key: &str, progress: f32, spanish: bool) {
+    let document = JOURNAL.with(|j| j.borrow().places.get(key).map(|p| p.document));
+    let known = JOURNAL.with(|j| {
+        j.borrow()
+            .hero_place
+            .as_ref()
+            .filter(|(k, d, _, _)| k == key && *d == document)
+            .map(|(_, _, chapter, letters)| (chapter.clone(), *letters))
+    });
+    let hero_key = key.to_string();
+    let show = move |app: &App, chapter: &str, letters: u64| {
+        let page = app.global::<HomePage>();
+        page.set_chapter(chapter.into());
+        page.set_left(crate::bookpage::time_text(letters, progress, spanish).into());
+        page.set_last_read(crate::bookpage::last_read(&hero_key, progress, spanish).into());
+    };
+    if let Some((chapter, letters)) = known {
+        show(app, &chapter, letters);
+        return;
+    }
+    show(app, "", 0);
+    let Some(path) = with_state(|s| s.books.get(id).and_then(|b| b.epub().map(Path::to_path_buf))).flatten()
+    else {
+        return;
+    };
+    let key = key.to_string();
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let Ok(book) = colophon_epub::Book::open(&path) else { return };
+        let letters: u64 = (0..book.spine().len())
+            .filter_map(|i| book.document(i).ok())
+            .map(|html| crate::bookpage::letters(&html))
+            .sum();
+        let chapter = document.and_then(|d| chapter_at(book.toc(), d)).unwrap_or_default();
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            JOURNAL.with(|j| {
+                j.borrow_mut().hero_place = Some((key.clone(), document, chapter.clone(), letters))
+            });
+            // Still the hero?
+            if app.get_home_has_hero() && app.get_home_hero().id as usize == id {
+                show(&app, &chapter, letters);
+            }
+        });
+    });
+}
+
+/// The name of the last entry of the contents that starts at or before
+/// document `document`; a short one ("III") with its parent's name.
+fn chapter_at(toc: &[colophon_epub::TocEntry], document: usize) -> Option<String> {
+    fn walk(
+        entries: &[colophon_epub::TocEntry],
+        document: usize,
+        path: &mut Vec<String>,
+        best: &mut Option<(usize, Vec<String>)>,
+    ) {
+        for e in entries {
+            path.push(e.label.trim().to_string());
+            if let Some(at) = e.spine_index
+                && at <= document
+                && best.as_ref().is_none_or(|(b, _)| at >= *b)
+            {
+                *best = Some((at, path.clone()));
+            }
+            walk(&e.children, document, path, best);
+            path.pop();
+        }
+    }
+    let mut best = None;
+    walk(toc, document, &mut Vec::new(), &mut best);
+    let (_, path) = best?;
+    let last = path.last().filter(|l| !l.is_empty())?;
+    match path.len() {
+        2.. if last.chars().count() <= 6 => Some(format!("{} · {last}", path[path.len() - 2])),
+        _ => Some(last.clone()),
+    }
 }
 
 /// The cover's main color, a little calmer.
@@ -473,6 +734,37 @@ pub(crate) fn streak_text(spanish: bool, streak: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chapter_is_the_last_one_begun() {
+        let entry = |label: &str, at: Option<usize>, children: Vec<colophon_epub::TocEntry>| {
+            colophon_epub::TocEntry {
+                label: label.into(),
+                path: None,
+                fragment: None,
+                spine_index: at,
+                children,
+            }
+        };
+        let toc = [
+            entry("Cover", Some(0), vec![]),
+            entry(
+                "A Scandal in Bohemia",
+                Some(1),
+                vec![
+                    entry("I", Some(1), vec![]),
+                    entry("II", Some(2), vec![]),
+                    entry("III", Some(3), vec![]),
+                ],
+            ),
+            entry("The Red-Headed League", Some(5), vec![]),
+        ];
+        // A short name says which part it is of.
+        assert_eq!(chapter_at(&toc, 4).as_deref(), Some("A Scandal in Bohemia · III"));
+        assert_eq!(chapter_at(&toc, 6).as_deref(), Some("The Red-Headed League"));
+        assert_eq!(chapter_at(&toc, 0).as_deref(), Some("Cover"));
+        assert_eq!(chapter_at(&[], 3), None);
+    }
 
     #[test]
     fn journal_round_trip() {

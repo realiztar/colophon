@@ -19,8 +19,8 @@ use chrono::{Datelike, Local, NaiveDate, Utc};
 use colophon_connect_api::client::{Client, Error};
 use colophon_connect_api::{
     BookRef, Day, Event, EventKind, Favorite, Friends, Group, GroupTarget, LogIn, MAX_FAVORITES, MAX_NOTE,
-    MIN_PASSWORD, Me, MeChange, NewGroup, Person, Profile, Progress, Rating, Reading, Recommend, Relation,
-    Report, Shared, SignUp, Signals, Stats, Sync, valid_username,
+    MAX_REVIEW, MIN_PASSWORD, Me, MeChange, NewGroup, Person, Profile, Progress, Rating, Reading, Recommend,
+    Relation, Report, Shared, SignUp, Signals, Stats, Sync, valid_username,
 };
 use colophon_spike_ui::discover::{self as found, Cache, Work};
 use slint::{
@@ -68,6 +68,8 @@ struct Conn {
     searched: bool,
     search: u64,
     feed: Vec<Event>,
+    /// The feed was asked for since signing in.
+    feed_asked: bool,
     groups: Vec<Group>,
     /// The group whose page is open.
     group: Option<i64>,
@@ -161,8 +163,12 @@ fn book_ref(title: &str, author: &str, work: Option<&str>, cover: Option<u64>) -
     }
 }
 
+/// Book `index` of the library, as Connect knows it: by the file's title
+/// and author, or by the book the reader picked for it.
 fn library_book(index: usize) -> Option<BookRef> {
-    with_state(|s| s.books.get(index).map(|b| book_ref(&b.title, &b.author, None, None))).flatten()
+    let key = with_state(|s| s.books.get(index).map(|b| b.key.clone())).flatten()?;
+    let (title, author, work, cover) = crate::curate::identity(&key)?;
+    Some(book_ref(&title, &author, work.as_deref(), cover))
 }
 
 fn work_book(work: &Work) -> BookRef {
@@ -171,15 +177,15 @@ fn work_book(work: &Work) -> BookRef {
 
 /// The library's books by their Connect key.
 fn library_keys() -> HashMap<String, usize> {
-    with_state(|s| {
-        let mut keys = HashMap::new();
-        for (i, b) in s.books.iter().enumerate() {
+    let books = with_state(|s| s.books.iter().map(|b| b.key.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let mut keys = HashMap::new();
+    for (i, key) in books.iter().enumerate() {
+        if let Some((title, author, _, _)) = crate::curate::identity(key) {
             // Two copies of a book: the first one added.
-            keys.entry(found::match_key(&b.title, &b.author)).or_insert(i);
+            keys.entry(found::match_key(&title, &author)).or_insert(i);
         }
-        keys
-    })
-    .unwrap_or_default()
+    }
+    keys
 }
 
 /// The reader's message for what went wrong.
@@ -266,6 +272,7 @@ pub fn connect(app: &App, data: &Path, cache: PathBuf, own_library: bool) {
             searched: false,
             search: 0,
             feed: Vec::new(),
+            feed_asked: false,
             groups: Vec::new(),
             group: None,
             reading_group: None,
@@ -793,6 +800,13 @@ fn wire(app: &App) {
         }
     });
     let weak = app.as_weak();
+    c.on_review(move |index, text| {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(book) = library_book(index.max(0) as usize) {
+            review(&app, book, &text);
+        }
+    });
+    let weak = app.as_weak();
     c.on_favorite(move |index, on| {
         let Some(app) = weak.upgrade() else { return };
         if let Some(book) = library_book(index.max(0) as usize) {
@@ -924,6 +938,7 @@ fn forget(app: &App) {
         c.friends = Friends::default();
         c.found.clear();
         c.feed.clear();
+        c.feed_asked = false;
         c.groups.clear();
         c.group = None;
         c.person = None;
@@ -989,16 +1004,16 @@ fn part_on(app: &App, section: i32) -> bool {
 fn local_changes(app: &App) -> Sync {
     let connect = app.global::<Connect>();
     let (send_progress, send_days) = (connect.get_sync_progress(), connect.get_sync_time());
-    let books: Vec<(String, String, String)> =
-        with_state(|s| s.books.iter().map(|b| (b.key.clone(), b.title.clone(), b.author.clone())).collect())
-            .unwrap_or_default();
+    let books: Vec<String> =
+        with_state(|s| s.books.iter().map(|b| b.key.clone()).collect()).unwrap_or_default();
     let progress = books
         .iter()
-        .filter(|_| send_progress)
-        .filter_map(|(key, title, author)| {
+        .filter(|key| send_progress && crate::curate::synced(key))
+        .filter_map(|key| {
             let (progress, updated) = home::progress_stamped(key)?;
+            let (title, author, work, cover) = crate::curate::identity(key)?;
             (progress > 0.0).then(|| Progress {
-                book: book_ref(title, author, None, None),
+                book: book_ref(&title, &author, work.as_deref(), cover),
                 progress,
                 finished: progress >= home::FINISHED,
                 updated,
@@ -1061,6 +1076,9 @@ fn merge(app: &App, answer: Sync) {
     for p in answer.progress.iter().filter(|_| take_progress) {
         let Some(&index) = keys.get(&p.book.key) else { continue };
         let Some(key) = with_state(|s| s.books.get(index).map(|b| b.key.clone())).flatten() else { continue };
+        if !crate::curate::synced(&key) {
+            continue;
+        }
         let (mine, at) = home::progress_stamped(&key).unwrap_or((0.0, 0));
         if p.updated > at && (p.progress - mine).abs() > 0.0005 {
             home::adopt(&key, p.progress, p.updated);
@@ -1183,25 +1201,66 @@ fn rate(app: &App, book: BookRef, stars: i32) {
         return;
     }
     let stars = stars.clamp(0, 5) as u8;
-    with(|c| {
+    // New stars keep the review written with the old ones.
+    let review = with(|c| {
+        let review =
+            c.ratings.iter().find(|r| r.book.key == book.key).map(|r| r.review.clone()).unwrap_or_default();
         c.ratings.retain(|r| r.book.key != book.key);
         if stars > 0 {
-            c.ratings.insert(0, Rating { book: book.clone(), stars, review: String::new() });
+            c.ratings.insert(0, Rating { book: book.clone(), stars, review: review.clone() });
         }
-    });
+        review
+    })
+    .unwrap_or_default();
     show_favorites(app);
     detail_changed(app);
     ask(
         app,
         move |c| {
-            if stars == 0 {
-                c.unrate(&book.id)
-            } else {
-                c.rate(&Rating { book, stars, review: String::new() })
-            }
+            if stars == 0 { c.unrate(&book.id) } else { c.rate(&Rating { book, stars, review }) }
         },
         |app, answer| match answer {
             Ok(()) => crate::discover::taste_changed(app),
+            Err(e) => {
+                failed(app, &e, false);
+                load_mine(app);
+            }
+        },
+    );
+}
+
+/// The review of a book the reader gave stars to; an empty one takes it
+/// away.
+fn review(app: &App, book: BookRef, text: &str) {
+    if with(|c| c.me.is_none()).unwrap_or(true) {
+        return;
+    }
+    let review: String = text.trim().chars().take(MAX_REVIEW).collect();
+    let stars = with(|c| c.ratings.iter().find(|r| r.book.key == book.key).map(|r| r.stars)).flatten();
+    let Some(stars) = stars else {
+        crate::notify(
+            app,
+            tr(
+                spanish(),
+                "Poné las estrellas primero: la reseña va con ellas.",
+                "Give it stars first: the review goes with them.",
+            ),
+        );
+        return;
+    };
+    with(|c| {
+        if let Some(r) = c.ratings.iter_mut().find(|r| r.book.key == book.key) {
+            r.review.clone_from(&review);
+        }
+    });
+    detail_changed(app);
+    let posted = !review.is_empty();
+    ask(
+        app,
+        move |c| c.rate(&Rating { book, stars, review }),
+        move |app, answer| match answer {
+            Ok(()) if posted => crate::notify(app, tr(spanish(), "Reseña publicada.", "Review posted.")),
+            Ok(()) => {}
             Err(e) => {
                 failed(app, &e, false);
                 load_mine(app);
@@ -1243,10 +1302,71 @@ fn favorite(app: &App, book: BookRef, on: bool) {
     send_favorites(app);
 }
 
-/// A library book's detail opened: its stars and heart.
+/// The library's heart for book `index`: Connect's profile shows it too,
+/// while it has room.
+pub fn favorite_from_library(app: &App, index: usize, on: bool) {
+    let room = with(|c| c.me.is_some() && (!on || c.favorites.len() < MAX_FAVORITES)).unwrap_or(false);
+    if room && let Some(book) = library_book(index) {
+        favorite(app, book, on);
+    }
+}
+
+/// Recommends book `index` of the library to `to`, with `note`.
+pub fn recommend_to(app: &App, index: usize, to: &str, note: &str) {
+    let Some(book) = library_book(index) else { return };
+    let recommend =
+        Recommend { to: to.to_string(), book, note: note.trim().chars().take(MAX_NOTE).collect() };
+    ask(
+        app,
+        move |c| c.recommend(&recommend),
+        |app, answer| match answer {
+            Ok(()) => crate::notify(app, tr(spanish(), "Recomendación enviada.", "Recommendation sent.")),
+            Err(e) => failed(app, &e, false),
+        },
+    );
+}
+
+/// The friends, for a dialog that picks one.
+pub fn load_friends_for(app: &App) {
+    if with(|c| c.me.is_some()).unwrap_or(false) {
+        load_friends(app);
+    }
+}
+
+/// A book of the library was renamed: its stars and heart, again.
+pub fn library_renamed(app: &App) {
+    detail_changed(app);
+}
+
+/// A library book's detail opened: its stars, heart and review, and what
+/// friends did with it.
 pub fn detail_opened(app: &App, index: usize) {
     with(|c| c.detail = Some(index));
     detail_changed(app);
+    feed_wanted(app);
+}
+
+/// A screen shows the friends' activity: it is asked for once after
+/// signing in, quietly; the Activity tab asks again each time.
+pub fn feed_wanted(app: &App) {
+    let ask_feed = with(|c| {
+        let ask = c.me.is_some() && !c.feed_asked;
+        c.feed_asked |= ask;
+        ask
+    })
+    .unwrap_or(false);
+    if ask_feed {
+        ask(
+            app,
+            |c| c.feed(),
+            |app, answer| {
+                if let Ok(feed) = answer {
+                    with(|c| c.feed = feed);
+                    show_feed(app);
+                }
+            },
+        );
+    }
 }
 
 /// Discover's book page opened: its stars and heart.
@@ -1267,10 +1387,31 @@ fn marks_of(c: &Conn, key: &str) -> (i32, bool) {
 fn detail_changed(app: &App) {
     let detail = with(|c| c.detail).flatten();
     if let Some(book) = detail.and_then(library_book) {
-        let (stars, favorite) = with(|c| marks_of(c, &book.key)).unwrap_or((0, false));
+        let now = Utc::now().timestamp();
+        let Some((stars, favorite, review, feed)) = with(|c| {
+            let (stars, favorite) = marks_of(c, &book.key);
+            let review = c
+                .ratings
+                .iter()
+                .find(|r| r.book.key == book.key)
+                .map(|r| r.review.clone())
+                .unwrap_or_default();
+            let feed: Vec<FeedLine> = c
+                .feed
+                .iter()
+                .filter(|e| e.book.key == book.key)
+                .take(8)
+                .map(|e| feed_line(c, e, now))
+                .collect();
+            (stars, favorite, review, feed)
+        }) else {
+            return;
+        };
         let connect = app.global::<Connect>();
         connect.set_detail_stars(stars);
         connect.set_detail_favorite(favorite);
+        connect.set_detail_review(review.into());
+        connect.set_detail_feed(ModelRc::new(VecModel::from(feed)));
     }
     if let Some(work) = crate::discover::detail_work() {
         found_opened(app, &work);
@@ -1479,7 +1620,10 @@ fn load_feed(app: &App) {
             app.global::<Connect>().set_loading(false);
             match answer {
                 Ok(feed) => {
-                    with(|c| c.feed = feed);
+                    with(|c| {
+                        c.feed = feed;
+                        c.feed_asked = true;
+                    });
                     show_feed(app);
                 }
                 Err(e) => failed(app, &e, true),
@@ -1854,34 +1998,31 @@ fn show_favorites(app: &App) {
     ask_covers(app, books);
 }
 
+fn feed_line(c: &Conn, e: &Event, now: i64) -> FeedLine {
+    let row = person_row(c, &e.person, String::new(), -1.0, 0);
+    FeedLine {
+        username: row.username,
+        name: row.name,
+        initial: row.initial,
+        tint: row.tint,
+        avatar: row.avatar,
+        has_avatar: row.has_avatar,
+        action: action_text(e.kind, c.spanish).into(),
+        title: e.book.title.as_str().into(),
+        when: when_text(e.at, now, c.spanish).into(),
+        stars: if e.kind == EventKind::Rated { e.detail.parse().unwrap_or(0) } else { 0 },
+        note: match e.kind {
+            EventKind::Recommended => e.detail.as_str().into(),
+            EventKind::Rated => e.review.as_str().into(),
+            _ => SharedString::default(),
+        },
+    }
+}
+
 fn show_feed(app: &App) {
     let now = Utc::now().timestamp();
     let Some((lines, wanted)) = with(|c| {
-        let spanish = c.spanish;
-        let lines: Vec<FeedLine> = c
-            .feed
-            .iter()
-            .map(|e| {
-                let row = person_row(c, &e.person, String::new(), -1.0, 0);
-                FeedLine {
-                    username: row.username,
-                    name: row.name,
-                    initial: row.initial,
-                    tint: row.tint,
-                    avatar: row.avatar,
-                    has_avatar: row.has_avatar,
-                    action: action_text(e.kind, spanish).into(),
-                    title: e.book.title.as_str().into(),
-                    when: when_text(e.at, now, spanish).into(),
-                    stars: if e.kind == EventKind::Rated { e.detail.parse().unwrap_or(0) } else { 0 },
-                    note: if e.kind == EventKind::Recommended {
-                        e.detail.as_str().into()
-                    } else {
-                        SharedString::default()
-                    },
-                }
-            })
-            .collect();
+        let lines: Vec<FeedLine> = c.feed.iter().map(|e| feed_line(c, e, now)).collect();
         let wanted = c
             .feed
             .iter()
@@ -1893,6 +2034,7 @@ fn show_feed(app: &App) {
         return;
     };
     app.global::<Connect>().set_feed(ModelRc::new(VecModel::from(lines)));
+    detail_changed(app);
     ask_avatars(app, wanted);
 }
 

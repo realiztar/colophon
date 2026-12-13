@@ -215,6 +215,15 @@ impl Reading {
     }
 }
 
+/// An average reader's letters a second, before the reader's own pace is
+/// known.
+const AVERAGE_SPEED: f64 = 1400.0 / 60.0;
+
+/// Letters a second the reader reads at: their own pace once it is known.
+pub fn speed() -> f64 {
+    READING.with(|r| r.borrow().pace.speed()).unwrap_or(AVERAGE_SPEED)
+}
+
 /// Reads the bookmarks in `dir`.
 pub fn load(dir: &Path) {
     let file = dir.join("bookmarks.txt");

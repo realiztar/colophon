@@ -457,6 +457,9 @@ export component Picker inherits Rectangle {
                         clicked => {
                             current = index;
                             selected(index);
+                            // Last: closing drops this list, and what
+                            // would come after.
+                            list.close();
                         }
                     }
                 }

@@ -1,13 +1,15 @@
 // Discover: books of the open catalog of Open Library, millions of them, in
 // rows that slide sideways (what is read this week, the best rated, new
-// ones, subjects), a search, a filter for the free ones in the public
-// domain, and each book's page with where to get it. Colophon sells
+// ones, subjects), a search, filters (free books in the public domain, a
+// language, when they were published, how long they are) and an order for
+// the grids, and each book's page with where to get it. Colophon sells
 // nothing: the links go to the free editions and to the stores.
 
 import { ListView } from "std-widgets.slint";
 import { Theme, Type } from "theme.slint";
 import { Ripple, Press, FilledButton, QuietButton, IconButton, Hardcover, RibbonLoader, Ribbon } from "widgets.slint";
 import { RateStars, Heart } from "social.slint";
+import { Strip } from "organize.slint";
 
 export struct FoundBook {
     title: string,
@@ -44,6 +46,14 @@ export global Finds {
     in property <[DiscoverRow]> rows;
     // Only free books in the public domain.
     in-out property <bool> free;
+    // Indexes in the lists of the filters' choices, 0 for any: see
+    // `Filters` in Rust.
+    in-out property <int> language;
+    in-out property <int> era;
+    in-out property <int> length;
+    // The grids' order: 0 is their own.
+    in-out property <int> sort;
+    out property <bool> filtered: free || language > 0 || era > 0 || length > 0;
     in-out property <string> query;
     // A row's books or a search, all of them, in a grid.
     in property <bool> list-open;
@@ -75,7 +85,7 @@ export global Finds {
     callback see-all(int);
     callback search(string);
     callback close-list();
-    callback free-changed(bool);
+    callback filters-changed();
     // A book of a row, or of the grid with -1.
     callback open(int, int);
     callback close-detail();
@@ -346,6 +356,17 @@ component BookRow inherits Rectangle {
             }
         }
 
+        if !line.loading && !line.failed && line.books.length == 0: Text {
+            x: pad;
+            y: 0;
+            width: parent.width - 2 * pad;
+            height: 60px;
+            text: @tr("Nothing here with these filters.");
+            color: Theme.text-3;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+
         for book[i] in line.books: FoundCard {
             x: pad + i * pitch - shown;
             y: 0;
@@ -599,6 +620,145 @@ component Chip inherits Rectangle {
     }
     touch := TouchArea {
         clicked => { flip(); }
+    }
+}
+
+// A filter that takes one of a few choices: a pill that says the choice,
+// tinted while it narrows the books, and the list of them under it.
+component FilterChip inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    // The first is "any".
+    in property <[string]> options;
+    in property <[string]> details;
+    in-out property <int> current;
+    callback changed(int);
+    property <bool> on: current > 0;
+
+    height: 36px;
+    width: chip-row.preferred-width;
+    border-radius: 18px;
+    background: on ? Theme.accent.with-alpha(touch.has-hover ? 0.26 : 0.2) : touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+    animate background { duration: Theme.short; }
+    border-width: 1px;
+    border-color: on ? Theme.accent.with-alpha(0.5) : Theme.text.with-alpha(0.2);
+    clip: true;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? Press.down : 1;
+    animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    accessible-role: combobox;
+    accessible-label: label;
+    accessible-value: current >= 0 && current < options.length ? options[current] : "";
+    accessible-action-default => { menu.show(); }
+
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+        ink: Theme.accent;
+    }
+    chip-row := HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 11px;
+        spacing: 7px;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 15px;
+            height: 15px;
+            source: icon;
+            colorize: on ? Theme.accent : Theme.text-3;
+        }
+        Text {
+            text: on && current < options.length ? options[current] : label;
+            font-size: 13px;
+            font-weight: 600;
+            color: on ? Theme.text : Theme.text-2;
+            vertical-alignment: center;
+        }
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 13px;
+            height: 13px;
+            source: @image-url("icons/chevron-up.svg");
+            colorize: Theme.text-3;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-rotation: 180deg;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { menu.show(); }
+    }
+
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 6px;
+        width: 236px;
+        height: list.preferred-height;
+        close-policy: close-on-click-outside;
+        list := Rectangle {
+            border-radius: 16px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-color: #00000070;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                for option[index] in options: Rectangle {
+                    height: index < details.length && details[index] != "" ? 50px : 40px;
+                    border-radius: 11px;
+                    background: item.has-hover ? Theme.text.with-alpha(0.07) : transparent;
+                    accessible-role: list-item;
+                    accessible-label: option;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: index == current;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: option;
+                                color: Theme.text;
+                                font-size: 14px;
+                                font-weight: index == current ? 600 : 500;
+                                overflow: elide;
+                            }
+                            if index < details.length && details[index] != "": Text {
+                                text: details[index];
+                                color: Theme.text-3;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                        }
+                        if index == current: Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 18px;
+                            height: 18px;
+                            source: @image-url("icons/check.svg");
+                            colorize: Theme.accent;
+                        }
+                    }
+                    item := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            if current != index {
+                                current = index;
+                                changed(index);
+                            }
+                            // Last: closing drops this list, and what
+                            // would come after.
+                            menu.close();
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -990,10 +1150,9 @@ export component Discover inherits Rectangle {
             }
         }
         HorizontalLayout {
-            spacing: 10px;
             FindBox {
                 horizontal-stretch: 1;
-                max-width: 520px;
+                max-width: 560px;
                 search(text) => { Finds.search(text); }
                 cleared => {
                     if Finds.list-open {
@@ -1001,16 +1160,90 @@ export component Discover inherits Rectangle {
                     }
                 }
             }
-            VerticalLayout {
-                alignment: center;
+            Rectangle {
+                horizontal-stretch: 0.0001;
+            }
+        }
+        // The filters, and the order of a grid.
+        Strip {
+            height: 36px;
+            HorizontalLayout {
+                spacing: 8px;
                 Chip {
                     text: @tr("Free only");
                     on <=> Finds.free;
-                    toggled(on) => { Finds.free-changed(on); }
+                    toggled(on) => { Finds.filters-changed(); }
                 }
-            }
-            Rectangle {
-                horizontal-stretch: 0.0001;
+                FilterChip {
+                    label: @tr("Language");
+                    icon: @image-url("icons/text-size.svg");
+                    options: [@tr("Any language"), @tr("English"), @tr("Spanish"), @tr("French"), @tr("German"), @tr("Italian"), @tr("Portuguese")];
+                    current <=> Finds.language;
+                    changed => { Finds.filters-changed(); }
+                }
+                FilterChip {
+                    label: @tr("Published");
+                    icon: @image-url("icons/results.svg");
+                    options: [@tr("Any time"), @tr("Last 5 years"), @tr("Since 2000"), @tr("20th century"), @tr("19th century"), @tr("Before 1800")];
+                    current <=> Finds.era;
+                    changed => { Finds.filters-changed(); }
+                }
+                FilterChip {
+                    label: @tr("Length");
+                    icon: @image-url("icons/book-open.svg");
+                    options: [@tr("Any length"), @tr("Short reads"), @tr("Medium length"), @tr("Long reads")];
+                    details: ["", @tr("Under 200 pages"), @tr("200 to 400 pages"), @tr("Over 400 pages")];
+                    current <=> Finds.length;
+                    changed => { Finds.filters-changed(); }
+                }
+                if Finds.list-open: FilterChip {
+                    label: @tr("Order");
+                    icon: @image-url("icons/sort.svg");
+                    options: [@tr("Suggested"), @tr("Most read"), @tr("Best rated"), @tr("Newest"), @tr("Oldest")];
+                    current <=> Finds.sort;
+                    changed => { Finds.filters-changed(); }
+                }
+                if Finds.filtered || Finds.sort > 0: Rectangle {
+                    width: clear-row.preferred-width;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: clear-touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+                    animate background { duration: Theme.short; }
+                    accessible-role: button;
+                    accessible-label: @tr("Clear the filters");
+                    accessible-action-default => { clear-touch.clear(); }
+                    clear-row := HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 12px;
+                        spacing: 6px;
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 12px;
+                            height: 12px;
+                            source: @image-url("icons/close.svg");
+                            colorize: Theme.accent;
+                        }
+                        Text {
+                            text: @tr("Clear");
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.accent;
+                            vertical-alignment: center;
+                        }
+                    }
+                    clear-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        function clear() {
+                            Finds.free = false;
+                            Finds.language = 0;
+                            Finds.era = 0;
+                            Finds.length = 0;
+                            Finds.sort = 0;
+                            Finds.filters-changed();
+                        }
+                        clicked => { self.clear(); }
+                    }
+                }
             }
         }
     }
@@ -1129,7 +1362,7 @@ export component Discover inherits Rectangle {
         y: head.height + 60px;
         x: pad;
         width: root.width - 2 * pad;
-        text: Finds.free ? @tr("No free books found. Try without \"Free only\".") : @tr("No books found. Try other words.");
+        text: Finds.filtered ? @tr("No books match these filters. Try taking one away.") : @tr("No books found. Try other words.");
         font-size: 15px;
         color: Theme.text-2;
         horizontal-alignment: center;

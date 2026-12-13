@@ -100,9 +100,17 @@ enum Slot {
 
 /// Which covers to hold: those on screen, a screen below and half a screen
 /// above, within a limit that grows with how many fit on screen.
+///
+/// The grid may show the books in another order than their ids, or only
+/// some of them: `set_order` tells which, and "below" and "above" follow
+/// the grid.
 #[derive(Debug)]
 pub struct CoverWindow {
     slots: Vec<Slot>,
+    /// The ids the grid shows, in its order.
+    order: Vec<usize>,
+    /// Where each id is in the grid; `HIDDEN` when the grid leaves it out.
+    rank: Vec<usize>,
     loaded: usize,
     first: usize,
     last: usize,
@@ -110,10 +118,14 @@ pub struct CoverWindow {
     capacity: usize,
 }
 
+const HIDDEN: usize = usize::MAX;
+
 impl CoverWindow {
     pub fn new(books: usize, min_capacity: usize) -> Self {
         Self {
             slots: vec![Slot::Empty; books],
+            order: (0..books).collect(),
+            rank: (0..books).collect(),
             loaded: 0,
             first: 0,
             last: 0,
@@ -122,21 +134,31 @@ impl CoverWindow {
         }
     }
 
-    /// The grid shows books `first..=last`: the covers to ask for, most
-    /// needed first.
+    /// The grid shows `order` (ids), in that order.
+    pub fn set_order(&mut self, order: &[usize]) {
+        self.order = order.iter().copied().filter(|&id| id < self.slots.len()).collect();
+        self.rank = vec![HIDDEN; self.slots.len()];
+        for (at, &id) in self.order.iter().enumerate() {
+            self.rank[id] = at;
+        }
+    }
+
+    /// The grid shows its places `first..=last`: the covers to ask for,
+    /// most needed first.
     pub fn show(&mut self, first: usize, last: usize) -> Vec<usize> {
-        if self.slots.is_empty() {
+        if self.order.is_empty() {
             return Vec::new();
         }
-        let last = last.min(self.slots.len() - 1);
+        let last = last.min(self.order.len() - 1);
         let first = first.min(last);
         self.first = first;
         self.last = last;
         let count = last - first + 1;
         self.capacity = (count * 3).max(self.min_capacity);
-        let below = (last + 1)..(last + 1 + count).min(self.slots.len());
+        let below = (last + 1)..(last + 1 + count).min(self.order.len());
         let above = first.saturating_sub(count / 2)..first;
-        let wanted: Vec<usize> = (first..=last).chain(below).chain(above.rev()).collect();
+        let wanted: Vec<usize> =
+            (first..=last).chain(below).chain(above.rev()).map(|at| self.order[at]).collect();
         // What was asked for and is no longer wanted will not come.
         for slot in &mut self.slots {
             if *slot == Slot::Requested {
@@ -160,7 +182,13 @@ impl CoverWindow {
         let mut drop = Vec::new();
         if self.loaded > self.capacity {
             let (first, last) = (self.first, self.last);
-            let distance = |i: usize| if i < first { first - i } else { i.saturating_sub(last) };
+            let rank = &self.rank;
+            // Books the grid leaves out are the farthest of all.
+            let distance = |i: usize| match rank[i] {
+                HIDDEN => HIDDEN,
+                at if at < first => first - at,
+                at => at.saturating_sub(last),
+            };
             let mut far: Vec<usize> =
                 (0..self.slots.len()).filter(|&i| self.slots[i] == Slot::Loaded && distance(i) > 0).collect();
             far.sort_by_key(|&i| std::cmp::Reverse(distance(i)));
@@ -173,14 +201,27 @@ impl CoverWindow {
         drop
     }
 
-    /// The library now holds `books`: new books at the end start empty.
+    /// The library now holds `books`: new books at the end start empty, and
+    /// the grid shows them all in order until `set_order` says otherwise.
     pub fn resize(&mut self, books: usize) {
         if books < self.slots.len() {
             self.loaded -= self.slots[books..].iter().filter(|s| **s == Slot::Loaded).count();
         }
         self.slots.resize(books, Slot::Empty);
+        self.order = (0..books).collect();
+        self.rank = (0..books).collect();
         self.first = self.first.min(books.saturating_sub(1));
         self.last = self.last.min(books.saturating_sub(1));
+    }
+
+    /// Book `id`'s cover changed: it is asked for again.
+    pub fn forget(&mut self, id: usize) {
+        if let Some(slot) = self.slots.get_mut(id) {
+            if *slot == Slot::Loaded {
+                self.loaded -= 1;
+            }
+            *slot = Slot::Empty;
+        }
     }
 
     /// The thumbnails were (re)made: ask again for what is missing.
@@ -221,5 +262,27 @@ mod tests {
         assert!(dropped.iter().all(|&i| i < 100), "the old screens go first");
         // Back up: what was dropped is asked for again.
         assert!(window.show(0, 8).contains(&0));
+    }
+
+    #[test]
+    fn follows_the_grid_order() {
+        let mut window = CoverWindow::new(100, 4);
+        // Newest first, and only the even books.
+        let order: Vec<usize> = (0..100).rev().filter(|i| i % 2 == 0).collect();
+        window.set_order(&order);
+        let ask = window.show(0, 1);
+        assert_eq!(&ask[..2], &[98, 96], "the grid's first places");
+        assert!(ask.iter().all(|i| i % 2 == 0), "nothing the grid leaves out");
+        for id in ask {
+            window.arrived(id);
+        }
+        // Far down the grid: the places near the top go first.
+        let ask = window.show(40, 41);
+        assert_eq!(&ask[..2], &[order[40], order[41]]);
+        let mut dropped = Vec::new();
+        for id in ask {
+            dropped.extend(window.arrived(id));
+        }
+        assert!(dropped.contains(&98));
     }
 }

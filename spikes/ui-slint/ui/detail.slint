@@ -1,9 +1,198 @@
-// A book's detail: its cover, data and the button to read it. A page of its
-// own on narrow windows, the side pane on wide ones.
+// A book's page: its cover and what to do with it, what the book is about,
+// its details, where the reader keeps it, and what they and their friends
+// make of it. A page inside the content area on most windows, the side
+// pane beside the library on the widest.
 
 import { Theme, Type, Scheme, BookItem } from "theme.slint";
 import { FilledButton, IconButton, QuietButton } from "widgets.slint";
-import { Connect, RateStars, Heart } from "social.slint";
+import { Connect, RateStars, Entry, FeedLine } from "social.slint";
+
+// "Published: 1865", and the like.
+export struct Fact {
+    label: string,
+    value: string,
+}
+
+// What Rust tells of the book on the page.
+export global BookPage {
+    in property <string> description;
+    in property <string> series;
+    in property <[Fact]> facts;
+    // "Fantasy fiction · Children's stories".
+    in property <string> subjects;
+    in property <[string]> collections;
+    in property <[string]> tags;
+    in property <bool> favorite;
+    // "About 3 h 20 min left", "Finished", "About 6 h to read".
+    in property <string> time;
+    // "Last read yesterday", or nothing.
+    in property <string> last-read;
+    // The EPUB is still being read for the details.
+    in property <bool> loading;
+}
+
+// A round button with an icon, and its name under it.
+component Action inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> on;
+    in property <Scheme> s;
+    callback clicked();
+
+    width: max(64px, name.preferred-width + 8px);
+    height: 66px;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+
+    disc := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        background: on ? s.primary.with-alpha(0.22) : touch.pressed ? s.on-surface.with-alpha(0.16) : touch.has-hover ? s.on-surface.with-alpha(0.12) : s.on-surface.with-alpha(0.07);
+        animate background { duration: Theme.short; }
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: touch.pressed ? 0.92 : 1;
+        animate transform-scale { duration: 240ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        Image {
+            width: 20px;
+            height: 20px;
+            source: icon;
+            colorize: on ? s.primary : s.on-surface;
+        }
+    }
+    name := Text {
+        y: 50px;
+        width: parent.width;
+        text: label;
+        font-size: 11.5px;
+        color: s.on-surface-variant;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SectionTitle inherits Text {
+    font-size: 13px;
+    font-weight: 600;
+    color: Theme.text-3;
+}
+
+// A small pill: a subject, a collection or a tag.
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <Scheme> s;
+    in property <bool> strong;
+    height: 28px;
+    width: label.preferred-width + 22px;
+    border-radius: 14px;
+    background: strong ? s.primary.with-alpha(0.16) : s.on-surface.with-alpha(0.06);
+    label := Text {
+        text: root.text;
+        font-size: 12.5px;
+        color: strong ? s.on-surface : s.on-surface-variant;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+// What the book is about: its description and subjects.
+component AboutBook inherits VerticalLayout {
+    in property <Scheme> s;
+    spacing: 12px;
+    alignment: start;
+    SectionTitle {
+        text: @tr("About this book");
+    }
+    if BookPage.description != "": Text {
+        text: BookPage.description;
+        font-size: 15px;
+        color: s.on-surface;
+        wrap: word-wrap;
+    }
+    if BookPage.description == "": Text {
+        text: BookPage.loading ? @tr("Reading the book…") : @tr("The book doesn't describe itself. Add a description of your own with Edit details, in its menu.");
+        font-size: 14px;
+        color: s.on-surface-variant;
+        wrap: word-wrap;
+    }
+    if BookPage.subjects != "": HorizontalLayout {
+        spacing: 8px;
+        Image {
+            y: 2px;
+            width: 14px;
+            height: 14px;
+            source: @image-url("icons/tag.svg");
+            colorize: s.on-surface-variant;
+        }
+        Text {
+            text: BookPage.subjects;
+            font-size: 13px;
+            color: s.on-surface-variant;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// The book's details, one a line, in a card.
+component BookFacts inherits VerticalLayout {
+    in property <Scheme> s;
+    spacing: 10px;
+    alignment: start;
+    SectionTitle {
+        text: @tr("Details");
+    }
+    Rectangle {
+        border-radius: 16px;
+        background: s.on-surface.with-alpha(0.04);
+        border-width: 1px;
+        border-color: s.on-surface.with-alpha(0.06);
+        height: facts.preferred-height;
+        facts := VerticalLayout {
+            padding: 6px;
+            for fact[i] in BookPage.facts: VerticalLayout {
+                if i > 0: Rectangle {
+                    height: 1px;
+                    background: s.on-surface.with-alpha(0.06);
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+                    Text {
+                        text: fact.label;
+                        font-size: 13px;
+                        color: s.on-surface-variant;
+                        width: 92px;
+                    }
+                    Text {
+                        text: fact.value;
+                        font-size: 13px;
+                        color: s.on-surface;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+            if BookPage.facts.length == 0: HorizontalLayout {
+                padding: 12px;
+                Text {
+                    text: @tr("Reading the book…");
+                    font-size: 13px;
+                    color: s.on-surface-variant;
+                }
+            }
+        }
+    }
+}
 
 export component Detail inherits Rectangle {
     in property <BookItem> book;
@@ -13,15 +202,17 @@ export component Detail inherits Rectangle {
     in property <bool> pane;
     // While the hero flies to it.
     in property <bool> hide-cover;
-    // The status bar's height, when the page takes the whole window.
-    in property <length> inset-top;
-    // A book of the reader's own library can leave it.
+    // A book of the reader's own library can be edited and leave it.
     in property <bool> can-remove;
-    property <bool> confirm-remove;
-    changed book => { confirm-remove = false; }
+    in property <bool> compact;
     callback back();
     callback read();
-    callback remove();
+    // The book's menu, at a point of the window.
+    callback menu(length, length);
+    callback recommend();
+    callback together();
+    callback favorite();
+    callback connect();
 
     // Where the cover is in the window, to land the hero on it.
     out property <length> cover-x: frame.absolute-position.x;
@@ -29,173 +220,490 @@ export component Detail inherits Rectangle {
     out property <length> cover-width: frame.width;
     out property <length> cover-height: frame.height;
 
-    property <length> cover-target: min(pane ? 180px : 220px, (root.width - 48px) * 0.42);
+    // Side by side (cover and title, about and details) when there is room.
+    property <bool> wide: !pane && root.width >= 760px;
+    // About and details side by side.
+    property <bool> columns: !pane && root.width >= 940px;
+    property <length> pad: pane || compact ? 22px : 40px;
+    property <length> cover-target: pane ? min(170px, (root.width - 2 * pad) * 0.42) : wide ? 220px : min(180px, (root.width - 2 * pad) * 0.45);
+    property <bool> social: Connect.signed-in && Connect.social;
+    property <bool> started: book.progress > 0;
+    property <bool> finished: book.progress >= 0.99;
+    property <bool> review-open;
+    changed book => {
+        review-open = false;
+        scroll.content-y = 0;
+    }
 
     // The cover's colors arrive a moment after opening: they wash in.
     background: s.surface;
     animate background { duration: Theme.wash; easing: ease-in-out; }
+    clip: true;
 
-    Rectangle {
-        // The cover's color behind the top of the page.
-        y: 0;
-        height: header.y + header.height * 0.62;
-        background: s.primary-container.mix(s.surface, 0.3);
-        animate background { duration: Theme.wash; easing: ease-in-out; }
-    }
+    scroll := Flickable {
+        content-height: page.preferred-height;
+        content-width: self.width;
 
-    VerticalLayout {
-        padding-top: inset-top;
-        padding-bottom: 24px;
-        spacing: 16px;
-
-        HorizontalLayout {
-            height: 64px;
-            padding-left: 4px;
-            alignment: start;
-            if !pane: IconButton {
-                y: 8px;
-                icon: @image-url("icons/back.svg");
-                label: @tr("Back");
-                tint: s.on-surface;
-                clicked => { back(); }
-            }
+        // The cover's color behind the top of the page, fading down.
+        Rectangle {
+            y: 0;
+            height: top.y + top.height + 40px;
+            background: @linear-gradient(180deg, s.primary-container.mix(s.surface, 0.25) 0%, s.primary-container.mix(s.surface, 0.55) 60%, s.surface 100%);
+            animate background { duration: Theme.wash; easing: ease-in-out; }
         }
 
-        header := HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            spacing: 20px;
-            alignment: start;
+        page := VerticalLayout {
+            padding-bottom: 40px;
+            spacing: 28px;
 
-            frame := Rectangle {
-                width: cover-target;
-                height: cover-target * 1.5;
-                border-radius: 4px;
-                clip: true;
-                background: book.placeholder;
-                drop-shadow-color: #00000059;
-                drop-shadow-blur: 18px;
-                drop-shadow-offset-y: 8px;
-                Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: book.cover;
-                    image-fit: cover;
-                    opacity: hide-cover ? 0 : 1;
+            // Back, and the book's menu.
+            HorizontalLayout {
+                height: 56px;
+                padding-left: pane ? pad - 8px : 12px;
+                padding-right: 12px;
+                padding-top: 8px;
+                if !pane: IconButton {
+                    icon: @image-url("icons/back.svg");
+                    label: @tr("Back");
+                    tint: s.on-surface;
+                    clicked => { back(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                more := IconButton {
+                    icon: @image-url("icons/more.svg");
+                    label: @tr("More");
+                    tint: s.on-surface;
+                    clicked => { menu(self.absolute-position.x + self.width - 272px, self.absolute-position.y + self.height); }
                 }
             }
 
-            VerticalLayout {
+            // The cover, the title, and what to do with the book.
+            top := HorizontalLayout {
+                padding-left: pad;
+                padding-right: pad;
+                spacing: wide ? 36px : 20px;
                 alignment: start;
-                spacing: 8px;
-                Text {
-                    text: book.title;
-                    font-family: Type.serif;
-                    font-size: pane ? 28px : 34px;
-                    color: s.on-surface;
-                    wrap: word-wrap;
+
+                frame := Rectangle {
+                    width: cover-target;
+                    height: cover-target * 1.5;
+                    border-radius: 6px;
+                    clip: true;
+                    background: book.placeholder;
+                    drop-shadow-color: #00000070;
+                    drop-shadow-blur: 26px;
+                    drop-shadow-offset-y: 12px;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: book.cover;
+                        image-fit: cover;
+                        opacity: hide-cover ? 0 : 1;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: wide ? center : start;
+                    spacing: 6px;
+                    horizontal-stretch: 1;
+                    if BookPage.series != "": Text {
+                        text: BookPage.series;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: s.primary;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: book.title;
+                        font-family: Type.serif;
+                        font-size: pane ? 28px : wide ? 44px : 32px;
+                        color: s.on-surface;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: book.author;
+                        font-size: wide ? 18px : 15px;
+                        color: s.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+
+                    // How far along, and how long is left.
+                    VerticalLayout {
+                        padding-top: 12px;
+                        spacing: 8px;
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: s.on-surface.with-alpha(0.1);
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * book.progress;
+                                border-radius: 3px;
+                                background: s.primary;
+                            }
+                        }
+                        Text {
+                            text: finished ? @tr("Finished") : started ? @tr("{}% read", round(book.progress * 100)) + (BookPage.time == "" ? "" : " · " + BookPage.time) : BookPage.time == "" ? @tr("Not started yet") : @tr("Not started yet") + " · " + BookPage.time;
+                            font-size: 13px;
+                            color: s.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                        if BookPage.last-read != "": Text {
+                            text: BookPage.last-read;
+                            font-size: 12px;
+                            color: s.on-surface-variant.with-alpha(0.8);
+                        }
+                    }
+
+                    if wide: HorizontalLayout {
+                        padding-top: 14px;
+                        spacing: 16px;
+                        alignment: start;
+                        VerticalLayout {
+                            alignment: start;
+                            FilledButton {
+                                height: 46px;
+                                text: book.real ? (finished ? @tr("Read again") : started ? @tr("Continue reading") : @tr("Start reading")) : @tr("Only the corpus books open");
+                                enabled: book.real;
+                                container: s.primary;
+                                content: s.on-primary;
+                                clicked => { read(); }
+                            }
+                        }
+                        Action {
+                            s: root.s;
+                            icon: BookPage.favorite ? @image-url("icons/heart-filled.svg") : @image-url("icons/heart.svg");
+                            label: @tr("Favorite");
+                            on: BookPage.favorite;
+                            clicked => { favorite(); }
+                        }
+                        if social && Connect.friends-on: Action {
+                            s: root.s;
+                            icon: @image-url("icons/send.svg");
+                            label: @tr("Recommend");
+                            clicked => { recommend(); }
+                        }
+                        if social && Connect.together-on: Action {
+                            s: root.s;
+                            icon: @image-url("icons/people.svg");
+                            label: @tr("Read together");
+                            clicked => { together(); }
+                        }
+                    }
+                }
+            }
+
+            // Narrower: the button and the actions under the cover.
+            if !wide: VerticalLayout {
+                padding-left: pad;
+                padding-right: pad;
+                spacing: 14px;
+                FilledButton {
+                    height: 46px;
+                    text: book.real ? (finished ? @tr("Read again") : started ? @tr("Continue reading") : @tr("Start reading")) : @tr("Only the corpus books open");
+                    enabled: book.real;
+                    container: s.primary;
+                    content: s.on-primary;
+                    clicked => { read(); }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: pane ? 12px : 24px;
+                    Action {
+                        s: root.s;
+                        icon: BookPage.favorite ? @image-url("icons/heart-filled.svg") : @image-url("icons/heart.svg");
+                        label: @tr("Favorite");
+                        on: BookPage.favorite;
+                        clicked => { favorite(); }
+                    }
+                    if social && Connect.friends-on: Action {
+                        s: root.s;
+                        icon: @image-url("icons/send.svg");
+                        label: @tr("Recommend");
+                        clicked => { recommend(); }
+                    }
+                    if social && Connect.together-on: Action {
+                        s: root.s;
+                        icon: @image-url("icons/people.svg");
+                        label: @tr("Read together");
+                        clicked => { together(); }
+                    }
+                    Action {
+                        s: root.s;
+                        icon: @image-url("icons/more.svg");
+                        label: @tr("More");
+                        clicked => { menu(self.absolute-position.x, self.absolute-position.y + 48px); }
+                    }
+                }
+            }
+
+            // What it is about, and its details: side by side when wide.
+            if columns: HorizontalLayout {
+                padding-left: pad;
+                padding-right: pad;
+                spacing: 40px;
+                AboutBook {
+                    s: root.s;
+                    horizontal-stretch: 3;
+                }
+                BookFacts {
+                    s: root.s;
+                    min-width: 300px;
+                    horizontal-stretch: 2;
+                }
+            }
+            if !columns: VerticalLayout {
+                padding-left: pad;
+                padding-right: pad;
+                spacing: 28px;
+                AboutBook {
+                    s: root.s;
+                }
+                BookFacts {
+                    s: root.s;
+                }
+            }
+
+            // Where the reader keeps it.
+            if can-remove: VerticalLayout {
+                padding-left: pad;
+                padding-right: pad;
+                spacing: 12px;
+                SectionTitle {
+                    text: @tr("In your library");
                 }
                 Text {
-                    text: book.author;
-                    font-size: 16px;
-                    color: s.on-surface-variant;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: book.year > 0 ? book.year : "";
+                    visible: BookPage.collections.length == 0 && BookPage.tags.length == 0;
+                    height: self.visible ? self.preferred-height : 0;
+                    text: @tr("In no collection, with no tags. Put it in a collection, or tag it, from its menu.");
                     font-size: 14px;
                     color: s.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                if BookPage.collections.length > 0 || BookPage.tags.length > 0: Flickable {
+                    height: 30px;
+                    content-width: kept.preferred-width;
+                    kept := HorizontalLayout {
+                        spacing: 6px;
+                        for name in BookPage.collections: Pill {
+                            text: name;
+                            s: root.s;
+                            strong: true;
+                        }
+                        for tag in BookPage.tags: Pill {
+                            text: "#" + tag;
+                            s: root.s;
+                        }
+                    }
                 }
             }
-        }
 
-        VerticalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            spacing: 8px;
-            Text {
-                text: book.progress > 0 ? @tr("Progress: {}%", round(book.progress * 100)) : @tr("Not started");
-                font-size: 14px;
-                color: s.on-surface-variant;
-            }
-            Rectangle {
-                height: 4px;
-                border-radius: 2px;
-                background: s.surface-container-highest;
+            // Stars and a review, for Connect.
+            if social: VerticalLayout {
+                padding-left: pad;
+                padding-right: pad;
+                spacing: 12px;
+                SectionTitle {
+                    text: @tr("Your review");
+                }
                 Rectangle {
-                    x: 0;
-                    width: parent.width * book.progress;
-                    border-radius: 2px;
-                    background: s.primary;
+                    border-radius: 18px;
+                    background: s.on-surface.with-alpha(0.04);
+                    border-width: 1px;
+                    border-color: s.on-surface.with-alpha(0.06);
+                    height: review.preferred-height;
+                    review := VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            RateStars {
+                                stars: Connect.detail-stars;
+                                size: 28px;
+                                tint: s.primary;
+                                idle: s.on-surface.with-alpha(0.2);
+                                rated(stars) => { Connect.rate(book.id, stars); }
+                            }
+                            Text {
+                                text: Connect.detail-stars == 0 ? @tr("Give it stars, then tell what you thought") : "";
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                                font-size: 13px;
+                                color: s.on-surface-variant;
+                                vertical-alignment: center;
+                            }
+                            if Connect.detail-stars > 0: Rectangle { horizontal-stretch: 1; }
+                            if !review-open && Connect.detail-stars > 0: QuietButton {
+                                height: 34px;
+                                text: Connect.detail-review == "" ? @tr("Write a review") : @tr("Edit");
+                                clicked => { review-open = true; }
+                            }
+                        }
+                        if Connect.detail-review != "" && !review-open: Text {
+                            text: Connect.detail-review;
+                            font-size: 14px;
+                            color: s.on-surface;
+                            wrap: word-wrap;
+                        }
+                        if review-open: VerticalLayout {
+                            spacing: 12px;
+                            review-text := Entry {
+                                label: @tr("What did you think?");
+                                placeholder: @tr("Your friends see it on your profile");
+                                lines: true;
+                                limit: 4000;
+                                text: Connect.detail-review;
+                            }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 10px;
+                                QuietButton {
+                                    height: 38px;
+                                    text: @tr("Cancel");
+                                    clicked => { review-open = false; }
+                                }
+                                FilledButton {
+                                    height: 38px;
+                                    text: @tr("Post");
+                                    enabled: Connect.detail-stars > 0;
+                                    container: s.primary;
+                                    content: s.on-primary;
+                                    clicked => {
+                                        Connect.review(book.id, review-text.text);
+                                        review-open = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }
 
-        // With Connect: the reader's stars, and the heart for a favorite.
-        if Connect.signed-in: HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 12px;
-            spacing: 8px;
-            VerticalLayout {
-                alignment: center;
-                spacing: 2px;
-                horizontal-stretch: 1;
-                Text {
-                    text: @tr("Your rating");
-                    font-size: 12px;
-                    color: s.on-surface-variant;
+            // What friends did with the book.
+            if social && Connect.detail-feed.length > 0: VerticalLayout {
+                padding-left: pad;
+                padding-right: pad;
+                spacing: 10px;
+                SectionTitle {
+                    text: @tr("Friends and this book");
                 }
-                RateStars {
-                    stars: Connect.detail-stars;
-                    size: 26px;
-                    tint: s.primary;
-                    idle: s.on-surface.with-alpha(0.2);
-                    rated(stars) => { Connect.rate(book.id, stars); }
+                for line in Connect.detail-feed: HorizontalLayout {
+                    spacing: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    VerticalLayout {
+                        alignment: start;
+                        Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            border-radius: 17px;
+                            background: line.tint;
+                            clip: true;
+                            Text {
+                                text: line.initial;
+                                color: #ffffff;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            if line.has-avatar: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: line.avatar;
+                                image-fit: cover;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: line.name + " " + line.action;
+                                font-size: 14px;
+                                color: s.on-surface;
+                                overflow: elide;
+                            }
+                            if line.stars > 0: Text {
+                                text: ["", "★", "★★", "★★★", "★★★★", "★★★★★"][min(5, line.stars)];
+                                font-size: 13px;
+                                color: s.primary;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if line.note != "": Text {
+                            text: "“" + line.note + "”";
+                            font-size: 13px;
+                            color: s.on-surface;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: line.when;
+                            font-size: 12px;
+                            color: s.on-surface-variant;
+                        }
+                    }
                 }
             }
-            VerticalLayout {
-                alignment: center;
-                Heart {
-                    on: Connect.detail-favorite;
-                    label: @tr("Favorite");
-                    idle: s.on-surface-variant;
-                    toggled(on) => { Connect.favorite(book.id, on); }
-                }
-            }
-        }
 
-        HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            alignment: start;
-            FilledButton {
-                text: book.real ? (book.progress > 0 ? @tr("Continue reading") : @tr("Read")) : @tr("Only the corpus books open");
-                enabled: book.real;
-                container: s.primary;
-                content: s.on-primary;
-                clicked => { read(); }
-            }
-        }
-
-        if can-remove: HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            alignment: start;
-            QuietButton {
-                height: 36px;
-                text: confirm-remove ? @tr("Remove it: yes") : @tr("Remove from library");
-                content: confirm-remove ? #e5484d : s.on-surface-variant;
-                clicked => {
-                    if confirm-remove {
-                        confirm-remove = false;
-                        remove();
-                    } else {
-                        confirm-remove = true;
+            // Without Connect: what it would add here.
+            if !Connect.signed-in && can-remove: HorizontalLayout {
+                padding-left: pad;
+                padding-right: pad;
+                Rectangle {
+                    border-radius: 18px;
+                    background: s.primary.with-alpha(0.08);
+                    border-width: 1px;
+                    border-color: s.primary.with-alpha(0.18);
+                    height: pitch.preferred-height;
+                    pitch := HorizontalLayout {
+                        padding: 18px;
+                        spacing: 16px;
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 26px;
+                            height: 26px;
+                            source: @image-url("icons/people.svg");
+                            colorize: s.primary;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: @tr("Read with friends");
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: s.on-surface;
+                            }
+                            Text {
+                                text: @tr("With Colophon Connect, rate and review this book, recommend it to a friend, or read it together. It's optional, and free.");
+                                font-size: 13px;
+                                color: s.on-surface-variant;
+                                wrap: word-wrap;
+                            }
+                            if pane || compact: HorizontalLayout {
+                                padding-top: 8px;
+                                alignment: start;
+                                QuietButton {
+                                    height: 38px;
+                                    text: @tr("Learn more");
+                                    clicked => { connect(); }
+                                }
+                            }
+                        }
+                        if !pane && !compact: VerticalLayout {
+                            alignment: center;
+                            QuietButton {
+                                height: 38px;
+                                text: @tr("Learn more");
+                                clicked => { connect(); }
+                            }
+                        }
                     }
                 }
             }
         }
-
-        Rectangle { }
     }
 }

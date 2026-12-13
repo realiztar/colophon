@@ -190,6 +190,8 @@ export global Connect {
     // The group's book is in the library, to read.
     in property <bool> group-readable;
     in-out property <bool> new-group-open;
+    // The book a new group starts with, from a book's menu; -1 none.
+    in-out property <int> new-group-book: -1;
     in property <[Pick]> pick-books;
     in property <[Pick]> pick-friends;
 
@@ -230,6 +232,10 @@ export global Connect {
     // The book on the detail screen: its stars and heart.
     in property <int> detail-stars;
     in property <bool> detail-favorite;
+    // The reader's review of the library book on its page, and what their
+    // friends did with it.
+    in property <string> detail-review;
+    in property <[FeedLine]> detail-feed;
 
     callback sign-in(string, string);
     callback sign-up(string, string, string);
@@ -273,6 +279,8 @@ export global Connect {
     // A book of the library: stars from 1 to 5, 0 to take them back; and
     // whether it is a favorite.
     callback rate(int, int);
+    // A library book's review: its text, with the stars it has.
+    callback review(int, string);
     callback favorite(int, bool);
 }
 

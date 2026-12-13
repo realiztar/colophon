@@ -139,6 +139,12 @@ fn friends_see_each_other_and_strangers_do_not() {
     let feed = beto.feed().unwrap();
     assert_eq!(feed.len(), 3);
     assert!(caro.feed().unwrap().is_empty());
+    // The rating carries its review as it reads now.
+    ana.rate(&Rating { book: ficciones.clone(), stars: 5, review: "Read it twice.".into() }).unwrap();
+    let feed = beto.feed().unwrap();
+    let rated = feed.iter().find(|e| e.kind == EventKind::Rated).unwrap();
+    assert_eq!((rated.detail.as_str(), rated.review.as_str()), ("5", "Read it twice."));
+    assert!(feed.iter().filter(|e| e.kind != EventKind::Rated).all(|e| e.review.is_empty()));
 
     // Comparing, and a recommendation only the friend sees.
     beto.sync(&Sync {

@@ -1,0 +1,1207 @@
+// Organizing the library: collections, tags and favorites, the search and
+// filters over the grid, a book's menu, and the dialogs it opens.
+//
+// Rust keeps the data (shelves.json) and fills `Organize`; the screens here
+// show it and say what the reader did.
+
+import { Theme, Type } from "theme.slint";
+import { FilledButton, QuietButton, Picker } from "widgets.slint";
+import { Connect, Entry } from "social.slint";
+
+// A collection, as the library's strip shows it.
+export struct ShelfRow {
+    name: string,
+    count: int,
+}
+
+// A tag in use, and whether the grid filters by it now.
+export struct TagRow {
+    name: string,
+    count: int,
+    on: bool,
+}
+
+// A book of Open Library, to tell Connect which book this one is.
+export struct WorkRow {
+    title: string,
+    author: string,
+    year: string,
+}
+
+export global Organize {
+    in property <[ShelfRow]> collections;
+    in property <[TagRow]> tags;
+
+    // What the grid shows: Rust filters and sorts, by these.
+    in-out property <string> query;
+    // 0 every book, 1 reading, 2 not started, 3 finished, 4 favorites.
+    in-out property <int> status;
+    // A collection's index, or -1 for every book.
+    in-out property <int> collection: -1;
+    // 0 last added, 1 last read, 2 title, 3 author, 4 progress.
+    in-out property <int> sort;
+    // The books the grid shows, by their place in the library.
+    in property <[int]> shown;
+    // "12 of 40 books" and the like.
+    in property <string> shown-text;
+    callback view-changed();
+    callback toggle-tag(string);
+    callback clear-filters();
+
+    // The book a menu or a dialog is about, and what Rust tells of it.
+    in-out property <int> book: -1;
+    in property <string> book-title;
+    in property <bool> favorite;
+    in property <bool> unsynced;
+    in property <bool> started;
+    in property <[bool]> in-collections;
+    in property <[string]> book-tags;
+    // Where it was imported from, while that file is still there.
+    in property <string> source;
+    // It shows a cover the reader chose.
+    in property <bool> own-cover;
+    // The desktop: folders, files and their dialogs.
+    in property <bool> desktop;
+    callback about(int);
+    // `book`'s action: read, details, edit, cover, favorite, together,
+    // recommend, reveal, export, replace, reset, remove, unsync,
+    // delete-file.
+    callback act(int, string);
+
+    callback toggle-collection(int, int);
+    // A name, and a book to put in it (-1 none).
+    callback create-collection(string, int);
+    callback rename-collection(int, string);
+    callback delete-collection(int);
+    callback add-tag(int, string);
+    callback remove-tag(int, string);
+
+    // Editing a book's details: the fields, and the file's own.
+    in-out property <string> edit-title;
+    in-out property <string> edit-author;
+    in-out property <string> edit-series;
+    in-out property <string> edit-description;
+    in property <string> file-title;
+    in property <string> file-author;
+    // Which book Connect takes it for.
+    in property <string> known-title;
+    in property <string> known-author;
+    in property <string> known-work;
+    in property <[WorkRow]> works;
+    in property <bool> finding;
+    in property <string> find-note;
+    callback find-work(string);
+    callback pick-work(int);
+    callback forget-work();
+    callback save-edit();
+
+    // The dialog open: 0 none, 1 edit, 2 tags, 3 new collection,
+    // 4 confirm, 5 recommend, 6 rename a collection.
+    in-out property <int> dialog;
+    // What the confirm dialog is about: reset, remove, delete-file,
+    // delete-collection.
+    in-out property <string> confirm;
+    // A friend to recommend `book` to, and a note.
+    callback recommend(int, string, string);
+}
+
+// A pill to filter with: quiet, or filled while chosen.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <int> count: -1;
+    in property <bool> on;
+    in property <image> icon;
+    in property <bool> has-icon;
+    callback clicked();
+
+    height: 34px;
+    min-width: 34px;
+    border-radius: self.height / 2;
+    background: on ? Theme.text : touch.pressed ? Theme.text.with-alpha(0.12) : touch.has-hover ? Theme.text.with-alpha(0.09) : Theme.text.with-alpha(0.05);
+    border-width: 1px;
+    border-color: on ? Theme.text : Theme.text.with-alpha(0.07);
+    animate background, border-color { duration: Theme.short; }
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? 0.95 : 1;
+    animate transform-scale { duration: 240ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { clicked(); }
+
+    HorizontalLayout {
+        padding-left: text == "" ? 9px : 14px;
+        padding-right: text == "" ? 9px : 14px;
+        spacing: 6px;
+        alignment: center;
+        if has-icon: Image {
+            y: (parent.height - self.height) / 2;
+            width: 15px;
+            height: 15px;
+            source: icon;
+            colorize: on ? Theme.page : Theme.text-2;
+        }
+        if text != "": Text {
+            text: root.text;
+            font-size: 13px;
+            font-weight: 600;
+            color: on ? Theme.page : Theme.text-2;
+            vertical-alignment: center;
+        }
+        if count >= 0: Text {
+            text: count;
+            font-size: 12px;
+            color: on ? Theme.page.with-alpha(0.7) : Theme.text-3;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The search field over the grid.
+export component SearchBox inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited(string);
+    public function focus-input() {
+        input.focus();
+    }
+
+    height: 40px;
+    border-radius: 20px;
+    background: Theme.text.with-alpha(input.has-focus ? 0.08 : 0.05);
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.with-alpha(0.6) : Theme.text.with-alpha(0.07);
+    animate border-color, background { duration: Theme.short; }
+
+    Image {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        source: @image-url("icons/search.svg");
+        colorize: Theme.text-3;
+    }
+    Text {
+        x: 40px;
+        width: parent.width - 76px;
+        height: parent.height;
+        text: placeholder;
+        visible: input.text == "";
+        color: Theme.text-3;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 40px;
+        width: parent.width - 76px;
+        height: parent.height;
+        single-line: true;
+        vertical-alignment: center;
+        color: Theme.text;
+        font-size: 14px;
+        selection-background-color: Theme.accent.with-alpha(0.3);
+        accessible-label: placeholder;
+        edited => { root.edited(self.text); }
+    }
+    if input.text != "": Rectangle {
+        x: parent.width - 34px;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: clear.has-hover ? Theme.text.with-alpha(0.1) : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Clear");
+        Image {
+            width: 12px;
+            height: 12px;
+            source: @image-url("icons/close.svg");
+            colorize: Theme.text-2;
+        }
+        clear := TouchArea {
+            clicked => {
+                input.text = "";
+                root.edited("");
+            }
+        }
+    }
+    TouchArea {
+        z: -1;
+        clicked => { input.focus(); }
+    }
+}
+
+// A row of chips that scrolls sideways when it doesn't fit, fading at the
+// edge that hides more.
+export component Strip inherits Rectangle {
+    height: 34px;
+    // Not as wide as its chips: as wide as the room it has.
+    min-width: 60px;
+    max-width: 100000px;
+    preferred-width: 100000px;
+    horizontal-stretch: 1;
+    clip: true;
+    flick := Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-width: row.preferred-width;
+        row := HorizontalLayout {
+            @children
+        }
+    }
+    if row.preferred-width > root.width && flick.content-x > root.width - row.preferred-width + 1px: Rectangle {
+        x: root.width - self.width;
+        width: 36px;
+        background: @linear-gradient(90deg, Theme.page.with-alpha(0) 0%, Theme.page 85%);
+    }
+    if flick.content-x < -1px: Rectangle {
+        x: 0;
+        width: 36px;
+        background: @linear-gradient(90deg, Theme.page 15%, Theme.page.with-alpha(0) 100%);
+    }
+}
+
+// The library's search and filters: the status, the collections, the
+// tags, and the order.
+export component LibraryFilters inherits VerticalLayout {
+    in property <bool> compact;
+    in property <bool> has-books;
+    callback new-collection();
+
+    spacing: 10px;
+
+    // How far along, or the favorites.
+    Strip {
+        statuses := HorizontalLayout {
+            spacing: 8px;
+            for label[i] in [@tr("All"), @tr("In progress"), @tr("Not started"), @tr("Finished"), @tr("Favorites")]: Chip {
+                text: label;
+                on: Organize.status == i;
+                has-icon: i == 4;
+                icon: @image-url("icons/heart.svg");
+                clicked => {
+                    Organize.status = i;
+                    Organize.view-changed();
+                }
+            }
+        }
+    }
+
+    // The collections, then the order at the end.
+    HorizontalLayout {
+        spacing: 8px;
+        Strip {
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Chip {
+                    text: @tr("Every book");
+                    on: Organize.collection < 0;
+                    has-icon: true;
+                    icon: @image-url("icons/library.svg");
+                    clicked => {
+                        Organize.collection = -1;
+                        Organize.view-changed();
+                    }
+                }
+                for shelf[i] in Organize.collections: Chip {
+                    text: shelf.name;
+                    count: shelf.count;
+                    on: Organize.collection == i;
+                    has-icon: true;
+                    icon: @image-url("icons/collection.svg");
+                    clicked => {
+                        Organize.collection = Organize.collection == i ? -1 : i;
+                        Organize.view-changed();
+                    }
+                }
+                Chip {
+                    text: Organize.collections.length == 0 ? @tr("New collection") : "";
+                    has-icon: true;
+                    icon: @image-url("icons/plus.svg");
+                    accessible-label: @tr("New collection");
+                    clicked => { new-collection(); }
+                }
+                // The chosen collection: rename it, or delete it.
+                if Organize.collection >= 0: Chip {
+                    has-icon: true;
+                    icon: @image-url("icons/pencil.svg");
+                    accessible-label: @tr("Rename the collection");
+                    clicked => { Organize.dialog = 6; }
+                }
+                if Organize.collection >= 0: Chip {
+                    has-icon: true;
+                    icon: @image-url("icons/trash.svg");
+                    accessible-label: @tr("Delete the collection");
+                    clicked => {
+                        Organize.confirm = "delete-collection";
+                        Organize.dialog = 4;
+                    }
+                }
+            }
+        }
+        Picker {
+            width: compact ? 136px : 168px;
+            height: 34px;
+            label: @tr("Order");
+            options: [@tr("Last added"), @tr("Last read"), @tr("Title"), @tr("Author"), @tr("Progress")];
+            current <=> Organize.sort;
+            selected => { Organize.view-changed(); }
+        }
+    }
+
+    // The tags, any of which narrows the grid; together, books with all.
+    if Organize.tags.length > 0: Strip {
+        height: 30px;
+        HorizontalLayout {
+            spacing: 6px;
+            for tag in Organize.tags: Rectangle {
+                height: 30px;
+                width: tag-text.preferred-width + 24px;
+                border-radius: 8px;
+                background: tag.on ? Theme.accent.with-alpha(0.22) : tag-touch.has-hover ? Theme.text.with-alpha(0.07) : transparent;
+                border-width: 1px;
+                border-color: tag.on ? Theme.accent.with-alpha(0.6) : Theme.text.with-alpha(0.1);
+                animate background, border-color { duration: Theme.short; }
+                accessible-role: button;
+                accessible-label: tag.name;
+                accessible-checkable: true;
+                accessible-checked: tag.on;
+                tag-text := Text {
+                    text: "#" + tag.name + "  " + tag.count;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    color: tag.on ? Theme.text : Theme.text-2;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+                tag-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { Organize.toggle-tag(tag.name); }
+                }
+            }
+        }
+    }
+}
+
+// One line of a menu.
+component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: true;
+    // A check at the end (a toggle on), or a chevron (it opens more).
+    in property <bool> checked;
+    in property <bool> more;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 9px;
+    background: touch.has-hover && enabled ? (danger ? #e5484d.with-alpha(0.14) : Theme.text.with-alpha(0.07)) : transparent;
+    opacity: enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 11px;
+        if has-icon: Image {
+            y: (parent.height - self.height) / 2;
+            width: 17px;
+            height: 17px;
+            source: icon;
+            colorize: danger ? #e5484d : Theme.text-2;
+        }
+        Text {
+            text: root.text;
+            font-size: 13.5px;
+            color: danger ? #ef6b6f : Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if checked: Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/check.svg");
+            colorize: Theme.accent;
+        }
+        if more: Image {
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            source: @image-url("icons/chevron-right.svg");
+            colorize: Theme.text-3;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MenuLine inherits Rectangle {
+    height: 9px;
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        height: 1px;
+        background: Theme.hairline;
+    }
+}
+
+// A book's menu: a right click on its cover, or its "more" button. Its
+// parts, from reading to leaving the library, stand apart.
+export component BookMenu inherits Rectangle {
+    // The window, to keep the menu inside it.
+    in property <length> area-width;
+    in property <length> area-height;
+    in property <bool> signed-in;
+    in property <bool> social;
+    callback read(int);
+    callback details(int);
+    callback together(int);
+
+    width: 0;
+    height: 0;
+    property <int> page;
+    property <length> at-x;
+    property <length> at-y;
+    // Where it opened, for the hero of the detail.
+    out property <length> menu-x: at-x;
+    out property <length> menu-y: at-y;
+    property <length> menu-width: 272px;
+
+    public function open-at(book: int, x: length, y: length) {
+        Organize.about(book);
+        page = 0;
+        at-x = x;
+        at-y = y;
+        menu.show();
+    }
+
+    function act(what: string) {
+        menu.close();
+        Organize.act(Organize.book, what);
+    }
+
+    function ask(what: string) {
+        menu.close();
+        Organize.confirm = what;
+        Organize.dialog = 4;
+    }
+
+    menu := PopupWindow {
+        x: min(at-x, area-width - menu-width - 8px);
+        y: min(at-y, max(8px, area-height - body.preferred-height - 8px));
+        width: menu-width;
+        height: body.preferred-height;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            border-radius: 14px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-color: #00000080;
+            drop-shadow-blur: 28px;
+            drop-shadow-offset-y: 10px;
+        }
+
+        body := VerticalLayout {
+            padding: 6px;
+            if page == 0: VerticalLayout {
+                spacing: 0;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Text {
+                        height: 30px;
+                        text: Organize.book-title;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.text-3;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                MenuItem {
+                    text: Organize.started ? @tr("Continue reading") : @tr("Start reading");
+                    icon: @image-url("icons/book-open.svg");
+                    clicked => {
+                        menu.close();
+                        read(Organize.book);
+                    }
+                }
+                MenuItem {
+                    text: @tr("Book details");
+                    icon: @image-url("icons/info.svg");
+                    clicked => {
+                        menu.close();
+                        details(Organize.book);
+                    }
+                }
+                MenuLine { }
+                MenuItem {
+                    text: @tr("Edit details");
+                    icon: @image-url("icons/pencil.svg");
+                    clicked => { act("edit"); }
+                }
+                if Organize.desktop: MenuItem {
+                    text: @tr("Change the cover");
+                    icon: @image-url("icons/image.svg");
+                    clicked => { act("cover"); }
+                }
+                if Organize.own-cover: MenuItem {
+                    text: @tr("Use the book's own cover");
+                    icon: @image-url("icons/reset.svg");
+                    clicked => { act("cover-reset"); }
+                }
+                MenuItem {
+                    text: Organize.favorite ? @tr("Remove from favorites") : @tr("Add to favorites");
+                    icon: Organize.favorite ? @image-url("icons/heart-filled.svg") : @image-url("icons/heart.svg");
+                    clicked => { act("favorite"); }
+                }
+                MenuItem {
+                    text: @tr("Add to a collection");
+                    icon: @image-url("icons/collection.svg");
+                    more: true;
+                    clicked => { page = 1; }
+                }
+                MenuItem {
+                    text: @tr("Tags");
+                    icon: @image-url("icons/tag.svg");
+                    clicked => {
+                        menu.close();
+                        Organize.dialog = 2;
+                    }
+                }
+                if signed-in && social: MenuLine { }
+                if signed-in && social && Connect.together-on: MenuItem {
+                    text: @tr("Read together");
+                    icon: @image-url("icons/people.svg");
+                    clicked => {
+                        menu.close();
+                        together(Organize.book);
+                    }
+                }
+                if signed-in && social && Connect.friends-on: MenuItem {
+                    text: @tr("Recommend to a friend");
+                    icon: @image-url("icons/send.svg");
+                    clicked => { act("recommend"); }
+                }
+                MenuLine { }
+                if Organize.desktop: MenuItem {
+                    text: @tr("Show in folder");
+                    icon: @image-url("icons/folder.svg");
+                    clicked => { act("reveal"); }
+                }
+                if Organize.desktop: MenuItem {
+                    text: @tr("Export the file");
+                    icon: @image-url("icons/export.svg");
+                    clicked => { act("export"); }
+                }
+                if Organize.desktop: MenuItem {
+                    text: @tr("Replace the file");
+                    icon: @image-url("icons/replace.svg");
+                    clicked => { act("replace"); }
+                }
+                MenuItem {
+                    text: @tr("Reset progress");
+                    icon: @image-url("icons/reset.svg");
+                    enabled: Organize.started;
+                    clicked => { ask("reset"); }
+                }
+                MenuLine { }
+                MenuItem {
+                    text: @tr("Remove from library");
+                    icon: @image-url("icons/minus.svg");
+                    danger: true;
+                    clicked => { ask("remove"); }
+                }
+                if signed-in: MenuItem {
+                    text: Organize.unsynced ? @tr("Sync it again") : @tr("Leave out of sync");
+                    icon: Organize.unsynced ? @image-url("icons/sync.svg") : @image-url("icons/sync-off.svg");
+                    clicked => { act("unsync"); }
+                }
+                if Organize.source != "": MenuItem {
+                    text: @tr("Delete the file from this device");
+                    icon: @image-url("icons/trash.svg");
+                    danger: true;
+                    clicked => { ask("delete-file"); }
+                }
+            }
+
+            // The collections, to put the book in or take it out.
+            if page == 1: VerticalLayout {
+                MenuItem {
+                    text: @tr("Collections");
+                    icon: @image-url("icons/chevron-left.svg");
+                    clicked => { page = 0; }
+                }
+                MenuLine { }
+                if Organize.collections.length == 0: HorizontalLayout {
+                    padding: 10px;
+                    Text {
+                        text: @tr("No collections yet: make one, and put books in it to find them together.");
+                        font-size: 12.5px;
+                        color: Theme.text-3;
+                        wrap: word-wrap;
+                    }
+                }
+                for shelf[i] in Organize.collections: MenuItem {
+                    text: shelf.name;
+                    icon: @image-url("icons/collection.svg");
+                    checked: i < Organize.in-collections.length && Organize.in-collections[i];
+                    clicked => { Organize.toggle-collection(Organize.book, i); }
+                }
+                MenuLine { }
+                MenuItem {
+                    text: @tr("New collection…");
+                    icon: @image-url("icons/plus.svg");
+                    clicked => {
+                        menu.close();
+                        Organize.dialog = 3;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A card in the middle of the window over a dimmed screen. Escape, Back
+// or a click on the dim close it.
+export component Modal inherits Rectangle {
+    in property <bool> open;
+    in property <length> card-width: 480px;
+    callback close();
+
+    changed open => {
+        if open {
+            scope.focus();
+        }
+    }
+    scope := FocusScope {
+        enabled: open;
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Back {
+                close();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    property <float> in: open ? 1 : 0;
+    animate in { duration: Theme.reduce-motion ? 0ms : 320ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    visible: in > 0;
+
+    Rectangle {
+        background: #000000.with-alpha(0.5 * in);
+        TouchArea {
+            clicked => { close(); }
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 32px, card-width);
+        height: min(root.height - 48px, body.preferred-height);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + 24px * (1 - in);
+        opacity: in;
+        border-radius: 22px;
+        background: Theme.page;
+        border-width: 1px;
+        border-color: Theme.hairline;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 14px;
+        clip: true;
+        TouchArea { }
+        Flickable {
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                padding: 26px;
+                spacing: 14px;
+                @children
+            }
+        }
+    }
+}
+
+component DialogTitle inherits Text {
+    font-family: Type.serif;
+    font-size: 28px;
+    color: Theme.text;
+    wrap: word-wrap;
+}
+
+component DialogText inherits Text {
+    font-size: 14px;
+    color: Theme.text-2;
+    wrap: word-wrap;
+}
+
+component Buttons inherits HorizontalLayout {
+    alignment: end;
+    spacing: 10px;
+    padding-top: 6px;
+}
+
+// Every dialog of the library, one at a time.
+export component OrganizeDialogs inherits Rectangle {
+    callback closed();
+
+    function close() {
+        Organize.dialog = 0;
+        closed();
+    }
+
+    // Editing a book's details.
+    Modal {
+        open: Organize.dialog == 1;
+        card-width: 560px;
+        close => { close(); }
+        DialogTitle {
+            text: @tr("Edit details");
+        }
+        DialogText {
+            text: @tr("What you change here shows in Colophon. The EPUB file stays as it is.");
+        }
+        Entry {
+            label: @tr("Title");
+            text <=> Organize.edit-title;
+            placeholder: Organize.file-title;
+        }
+        Entry {
+            label: @tr("Author");
+            text <=> Organize.edit-author;
+            placeholder: Organize.file-author;
+        }
+        Entry {
+            label: @tr("Series");
+            text <=> Organize.edit-series;
+            placeholder: @tr("The series and its number, if it has one");
+        }
+        Entry {
+            label: @tr("Description");
+            lines: true;
+            text <=> Organize.edit-description;
+        }
+
+        // Which book Connect takes it for.
+        Rectangle {
+            height: 1px;
+            background: Theme.hairline;
+        }
+        Text {
+            text: @tr("In Colophon Connect");
+            font-size: 16px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        DialogText {
+            text: Organize.known-work != ""
+                ? @tr("Connect knows it as “{}” by {}, from Open Library.", Organize.known-title, Organize.known-author)
+                : @tr("Connect knows it as “{}” by {}, from the file. If it isn't finding the book, look for it in Open Library and choose the right one.", Organize.known-title, Organize.known-author);
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            find := SearchBox {
+                horizontal-stretch: 1;
+                placeholder: @tr("Title or author, in any language");
+                text: Organize.file-title;
+            }
+            QuietButton {
+                height: 40px;
+                text: Organize.finding ? @tr("Looking…") : @tr("Find");
+                clicked => { Organize.find-work(find.text); }
+            }
+        }
+        if Organize.find-note != "": DialogText {
+            text: Organize.find-note;
+            font-size: 13px;
+        }
+        for work[i] in Organize.works: Rectangle {
+            height: 50px;
+            border-radius: 12px;
+            background: work-touch.has-hover ? Theme.text.with-alpha(0.06) : Theme.card;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: work.title;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: work.year == "" ? work.author : work.author + " · " + work.year;
+                        font-size: 12px;
+                        color: Theme.text-3;
+                        overflow: elide;
+                    }
+                }
+                Text {
+                    text: @tr("This one");
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+            }
+            work-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { Organize.pick-work(i); }
+            }
+        }
+        if Organize.known-work != "": HorizontalLayout {
+            alignment: start;
+            QuietButton {
+                height: 36px;
+                text: @tr("Use the file's title again");
+                clicked => { Organize.forget-work(); }
+            }
+        }
+        Buttons {
+            QuietButton {
+                text: @tr("Cancel");
+                clicked => { close(); }
+            }
+            FilledButton {
+                text: @tr("Save");
+                container: Theme.text;
+                content: Theme.page;
+                clicked => {
+                    Organize.save-edit();
+                    close();
+                }
+            }
+        }
+    }
+
+    // A book's tags.
+    Modal {
+        open: Organize.dialog == 2;
+        close => { close(); }
+        changed open => {
+            if self.open {
+                tag-entry.text = "";
+                tag-entry.focus-input();
+            }
+        }
+        DialogTitle {
+            text: @tr("Tags");
+        }
+        DialogText {
+            text: @tr("Words of your own for “{}”. They cut across collections: filter by one or several in the library.", Organize.book-title);
+        }
+        if Organize.book-tags.length > 0: Flickable {
+            height: 36px;
+            content-width: chosen.preferred-width;
+            chosen := HorizontalLayout {
+                spacing: 6px;
+                for tag in Organize.book-tags: Rectangle {
+                    height: 32px;
+                    width: chosen-text.preferred-width + 44px;
+                    border-radius: 9px;
+                    background: Theme.accent.with-alpha(0.18);
+                    chosen-text := Text {
+                        x: 12px;
+                        text: "#" + tag;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        x: parent.width - 28px;
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: untag.has-hover ? Theme.text.with-alpha(0.14) : transparent;
+                        accessible-role: button;
+                        accessible-label: @tr("Remove {}", tag);
+                        Image {
+                            width: 10px;
+                            height: 10px;
+                            source: @image-url("icons/close.svg");
+                            colorize: Theme.text-2;
+                        }
+                        untag := TouchArea {
+                            clicked => { Organize.remove-tag(Organize.book, tag); }
+                        }
+                    }
+                }
+            }
+        }
+        tag-entry := Entry {
+            label: @tr("New tag");
+            placeholder: @tr("To reread, borrowed, summer…");
+            accepted(text) => {
+                Organize.add-tag(Organize.book, text);
+                self.text = "";
+            }
+        }
+        // The library's other tags, a click away.
+        if Organize.tags.length > 0: Text {
+            text: @tr("In your library");
+            font-size: 13px;
+            font-weight: 500;
+            color: Theme.text-3;
+        }
+        if Organize.tags.length > 0: Flickable {
+            height: 32px;
+            content-width: others.preferred-width;
+            others := HorizontalLayout {
+                spacing: 6px;
+                for tag in Organize.tags: Rectangle {
+                    height: 30px;
+                    width: other-text.preferred-width + 22px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.text.with-alpha(0.12);
+                    background: other-touch.has-hover ? Theme.text.with-alpha(0.07) : transparent;
+                    other-text := Text {
+                        text: "#" + tag.name;
+                        font-size: 12.5px;
+                        color: Theme.text-2;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                    other-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Organize.add-tag(Organize.book, tag.name); }
+                    }
+                }
+            }
+        }
+        Buttons {
+            QuietButton {
+                text: @tr("Add");
+                clicked => {
+                    Organize.add-tag(Organize.book, tag-entry.text);
+                    tag-entry.text = "";
+                }
+            }
+            FilledButton {
+                text: @tr("Done");
+                container: Theme.text;
+                content: Theme.page;
+                clicked => { close(); }
+            }
+        }
+    }
+
+    // A new collection, with the book in it when there is one.
+    Modal {
+        open: Organize.dialog == 3 || Organize.dialog == 6;
+        close => { close(); }
+        changed open => {
+            if self.open {
+                name.text = Organize.dialog == 6 && Organize.collection >= 0 ? Organize.collections[Organize.collection].name : "";
+                name.focus-input();
+            }
+        }
+        DialogTitle {
+            text: Organize.dialog == 6 ? @tr("Rename the collection") : @tr("New collection");
+        }
+        if Organize.dialog == 3: DialogText {
+            text: Organize.book >= 0 ? @tr("“{}” goes in it.", Organize.book-title) : @tr("Gather books that go together: a saga, a course, the summer's reading.");
+        }
+        name := Entry {
+            label: @tr("Name");
+            placeholder: @tr("Fantasy, To read, Book club…");
+            accepted(text) => {
+                if Organize.dialog == 6 {
+                    Organize.rename-collection(Organize.collection, text);
+                } else {
+                    Organize.create-collection(text, Organize.book);
+                }
+                close();
+            }
+        }
+        Buttons {
+            QuietButton {
+                text: @tr("Cancel");
+                clicked => { close(); }
+            }
+            FilledButton {
+                text: Organize.dialog == 6 ? @tr("Save") : @tr("Create");
+                container: Theme.text;
+                content: Theme.page;
+                clicked => {
+                    if Organize.dialog == 6 {
+                        Organize.rename-collection(Organize.collection, name.text);
+                    } else {
+                        Organize.create-collection(name.text, Organize.book);
+                    }
+                    close();
+                }
+            }
+        }
+    }
+
+    // Something that can't be undone.
+    Modal {
+        open: Organize.dialog == 4;
+        card-width: 440px;
+        close => { close(); }
+        DialogTitle {
+            text: Organize.confirm == "reset" ? @tr("Reset the progress?")
+                : Organize.confirm == "remove" ? @tr("Remove it from the library?")
+                : Organize.confirm == "delete-file" ? @tr("Delete the file?")
+                : @tr("Delete the collection?");
+        }
+        DialogText {
+            text: Organize.confirm == "reset" ? @tr("“{}” goes back to the first page, as if you never opened it. Your bookmarks stay.", Organize.book-title)
+                : Organize.confirm == "remove" ? @tr("“{}” leaves your library, with its progress and bookmarks. The file you imported it from stays where it is.", Organize.book-title)
+                : Organize.confirm == "delete-file" ? @tr("“{}” leaves your library, and the file it came from is deleted from this device:\n{}", Organize.book-title, Organize.source)
+                : @tr("The collection goes; its books stay in your library.");
+        }
+        Buttons {
+            QuietButton {
+                text: @tr("Cancel");
+                clicked => { close(); }
+            }
+            FilledButton {
+                text: Organize.confirm == "reset" ? @tr("Reset") : Organize.confirm == "remove" ? @tr("Remove") : @tr("Delete");
+                container: #d9474b;
+                content: #ffffff;
+                clicked => {
+                    if Organize.confirm == "delete-collection" {
+                        Organize.delete-collection(Organize.collection);
+                    } else {
+                        Organize.act(Organize.book, Organize.confirm);
+                    }
+                    close();
+                }
+            }
+        }
+    }
+
+    // A book for a friend.
+    Modal {
+        open: Organize.dialog == 5;
+        property <int> chosen: -1;
+        changed open => {
+            if self.open {
+                chosen = -1;
+                note.text = "";
+            }
+        }
+        close => { close(); }
+        DialogTitle {
+            text: @tr("Recommend it");
+        }
+        DialogText {
+            text: @tr("“{}” shows up in your friend's activity, with your note.", Organize.book-title);
+        }
+        if Connect.friends.length == 0: DialogText {
+            text: @tr("Add friends in Connect to recommend them books.");
+        }
+        for friend[i] in Connect.friends: Rectangle {
+            height: 52px;
+            border-radius: 12px;
+            background: i == chosen ? Theme.accent.with-alpha(0.18) : friend-touch.has-hover ? Theme.text.with-alpha(0.05) : transparent;
+            animate background { duration: Theme.short; }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 12px;
+                spacing: 12px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 17px;
+                    background: friend.tint;
+                    clip: true;
+                    Text {
+                        text: friend.initial;
+                        color: #ffffff;
+                        font-size: 14px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    if friend.has-avatar: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: friend.avatar;
+                        image-fit: cover;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: friend.name;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "@" + friend.username;
+                        font-size: 12px;
+                        color: Theme.text-3;
+                        overflow: elide;
+                    }
+                }
+                if i == chosen: Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 18px;
+                    height: 18px;
+                    source: @image-url("icons/check.svg");
+                    colorize: Theme.accent;
+                }
+            }
+            friend-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { chosen = i; }
+            }
+        }
+        note := Entry {
+            label: @tr("A note");
+            placeholder: @tr("Why they'll like it");
+            lines: true;
+            limit: 280;
+        }
+        Buttons {
+            QuietButton {
+                text: @tr("Cancel");
+                clicked => { close(); }
+            }
+            FilledButton {
+                text: @tr("Send");
+                enabled: chosen >= 0;
+                container: Theme.text;
+                content: Theme.page;
+                clicked => {
+                    Organize.recommend(Organize.book, Connect.friends[chosen].username, note.text);
+                    close();
+                }
+            }
+        }
+    }
+}

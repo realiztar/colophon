@@ -263,6 +263,9 @@ pub struct Event {
     /// Stars for `Rated`, the note for `Recommended`.
     pub detail: String,
     pub at: i64,
+    /// The review that goes with a `Rated` event's stars, as it reads now.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub review: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
