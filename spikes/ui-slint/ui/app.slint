@@ -1,8 +1,16 @@
-// Colophon, spike B in Slint: the library, a book's detail with a hero
-// transition from its cover, the reader and the settings.
+// Colophon, spike B in Slint: home, the library, a book's detail with a
+// hero transition from its cover, the reader and the settings, in a side
+// menu on wide windows, a rail on medium ones and a bottom bar on phones.
 
-import { Theme, Scheme, BookItem } from "theme.slint";
-import { NavItem } from "widgets.slint";
+import "../../../assets/fonts/InstrumentSans-Regular.ttf";
+import "../../../assets/fonts/InstrumentSans-Medium.ttf";
+import "../../../assets/fonts/InstrumentSans-SemiBold.ttf";
+import "../../../assets/fonts/InstrumentSerif-Regular.ttf";
+
+import { Theme, Type, Scheme, BookItem } from "theme.slint";
+import { NavItem, SideItem, Ribbon, RibbonLoader } from "widgets.slint";
+import { Home } from "home.slint";
+import { Intro } from "intro.slint";
 import { Library } from "library.slint";
 import { Detail } from "detail.slint";
 import { Reader } from "reader.slint";
@@ -19,13 +27,41 @@ export component App inherits Window {
     preferred-height: 720px;
     min-width: 320px;
     min-height: 480px;
-    background: Theme.s.surface;
+    background: Theme.deep;
+    default-font-family: Type.sans;
     default-font-size: 16px;
     forward-focus: keys;
+
+    // Home.
+    // The book to continue and the others started, with their covers.
+    in property <BookItem> home-hero;
+    in property <bool> home-has-hero;
+    in property <color> hero-seed: Theme.card;
+    in property <[BookItem]> home-others;
+    // For the side menu: the one to continue and a few others.
+    in property <[BookItem]> reading-now;
+    in property <string> greeting;
+    in property <string> summary;
+    in property <[int]> week: [0, 0, 0, 0, 0, 0, 0];
+    in property <[string]> day-letters: ["L", "M", "M", "J", "V", "S", "D"];
+    in property <int> today;
+    in property <string> week-note;
+    in property <int> streak;
+    in property <string> streak-text;
+    in property <string> library-count;
+    callback home-shown();
+
+    // The intro at launch (not for the measurements, nor with reduce
+    // motion); the app rises in behind it.
+    in property <bool> intro-enabled: true;
+    property <bool> intro-on: intro-enabled && !Theme.reduce-motion;
+    property <float> app-in: intro-on ? intro-app-in : 1;
+    property <float> intro-app-in: 0;
 
     // Library.
     in property <[BookItem]> books;
     in property <string> library-subtitle;
+    in property <bool> covers-loading;
     callback visible-books(int, int);
 
     // Detail. The cover's schemes arrive from Rust a few ms after opening.
@@ -106,19 +142,45 @@ export component App inherits Window {
     changed shelf-calm => { shelf-mode-changed(); }
     changed shelf-style => { shelf-mode-changed(); }
 
-    // Results. Tabs: 0 library, 1 settings, 2 results, 3 the 3D books.
-    in-out property <int> tab;
+    // Results. Tabs: 0 library, 1 settings, 2 results, 3 the 3D books,
+    // 4 home, where the app starts.
+    in-out property <int> tab: 4;
     in property <[ResultLine]> results;
     in property <bool> measuring;
     in property <string> measure-status;
     callback measure();
 
-    // The window's layout, after Material 3's width classes.
+    // The window's layout: a bottom bar on phones, a rail of icons on
+    // medium windows, the side menu on wide ones. The library shows a
+    // book's detail beside the grid on the widest.
     property <bool> compact: root.width < 600px;
-    property <bool> expanded: root.width >= 840px;
-    property <length> pane-width: min(400px, root.width * 0.4);
-    property <length> rail-width: 80px;
+    property <bool> side: root.width >= 960px;
+    property <bool> expanded: root.width >= 1180px;
+    property <length> pane-width: min(400px, root.width * 0.32);
+    property <length> rail-width: compact ? 0 : side ? 232px : 84px;
     property <length> bar-height: 80px;
+    // The content's panel, inset from the window on medium and wide ones.
+    property <length> gutter: compact ? 0 : 8px;
+
+    // A new screen comes in: it fades and rises a little.
+    property <float> enter: 1;
+    property <duration> enter-duration: 0ms;
+    animate enter { duration: enter-duration; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    changed tab => {
+        enter-duration = 0ms;
+        enter = 0;
+        enter-duration = Theme.reduce-motion ? 0ms : 320ms;
+        enter = 1;
+        if tab == 4 {
+            home-shown();
+        }
+    }
+    property <length> rise: 10px * (1 - enter);
+    property <length> nav-item-height: side ? 40px : 60px;
+
+    // The side menu's places, top to bottom, and the selection that
+    // slides between them.
+    property <int> slot: tab == 4 ? 0 : tab == 0 ? 1 : tab == 3 ? 2 : tab == 2 ? (shelf-enabled ? 3 : 2) : -1;
     property <length> inset-top: root.safe-area-insets.top;
     property <length> inset-bottom: root.safe-area-insets.bottom;
     property <length> inset-left: root.safe-area-insets.left;
@@ -218,14 +280,30 @@ export component App inherits Window {
     changed first-visible => { visible-books(first-visible, last-visible); }
     changed last-visible => { visible-books(first-visible, last-visible); }
 
+    // The detail sits beside the library on the widest windows; opened
+    // from anywhere else it is a page of its own.
+    property <bool> detail-in-pane;
+    property <float> pane-in: 1;
+    property <duration> pane-duration: 0ms;
+    animate pane-in { duration: pane-duration; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
     property <Scheme> detail-scheme: cover-colors && cover-scheme-of == selected ? (Theme.dark ? cover-dark : cover-light) : Theme.s;
 
     public function open-detail(index: int, x: length, y: length, width: length, height: length) {
+        open-detail-from(index, x, y, width, height, expanded && tab == 0);
+    }
+
+    function open-detail-from(index: int, x: length, y: length, width: length, height: length, pane: bool) {
         selected = index;
         hero-book = index;
+        detail-in-pane = pane;
         book-opened(index);
         keys.focus();
-        if expanded {
+        if pane {
+            pane-duration = 0ms;
+            pane-in = 0;
+            pane-duration = Theme.reduce-motion ? 0ms : 260ms;
+            pane-in = 1;
             return;
         }
         from-x = x;
@@ -243,7 +321,7 @@ export component App inherits Window {
     }
 
     public function close-detail() {
-        if expanded || hero == 0 {
+        if detail-in-pane || hero == 0 {
             selected = -1;
             hero = 0;
             return;
@@ -293,8 +371,8 @@ export component App inherits Window {
             close-detail();
         } else if tab == 3 && shelf-hero-open {
             shelf-close();
-        } else if tab != 0 {
-            tab = 0;
+        } else if tab != 4 {
+            tab = 4;
         } else {
             return false;
         }
@@ -324,20 +402,208 @@ export component App inherits Window {
             reject
         }
 
+        // The side menu (wide windows) or the rail (medium ones), on the
+        // window's deep back.
+        if !compact: Rectangle {
+            x: 0;
+            width: rail-width + inset-left;
+            opacity: app-in;
+            accessible-role: tab-list;
+
+            if side: wordmark := Text {
+                x: inset-left + 24px;
+                y: inset-top + 22px;
+                text: "Colophon";
+                font-family: Type.serif;
+                font-size: 28px;
+                color: Theme.text;
+                // The intro's name lands here, then this one takes over.
+                opacity: intro-on ? 0 : 1;
+            }
+            if !side: Rectangle {
+                // The mark alone on the rail: the ribbon.
+                x: inset-left + (rail-width - 12px) / 2;
+                y: inset-top;
+                width: 12px;
+                height: 40px;
+                Ribbon {
+                    width: 12px;
+                    height: 40px;
+                }
+            }
+
+            // The selection, sliding to the chosen place.
+            if slot >= 0 || tab == 1: Rectangle {
+                x: inset-left + (side ? 12px : 8px);
+                width: rail-width - (side ? 24px : 16px);
+                y: tab == 1 ? settings-item.y : nav.y + slot * (nav-item-height + 2px);
+                height: nav-item-height;
+                border-radius: 10px;
+                background: Theme.raised;
+                animate y { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            }
+
+            nav := VerticalLayout {
+                x: inset-left + (side ? 12px : 8px);
+                y: inset-top + (side ? 80px : 64px);
+                width: rail-width - (side ? 24px : 16px);
+                height: self.preferred-height;
+                spacing: 2px;
+                SideItem {
+                    height: nav-item-height;
+                    narrow: !side;
+                    icon: @image-url("icons/home.svg");
+                    label: @tr("Home");
+                    selected: tab == 4;
+                    clicked => { tab = 4; }
+                }
+                SideItem {
+                    height: nav-item-height;
+                    narrow: !side;
+                    icon: @image-url("icons/library.svg");
+                    label: @tr("Library");
+                    count: root.library-count;
+                    selected: tab == 0;
+                    clicked => { tab = 0; }
+                }
+                if shelf-enabled: SideItem {
+                    height: nav-item-height;
+                    narrow: !side;
+                    icon: @image-url("icons/shelf.svg");
+                    label: @tr("3D shelf");
+                    selected: tab == 3;
+                    clicked => { tab = 3; }
+                }
+                SideItem {
+                    height: nav-item-height;
+                    narrow: !side;
+                    icon: @image-url("icons/results.svg");
+                    label: @tr("Measurements");
+                    selected: tab == 2;
+                    clicked => { tab = 2; }
+                }
+            }
+
+            // Reading now, under the menu: a step from any screen.
+            if side && reading-now.length > 0: VerticalLayout {
+                x: inset-left + 12px;
+                y: nav.y + nav.height + 28px;
+                width: rail-width - 24px;
+                spacing: 2px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    height: 26px;
+                    Text {
+                        text: @tr("Reading now");
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: Theme.text-3;
+                    }
+                }
+                for book in reading-now: Rectangle {
+                    height: 44px;
+                    border-radius: 10px;
+                    background: row-touch.has-hover ? Theme.text.with-alpha(0.05) : transparent;
+                    animate background { duration: Theme.short; }
+                    accessible-role: button;
+                    accessible-label: book.title;
+                    accessible-action-default => { open-mini(); }
+                    function open-mini() {
+                        open-detail-from(book.id, mini.absolute-position.x, mini.absolute-position.y,
+                            mini.width, mini.height, false);
+                    }
+                    mini := Rectangle {
+                        x: 12px;
+                        width: 22px;
+                        height: 33px;
+                        border-radius: 2px;
+                        clip: true;
+                        background: book.placeholder;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: book.cover;
+                            image-fit: cover;
+                        }
+                    }
+                    Text {
+                        x: 46px;
+                        width: parent.width - 54px;
+                        text: book.title;
+                        font-size: 13px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    row-touch := TouchArea {
+                        clicked => { open-mini(); }
+                    }
+                }
+            }
+
+            settings-item := SideItem {
+                x: inset-left + (side ? 12px : 8px);
+                y: root.height - inset-bottom - self.height - 16px;
+                width: rail-width - (side ? 24px : 16px);
+                height: nav-item-height;
+                narrow: !side;
+                icon: @image-url("icons/settings.svg");
+                label: @tr("Settings");
+                selected: tab == 1;
+                clicked => { tab = 1; }
+            }
+        }
+
         content := Rectangle {
-            x: compact ? inset-left : rail-width + inset-left;
-            y: inset-top;
-            width: root.width - self.x - inset-right;
-            height: root.height - inset-top - (compact ? bar-height : 0) - inset-bottom;
+            x: rail-width + inset-left + (compact ? 0 : 0);
+            y: inset-top + gutter;
+            width: root.width - self.x - inset-right - gutter;
+            height: root.height - inset-top - gutter * 2 - (compact ? bar-height : 0) - inset-bottom;
+            border-radius: compact ? 0 : 18px;
+            background: Theme.page;
+            clip: true;
+            // Behind the intro, the app rises in.
+            opacity: app-in;
+
+            home := Home {
+                y: rise;
+                opacity: enter;
+                visible: tab == 4;
+                hero: root.home-hero;
+                has-hero: root.home-has-hero;
+                hero-seed: root.hero-seed;
+                others: root.home-others;
+                greeting: root.greeting;
+                summary: root.summary;
+                week: root.week;
+                day-letters: root.day-letters;
+                today: root.today;
+                week-note: root.week-note;
+                streak: root.streak;
+                streak-text: root.streak-text;
+                shown: tab == 4 && app-in >= 1 && !reading;
+                inset-bottom: compact ? 0 : inset-bottom;
+                continue-reading(index, x, y, w, h) => {
+                    reading = true;
+                    root.read(index);
+                    grow-reader(x, y, w, h, root.home-hero.cover);
+                    keys.focus();
+                }
+                open-book(index, x, y, w, h) => { open-detail-from(index, x, y, w, h, false); }
+                see-library => { tab = 0; }
+            }
 
             library := Library {
                 // Elements with a size are centered unless placed.
                 x: 0;
+                y: rise;
+                opacity: enter;
                 width: expanded ? parent.width - pane-width : parent.width;
                 visible: tab == 0;
                 books: root.books;
                 subtitle: root.library-subtitle;
-                selected: root.selected;
+                loading: root.covers-loading;
+                selected: detail-in-pane ? root.selected : -1;
                 lifted: flying ? hero-book : -1;
                 open(index, x, y, w, h) => { open-detail(index, x, y, w, h); }
             }
@@ -345,11 +611,17 @@ export component App inherits Window {
             if expanded && tab == 0: Rectangle {
                 x: parent.width - pane-width;
                 width: pane-width;
-                background: Theme.s.surface-container-low;
+                opacity: enter;
+                background: Theme.card.mix(Theme.page, 0.5);
+                Rectangle {
+                    x: 0;
+                    width: 1px;
+                    background: Theme.hairline;
+                }
                 Text {
                     text: @tr("Choose a book to see it here");
-                    color: Theme.s.on-surface-variant;
-                    font-size: 16px;
+                    color: Theme.text-3;
+                    font-size: 15px;
                     width: parent.width - 48px;
                     wrap: word-wrap;
                     horizontal-alignment: center;
@@ -357,6 +629,8 @@ export component App inherits Window {
             }
 
             settings := Settings {
+                y: rise;
+                opacity: enter;
                 visible: tab == 1;
                 swatches: root.swatches;
                 inset-bottom: compact ? 0 : inset-bottom;
@@ -380,7 +654,9 @@ export component App inherits Window {
                 name-edited(text) => { root.name-edited(text); }
             }
 
+            // No rise here: the 3D books are drawn for the area's place.
             if shelf-enabled: Shelf {
+                opacity: enter;
                 visible: tab == 3;
                 image: root.shelf-image;
                 flat: root.shelf-flat;
@@ -402,6 +678,8 @@ export component App inherits Window {
             }
 
             Results {
+                y: rise;
+                opacity: enter;
                 visible: tab == 2;
                 lines: root.results;
                 measuring: root.measuring;
@@ -411,18 +689,29 @@ export component App inherits Window {
             }
         }
 
-        // Navigation: a bar at the bottom on phones, a rail at the side on
-        // wider windows.
+        // Navigation on phones: a bar at the bottom.
         if compact: Rectangle {
             y: root.height - self.height;
             height: bar-height + inset-bottom;
-            background: Theme.s.surface-container;
+            background: Theme.deep;
+            opacity: app-in;
             accessible-role: tab-list;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.hairline;
+            }
             HorizontalLayout {
                 padding-left: inset-left;
                 padding-right: inset-right;
                 padding-bottom: inset-bottom;
                 NavItem {
+                    icon: @image-url("icons/home.svg");
+                    label: @tr("Home");
+                    selected: tab == 4;
+                    clicked => { tab = 4; }
+                }
+                NavItem {
                     icon: @image-url("icons/library.svg");
                     label: @tr("Library");
                     selected: tab == 0;
@@ -442,48 +731,7 @@ export component App inherits Window {
                 }
                 NavItem {
                     icon: @image-url("icons/results.svg");
-                    label: @tr("Results");
-                    selected: tab == 2;
-                    clicked => { tab = 2; }
-                }
-            }
-        }
-
-        if !compact: Rectangle {
-            x: 0;
-            width: rail-width + inset-left;
-            background: Theme.s.surface;
-            accessible-role: tab-list;
-            VerticalLayout {
-                padding-top: inset-top + 24px;
-                padding-left: inset-left;
-                spacing: 12px;
-                alignment: start;
-                NavItem {
-                    height: 64px;
-                    icon: @image-url("icons/library.svg");
-                    label: @tr("Library");
-                    selected: tab == 0;
-                    clicked => { tab = 0; }
-                }
-                if shelf-enabled: NavItem {
-                    height: 64px;
-                    icon: @image-url("icons/shelf.svg");
-                    label: "3D";
-                    selected: tab == 3;
-                    clicked => { tab = 3; }
-                }
-                NavItem {
-                    height: 64px;
-                    icon: @image-url("icons/settings.svg");
-                    label: @tr("Settings");
-                    selected: tab == 1;
-                    clicked => { tab = 1; }
-                }
-                NavItem {
-                    height: 64px;
-                    icon: @image-url("icons/results.svg");
-                    label: @tr("Results");
+                    label: @tr("Measurements");
                     selected: tab == 2;
                     clicked => { tab = 2; }
                 }
@@ -493,14 +741,15 @@ export component App inherits Window {
         // The detail: the side pane on wide windows, a page of its own
         // otherwise, which fades in as the cover flies to it.
         detail := Detail {
-            x: expanded ? content.x + content.width - pane-width : 0;
-            y: expanded ? content.y : 0;
-            width: expanded ? pane-width : root.width;
-            height: expanded ? content.height : root.height;
-            visible: selected >= 0 && (expanded ? tab == 0 : true);
-            opacity: expanded ? 1 : hero;
-            pane: expanded;
-            inset-top: expanded ? 0 : inset-top;
+            // In the pane it slides in from the right.
+            x: detail-in-pane ? content.x + content.width - pane-width + 24px * (1 - pane-in) : 0;
+            y: detail-in-pane ? content.y : 0;
+            width: detail-in-pane ? pane-width : root.width;
+            height: detail-in-pane ? content.height : root.height;
+            visible: selected >= 0 && (detail-in-pane ? tab == 0 && expanded : true);
+            opacity: detail-in-pane ? pane-in : hero;
+            pane: detail-in-pane;
+            inset-top: detail-in-pane ? 0 : inset-top;
             book: root.books[max(0, selected)];
             s: detail-scheme;
             hide-cover: flying;
@@ -568,6 +817,26 @@ export component App inherits Window {
             inset-bottom: inset-bottom;
             back => { go-back(); }
             turn-page(step) => { root.turn-page(step); }
+        }
+
+        // The reader waits for its first page.
+        if reading && grow >= 1 && root.page.width == 0: RibbonLoader {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            label: @tr("Loading");
+        }
+
+        if intro-on: Intro {
+            fly: side;
+            target-x: inset-left + 24px;
+            target-y: inset-top + 22px;
+            target-size: 28px;
+            changed app-in => { root.intro-app-in = self.app-in; }
+            finished => {
+                root.intro-app-in = 1;
+                root.intro-on = false;
+                keys.focus();
+            }
         }
     }
 }

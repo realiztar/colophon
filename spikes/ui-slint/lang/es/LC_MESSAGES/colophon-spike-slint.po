@@ -22,7 +22,7 @@ msgid "Choose a book to see it here"
 msgstr "Elegí un libro para verlo acá"
 
 msgid "Continue reading"
-msgstr "Seguir leyendo"
+msgstr "Continuar leyendo"
 
 msgid "Cover colors"
 msgstr "Colores de la portada"
@@ -99,8 +99,8 @@ msgstr "Deslizar"
 msgid "System color"
 msgstr "Color del sistema"
 
-msgid "The system's accent color; otherwise Colophon's blue"
-msgstr "El color de acento del sistema; si no, el azul de Colophon"
+msgid "The system's accent color; otherwise Colophon's amber"
+msgstr "El color de acento del sistema; si no, el ámbar de Colophon"
 
 msgid "Try accents, ñ, ¿ and ¡"
 msgstr "Probá con tildes, ñ, ¿ y ¡"
@@ -146,3 +146,36 @@ msgstr "Actualizaciones"
 
 msgid "Check for updates"
 msgstr "Buscar actualizaciones"
+
+msgid "Home"
+msgstr "Inicio"
+
+msgid "3D shelf"
+msgstr "Estante 3D"
+
+msgid "Measurements"
+msgstr "Mediciones"
+
+msgid "Reading now"
+msgstr "Leyendo ahora"
+
+msgid "Loading"
+msgstr "Cargando"
+
+msgid "{}% read"
+msgstr "{} % leído"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "See the book"
+msgstr "Ver el libro"
+
+msgid "Also reading"
+msgstr "También estás leyendo"
+
+msgid "See all"
+msgstr "Ver todo"
+
+msgid "This week"
+msgstr "Esta semana"

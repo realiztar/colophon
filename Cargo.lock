@@ -1321,6 +1321,7 @@ name = "colophon-spike-slint"
 version = "0.1.0"
 dependencies = [
  "android_logger",
+ "chrono",
  "colophon-spike-books3d",
  "colophon-spike-ui",
  "env_logger",

@@ -1,0 +1,472 @@
+// Home: the book to go back to, the others in progress, and the week.
+//
+// The big card takes its color from the book's cover and washes to the
+// next one when it changes. The week's numbers count up and its bars grow
+// each time the screen comes into view.
+
+import { Theme, Type, BookItem } from "theme.slint";
+import { FilledButton, QuietButton, Ribbon, RibbonLoader } from "widgets.slint";
+
+// A book as an object: the cover, a spine's shade, the pages' edge and a
+// shadow under it.
+component BookObject inherits Rectangle {
+    in property <BookItem> book;
+    // Lifted a little, under the pointer.
+    in property <bool> lifted;
+
+    // The pages' edge, behind the cover, a little to the right.
+    Rectangle {
+        x: 5px;
+        y: 3px;
+        width: parent.width;
+        height: parent.height - 6px;
+        border-radius: 3px;
+        background: #e9e2d2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: lifted ? 30px : 20px;
+        drop-shadow-offset-y: lifted ? 16px : 10px;
+        animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.short; }
+    }
+    Rectangle {
+        border-radius: 3px;
+        clip: true;
+        background: book.placeholder;
+        Text {
+            x: 10px;
+            y: 12px;
+            width: parent.width - 20px;
+            text: book.title;
+            visible: !book.has-cover;
+            color: #ffffffe6;
+            font-family: Type.serif;
+            font-size: 16px;
+            wrap: word-wrap;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: book.cover;
+            image-fit: cover;
+            opacity: book.has-cover ? 1 : 0;
+            animate opacity { duration: Theme.short; }
+        }
+        // The spine: a fold of shade and a line of light.
+        Rectangle {
+            x: 0;
+            width: 7%;
+            background: #00000038;
+        }
+        Rectangle {
+            x: parent.width * 7%;
+            width: 1px;
+            background: #ffffff1f;
+        }
+    }
+}
+
+// A book of the "also reading" row.
+component BookTile inherits Rectangle {
+    in property <BookItem> book;
+    in property <length> cover-width: 112px;
+    callback open(length, length, length, length);
+
+    width: cover-width;
+    height: cover.height + 52px;
+    accessible-role: button;
+    accessible-label: book.title;
+    accessible-action-default => { open-it(); }
+
+    function open-it() {
+        open(cover.absolute-position.x, cover.absolute-position.y, cover.width, cover.height);
+    }
+
+    cover := BookObject {
+        x: 0;
+        y: touch.has-hover ? -4px : 0;
+        width: cover-width;
+        height: cover-width * 1.5;
+        book: root.book;
+        lifted: touch.has-hover;
+        animate y { duration: Theme.short; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    // Where the reading is: the ribbon hangs longer the further along.
+    Ribbon {
+        x: cover.width - self.width - 10px;
+        y: cover.y - 2px;
+        width: 10px;
+        height: 16px + 30px * book.progress;
+    }
+    Text {
+        y: cover.width * 1.5 + 10px;
+        width: parent.width;
+        text: book.title;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.text;
+        overflow: elide;
+    }
+    Text {
+        y: cover.width * 1.5 + 29px;
+        width: parent.width;
+        text: @tr("{}% read", round(book.progress * 100));
+        font-size: 12px;
+        color: Theme.text-3;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        clicked => { open-it(); }
+    }
+}
+
+component AlsoReading inherits VerticalLayout {
+    in property <[BookItem]> books;
+    callback open-book(int, length, length, length, length);
+    callback see-library();
+
+    spacing: 14px;
+    min-width: 0;
+    HorizontalLayout {
+        Text {
+            text: @tr("Also reading");
+            font-family: Type.serif;
+            font-size: 24px;
+            color: Theme.text;
+            horizontal-stretch: 1;
+            vertical-alignment: bottom;
+        }
+        Text {
+            text: @tr("See all");
+            font-size: 13px;
+            font-weight: 600;
+            color: see-all.has-hover ? Theme.text : Theme.accent;
+            vertical-alignment: bottom;
+            accessible-role: button;
+            accessible-action-default => { see-library(); }
+            see-all := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { see-library(); }
+            }
+        }
+    }
+    Flickable {
+        height: 112px * 1.5 + 60px;
+        content-width: books.length * (112px + 20px);
+        for book[i] in books: BookTile {
+            x: i * (112px + 20px);
+            y: 6px;
+            book: book;
+            open(x, y, w, h) => { open-book(book.id, x, y, w, h); }
+        }
+    }
+}
+
+component WeekCard inherits Rectangle {
+    in property <[int]> week;
+    in property <[string]> day-letters;
+    in property <int> today;
+    in property <string> week-note;
+    in property <int> streak;
+    in property <string> streak-text;
+    in property <bool> shown;
+
+    // The week's total, counted up from 0 as the screen appears.
+    property <int> week-total: week[0] + week[1] + week[2] + week[3] + week[4] + week[5] + week[6];
+    property <int> week-max: max(30, max(week[0], week[1], week[2], week[3], week[4], week[5], week[6]));
+    property <float> counted: shown ? week-total : 0;
+    animate counted { duration: Theme.reduce-motion ? 0ms : 900ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    min-height: 260px;
+    border-radius: 20px;
+    background: Theme.card;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 4px;
+        Text {
+            text: @tr("This week");
+            font-size: 14px;
+            font-weight: 500;
+            color: Theme.text-2;
+        }
+        Text {
+            property <int> minutes: round(counted);
+            text: minutes >= 60 ? "\{floor(minutes / 60)} h \{mod(minutes, 60)} min" : "\{minutes} min";
+            font-family: Type.serif;
+            font-size: 40px;
+            color: Theme.text;
+        }
+        Text {
+            text: week-note;
+            font-size: 13px;
+            color: Theme.text-3;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 14px; }
+        HorizontalLayout {
+            height: 96px;
+            spacing: 8px;
+            for minutes[i] in week: VerticalLayout {
+                spacing: 6px;
+                Rectangle {
+                    vertical-stretch: 1;
+                    // Each bar grows a moment after the one before.
+                    property <float> grown: shown ? 1 : 0;
+                    animate grown {
+                        duration: Theme.reduce-motion ? 0ms : 520ms;
+                        delay: Theme.reduce-motion ? 0ms : 120ms + i * 45ms;
+                        easing: cubic-bezier(0.22, 1, 0.36, 1);
+                    }
+                    Rectangle {
+                        property <length> full: max(4px, parent.height * minutes / week-max);
+                        y: parent.height - self.height;
+                        height: full * grown;
+                        border-radius: 3px;
+                        background: i == today ? Theme.accent : Theme.text.with-alpha(i > today ? 0.06 : 0.16);
+                    }
+                }
+                Text {
+                    text: day-letters[i];
+                    font-size: 11px;
+                    color: i == today ? Theme.text : Theme.text-3;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        Rectangle { height: 12px; }
+        HorizontalLayout {
+            spacing: 10px;
+            Ribbon {
+                width: 8px;
+                height: 18px;
+                tint: streak > 0 ? Theme.ribbon : Theme.text-3;
+            }
+            Text {
+                text: streak-text;
+                font-size: 13px;
+                color: Theme.text-2;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component Home inherits Rectangle {
+    // The book to continue, while `has-hero`, and its cover's color.
+    in property <BookItem> hero;
+    in property <bool> has-hero;
+    in property <color> hero-seed: Theme.card;
+    // The others in progress.
+    in property <[BookItem]> others;
+    in property <string> greeting;
+    in property <string> summary;
+    // The week, Monday first: minutes read each day, and today's place.
+    in property <[int]> week;
+    in property <[string]> day-letters;
+    in property <int> today;
+    in property <string> week-note;
+    in property <int> streak;
+    in property <string> streak-text;
+    // On screen: the numbers count and the bars grow each time.
+    in property <bool> shown;
+    in property <length> inset-bottom;
+    callback continue-reading(int, length, length, length, length);
+    callback open-book(int, length, length, length, length);
+    callback see-library();
+
+    property <bool> compact: root.width < 600px;
+    property <bool> wide: root.width >= 1040px;
+    property <length> pad: compact ? 16px : 32px;
+
+    Flickable {
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            padding-left: pad;
+            padding-right: pad;
+            padding-top: compact ? 16px : 28px;
+            padding-bottom: inset-bottom + 32px;
+            spacing: compact ? 20px : 28px;
+            alignment: start;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: greeting;
+                    font-family: Type.serif;
+                    font-size: compact ? 30px : 38px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                Text {
+                    text: summary;
+                    font-size: 14px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+            }
+
+            // Continue reading.
+            if has-hero: Rectangle {
+                height: compact ? 310px : 340px;
+                border-radius: 20px;
+                background: Theme.dark ? Theme.card.mix(hero-seed, 0.74) : Theme.page.mix(hero-seed, 0.8);
+                animate background { duration: Theme.wash; easing: ease-in-out; }
+                clip: true;
+
+                hero-cover := BookObject {
+                    property <length> w: compact ? 96px : 176px;
+                    x: compact ? parent.width - self.width - 20px : parent.width - self.width - 56px;
+                    y: compact ? 24px : (parent.height - self.height) / 2;
+                    width: w;
+                    height: w * 1.5;
+                    book: hero;
+                    lifted: hero-touch.has-hover;
+                    hero-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { see-it(); }
+                    }
+                }
+
+                function see-it() {
+                    open-book(hero.id, hero-cover.absolute-position.x, hero-cover.absolute-position.y,
+                        hero-cover.width, hero-cover.height);
+                }
+
+                VerticalLayout {
+                    x: compact ? 20px : 40px;
+                    width: compact ? parent.width - 40px : parent.width - hero-cover.width - 140px;
+                    padding-top: compact ? 24px : 36px;
+                    padding-bottom: compact ? 20px : 36px;
+                    spacing: 6px;
+
+                    Text {
+                        text: @tr("Continue reading");
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: Theme.text-2;
+                    }
+                    Text {
+                        width: compact ? parent.width - hero-cover.width - 20px : parent.width;
+                        text: hero.title;
+                        font-family: Type.serif;
+                        font-size: compact ? 32px : 52px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: compact ? 120px : 140px;
+                    }
+                    Text {
+                        width: compact ? parent.width - hero-cover.width - 20px : parent.width;
+                        text: hero.author;
+                        font-size: 15px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+
+                    // The progress, with the ribbon where the reading is.
+                    Rectangle {
+                        height: 26px;
+                        Rectangle {
+                            y: 4px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Theme.text.with-alpha(0.14);
+                        }
+                        Rectangle {
+                            x: 0;
+                            y: 4px;
+                            height: 4px;
+                            width: parent.width * hero.progress;
+                            border-radius: 2px;
+                            background: Theme.text.with-alpha(0.85);
+                            animate width { duration: Theme.long; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        }
+                        Ribbon {
+                            x: max(0, parent.width * hero.progress - self.width / 2);
+                            y: 0;
+                            width: 9px;
+                            height: 22px;
+                            animate x { duration: Theme.long; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        }
+                    }
+                    Text {
+                        text: @tr("{}% read", round(hero.progress * 100));
+                        font-size: 13px;
+                        color: Theme.text-2;
+                    }
+                    Rectangle { height: 10px; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        FilledButton {
+                            height: 44px;
+                            text: @tr("Continue");
+                            container: Theme.text;
+                            content: Theme.page;
+                            clicked => {
+                                continue-reading(hero.id, hero-cover.absolute-position.x,
+                                    hero-cover.absolute-position.y, hero-cover.width, hero-cover.height);
+                            }
+                        }
+                        QuietButton {
+                            text: @tr("See the book");
+                            clicked => { see-it(); }
+                        }
+                    }
+                }
+            }
+
+            if !has-hero: Rectangle {
+                height: 200px;
+                border-radius: 20px;
+                background: Theme.card;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 16px;
+                    HorizontalLayout {
+                        alignment: center;
+                        RibbonLoader { label: @tr("Loading"); }
+                    }
+                }
+            }
+
+            // The others, and the week: side by side on wide windows.
+            if wide: HorizontalLayout {
+                spacing: 28px;
+                AlsoReading {
+                    horizontal-stretch: 1;
+                    books: root.others;
+                    open-book(index, x, y, w, h) => { root.open-book(index, x, y, w, h); }
+                    see-library => { root.see-library(); }
+                }
+                WeekCard {
+                    width: 320px;
+                    week: root.week;
+                    day-letters: root.day-letters;
+                    today: root.today;
+                    week-note: root.week-note;
+                    streak: root.streak;
+                    streak-text: root.streak-text;
+                    shown: root.shown;
+                }
+            }
+            if !wide: AlsoReading {
+                books: root.others;
+                open-book(index, x, y, w, h) => { root.open-book(index, x, y, w, h); }
+                see-library => { root.see-library(); }
+            }
+            if !wide: WeekCard {
+                week: root.week;
+                day-letters: root.day-letters;
+                today: root.today;
+                week-note: root.week-note;
+                streak: root.streak;
+                streak-text: root.streak-text;
+                shown: root.shown;
+            }
+        }
+    }
+}

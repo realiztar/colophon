@@ -7,6 +7,7 @@
 mod bench;
 #[cfg(not(target_os = "android"))]
 mod curl;
+mod home;
 #[cfg(not(target_os = "android"))]
 mod shelf;
 #[cfg(windows)]
@@ -104,7 +105,11 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
 
     let books = catalog::library(&launch.books);
     let model = Rc::new(VecModel::from(books.iter().map(book_item).collect::<Vec<_>>()));
+    home::load(&launch.cache, &model);
     app.set_books(ModelRc::from(model.clone()));
+    app.set_covers_loading(true);
+    // The measurements start at once: no intro for them.
+    app.set_intro_enabled(device::autorun().is_none());
     app.set_library_subtitle(Lang::Es.texts().preparing_covers.into());
     app.set_swatches(ModelRc::new(VecModel::from(
         ReadingTheme::ALL
@@ -166,6 +171,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
         });
     });
     apply_system_colors(&app, launch.colors);
+    home::refresh(&app);
     make_thumbnails(&app, thumbnails);
     connect(&app);
     watch_frames(&app);
@@ -255,18 +261,30 @@ fn connect(app: &App) {
         }
     });
 
-    #[cfg(not(target_os = "android"))]
     let weak = app.as_weak();
     app.on_reader_closed(move || {
-        with_state(|s| {
+        let book = with_state(|s| {
             s.pages.send(PageCommand::Close);
-            s.reading = None;
-        });
+            s.reading.take()
+        })
+        .flatten();
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(book) = book {
+            let progress = app.get_reader_progress();
+            home::stopped(&app, book, (progress > 0.0).then_some(progress));
+        }
         // A book opened from the 3D shelf closes there.
         #[cfg(not(target_os = "android"))]
-        if let Some(app) = weak.upgrade() {
+        {
             curl::reader_closed(&app);
             shelf::reader_closed(&app);
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_home_shown(move || {
+        if let Some(app) = weak.upgrade() {
+            home::refresh(&app);
         }
     });
 
@@ -311,8 +329,15 @@ fn connect(app: &App) {
         }
     });
 
-    // Each edit, for the keyboard test, which reads it in the log.
-    app.on_name_edited(|text| log::info!("name: {text}"));
+    // Each edit, for the keyboard test, which reads it in the log; the
+    // greeting on Home uses the name.
+    let weak = app.as_weak();
+    app.on_name_edited(move |text| {
+        log::info!("name: {text}");
+        if let Some(app) = weak.upgrade() {
+            home::refresh(&app);
+        }
+    });
 
     let weak = app.as_weak();
     app.on_measure(move || {
@@ -354,6 +379,7 @@ fn refresh_texts(app: &App) {
     }
     #[cfg(not(target_os = "android"))]
     shelf::update_texts(app);
+    home::refresh(app);
 }
 
 fn location_text(lang: Lang, (document, documents, page, pages): (usize, usize, usize, usize)) -> String {
@@ -417,6 +443,7 @@ fn thumbnails_made(app: &App, report: std::io::Result<ThumbnailReport>) {
         }
         Err(e) => log::error!("thumbnails: {e}"),
     }
+    app.set_covers_loading(false);
     refresh_texts(app);
     show_covers(app);
     #[cfg(not(target_os = "android"))]
@@ -454,7 +481,7 @@ fn cover_arrived(app: &App, id: usize, buffer: SharedPixelBuffer<Rgba8Pixel>) {
     }
 }
 
-fn pixel_buffer(pixels: &Pixels) -> SharedPixelBuffer<Rgba8Pixel> {
+pub(crate) fn pixel_buffer(pixels: &Pixels) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(pixels.width, pixels.height);
     buffer.make_mut_bytes().copy_from_slice(&pixels.rgba);
     buffer
@@ -480,6 +507,7 @@ pub(crate) fn open_reader(app: &App, index: usize) {
         s.location = None;
         s.pages.send(PageCommand::Open { path, settings });
     });
+    home::started(index);
 }
 
 /// The reader's typography for its page area, in the current settings.
@@ -521,6 +549,7 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     if !reading {
         return;
     }
+    home::turned();
     #[cfg(not(target_os = "android"))]
     curl::page_arrived(app, &buffer, event.forward);
     let image = Image::from_rgba8_premultiplied(buffer);
@@ -540,6 +569,7 @@ fn apply_system_colors(app: &App, colors: SystemColors) {
         _ => theme::DEFAULT_SEED,
     };
     let theme = app.global::<Theme>();
+    theme.set_system_accent(app.get_system_color() && colors.accent.is_some());
     theme.set_light(scheme(&theme::Scheme::from_seed(seed, Mode::Light)));
     theme.set_dark_scheme(scheme(&theme::Scheme::from_seed(seed, Mode::Dark)));
     theme.set_portal_scheme(match colors.prefers_dark {

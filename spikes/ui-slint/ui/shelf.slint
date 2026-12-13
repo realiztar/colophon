@@ -5,7 +5,7 @@
 // motion, battery saver, or the setting), the same books lie flat, with
 // shadows, drawn by Slint itself.
 
-import { Theme } from "theme.slint";
+import { Theme, Type } from "theme.slint";
 import { Segmented, Switch } from "widgets.slint";
 
 // A book of the flat shelf: its cover at rest, in the area's coordinates.
@@ -113,13 +113,14 @@ export component Shelf inherits Rectangle {
         HorizontalLayout {
             padding-left: pad;
             padding-right: pad;
-            padding-top: 16px;
+            padding-top: root.width < 600px ? 16px : 28px;
             padding-bottom: 4px;
             VerticalLayout {
                 spacing: 2px;
                 Text {
                     text: flat ? @tr("Books") : @tr("3D books");
-                    font-size: 28px;
+                    font-family: Type.serif;
+                    font-size: 38px;
                     color: Theme.s.on-surface;
                     accessible-role: text;
                 }

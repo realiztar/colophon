@@ -1,7 +1,7 @@
 // The measurements, for the report: device, start, frames per phase, memory.
 
 import { ScrollView } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { Theme, Type } from "theme.slint";
 import { FilledButton } from "widgets.slint";
 
 export struct ResultLine {
@@ -22,13 +22,14 @@ export component Results inherits Rectangle {
         VerticalLayout {
             padding-left: pad;
             padding-right: pad;
-            padding-top: 16px;
+            padding-top: root.width < 600px ? 16px : 28px;
             padding-bottom: inset-bottom + 24px;
             spacing: 12px;
 
             Text {
                 text: @tr("Results");
-                font-size: 28px;
+                font-family: Type.serif;
+                font-size: 38px;
                 color: Theme.s.on-surface;
             }
             HorizontalLayout {

@@ -1,0 +1,81 @@
+// The intro, about two seconds at launch: the ribbon drops, the name
+// rises letter by letter, the ribbon pulls back, and the name flies to its
+// place in the side menu while the app rises in behind it.
+//
+// Everything follows one clock, in ms, so each part is a slice of it with
+// its own easing. With reduce motion the app shows the intro not at all.
+
+import { Theme, Type, Ease } from "theme.slint";
+import { Ribbon } from "widgets.slint";
+
+export component Intro inherits Rectangle {
+    // Where the name ends: the side menu's wordmark. Without a side menu
+    // (narrow windows) the name fades where it is.
+    in property <bool> fly;
+    in property <length> target-x;
+    in property <length> target-y;
+    in property <length> target-size: 26px;
+    // How far the app behind has risen in, 0 to 1.
+    out property <float> app-in: Ease.out(Ease.part(clock, 1300, 540));
+    callback finished();
+
+    property <float> end: 1900;
+    property <float> clock: 0;
+    animate clock { duration: 1900ms; easing: linear; }
+    init => { clock = end; }
+    changed clock => {
+        if clock >= end {
+            finished();
+        }
+    }
+
+    property <float> drop: Ease.out(Ease.part(clock, 0, 480));
+    property <float> retract: Ease.out(Ease.part(clock, 1020, 340));
+    property <float> flight: Ease.out(Ease.part(clock, 1180, 640));
+    property <length> start-size: clamp(root.width / 7, 44px, 96px);
+    property <length> size: fly ? start-size + (target-size - start-size) * flight : start-size;
+    // The name's top left: centered at first, then on its way.
+    property <length> center-x: (root.width - name.preferred-width) / 2;
+    property <length> center-y: (root.height - size * 1.25) / 2;
+    property <length> name-x: fly ? center-x + (target-x - center-x) * flight : center-x;
+    property <length> name-y: fly ? center-y + (target-y - center-y) * flight : center-y - 10px * app-in;
+
+    pure function rise(i: int) -> float {
+        Ease.out(Ease.part(clock, 260 + i * 45, 420))
+    }
+
+    // The window's back, until the app is in.
+    Rectangle {
+        background: Theme.deep;
+        opacity: 1 - app-in;
+    }
+
+    // While it runs, the app behind takes no clicks.
+    TouchArea { }
+
+    Ribbon {
+        x: center-x - start-size * 0.42;
+        y: 0;
+        width: start-size * 0.15;
+        height: max(0px, (center-y + start-size * 1.05) * drop * (1 - retract));
+        notch: 0.55;
+    }
+
+    name := HorizontalLayout {
+        x: name-x;
+        y: name-y;
+        for letter[i] in ["C", "o", "l", "o", "p", "h", "o", "n"]: Rectangle {
+            width: glyph.preferred-width;
+            height: glyph.preferred-height;
+            glyph := Text {
+                // Each letter comes up from a little below.
+                y: size * 0.22 * (1 - rise(i));
+                text: letter;
+                font-family: Type.serif;
+                font-size: size;
+                color: Theme.text;
+                opacity: rise(i) * (fly ? 1 : 1 - app-in);
+            }
+        }
+    }
+}
