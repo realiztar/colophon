@@ -5,6 +5,8 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 # The wgpu Slint 1.19 renders with: the books share its device and queue.

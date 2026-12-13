@@ -1,0 +1,50 @@
+name: Algo no funciona
+description: Reportar un error de Colophon / Report a bug
+labels: ["error"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por avisar. Podés escribir en español o en inglés.
+        Thanks for reporting. You can write in Spanish or English.
+  - type: textarea
+    id: what
+    attributes:
+      label: ¿Qué pasó? / What happened?
+      description: Contá qué hiciste, qué pasó y qué esperabas que pasara.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para que vuelva a pasar / Steps to reproduce
+      placeholder: |
+        1. Abrí la biblioteca
+        2. Toqué un libro
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Colophon / Colophon version
+      description: En Windows aparece en Configuración, Aplicaciones, Colophon. Si no la sabés, dejalo vacío.
+      placeholder: "0.1.31"
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Sistema / Platform
+      options:
+        - Windows
+        - Linux
+        - Android
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Equipo / Device
+      description: Versión del sistema y, si la sabés, la placa de video o el modelo del teléfono.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Capturas o algo más / Screenshots or anything else
+      description: Podés arrastrar imágenes acá. No subas libros con copyright.
