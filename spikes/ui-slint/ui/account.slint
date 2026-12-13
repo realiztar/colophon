@@ -1,0 +1,526 @@
+// The reader's corner at the foot of the menu: a card with their picture,
+// their name and their plan, which opens to their profile and the
+// settings; above it, quiet ways to their friends and their statistics.
+
+import { Theme, Type } from "theme.slint";
+import { Ripple, Press } from "widgets.slint";
+import { Connect, Avatar, PlanPill } from "social.slint";
+
+// The reader's picture, or a quiet figure while signed out; a ring of the
+// accent for Connect+.
+component Face inherits Rectangle {
+    in property <length> size: 48px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    // The ring sits outside the picture.
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: self.width / 2;
+        border-width: Connect.signed-in && Connect.plus ? 2px : 0;
+        border-color: Theme.accent;
+    }
+    if Connect.signed-in: Avatar {
+        size: root.size;
+        picture: Connect.avatar;
+        has-picture: Connect.has-avatar;
+        initial: Connect.initial;
+        tint: Connect.tint;
+    }
+    if !Connect.signed-in: Rectangle {
+        border-radius: root.size / 2;
+        background: Theme.text.with-alpha(0.08);
+        border-width: 1px;
+        border-color: Theme.text.with-alpha(0.12);
+        Image {
+            width: root.size * 0.46;
+            height: self.width;
+            source: @image-url("icons/person.svg");
+            colorize: Theme.text-3;
+        }
+    }
+}
+
+// The card itself. Wide, the picture and the name side by side; narrow, on
+// the rail, the picture over the plan.
+export component AccountCard inherits Rectangle {
+    in property <bool> narrow;
+    // Its profile or the settings are on screen.
+    in property <bool> selected;
+    // Its menu is open.
+    in property <bool> open;
+    callback clicked;
+
+    // What the plan's letters show through: the card, as it is now.
+    property <color> face: touch.pressed ? Theme.raised.mix(Theme.card, 0.7)
+        : touch.has-hover || open ? Theme.raised
+        : Theme.card;
+    height: narrow ? 92px : 72px;
+    border-radius: narrow ? 18px : 20px;
+    background: face;
+    animate background { duration: Theme.short; }
+    border-width: 1px;
+    border-color: selected ? Theme.accent.with-alpha(0.55) : Theme.text.with-alpha(0.06);
+    animate border-color { duration: Theme.medium; }
+    drop-shadow-color: #00000040;
+    drop-shadow-blur: touch.has-hover || open ? 18px : 0;
+    drop-shadow-offset-y: 6px;
+    animate drop-shadow-blur { duration: Theme.short; }
+    clip: true;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: touch.pressed ? 0.97 : touch.has-hover ? 1.015 : 1;
+    animate transform-scale { duration: 280ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    accessible-role: button;
+    accessible-label: Connect.signed-in ? Connect.name : @tr("Sign in");
+    accessible-action-default => { clicked(); }
+
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+    }
+
+    if !narrow: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Face {
+                size: 48px;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-scale: touch.has-hover ? 1.06 : 1;
+                animate transform-scale { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            horizontal-stretch: 1;
+            Text {
+                text: Connect.signed-in ? Connect.name : @tr("Sign in");
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            if Connect.signed-in: HorizontalLayout {
+                alignment: start;
+                PlanPill {
+                    plus: Connect.plus;
+                    hole: root.face;
+                }
+            }
+            // Signed out, the plan's pill only drawn: nothing to show yet.
+            if !Connect.signed-in: HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    height: 20px;
+                    width: out-text.preferred-width + 16px;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.text.with-alpha(0.3);
+                    out-text := Text {
+                        text: "Connect";
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.text-2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 16px;
+                height: 16px;
+                source: @image-url("icons/chevron-up.svg");
+                colorize: touch.has-hover || open ? Theme.text-2 : Theme.text-3;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-rotation: open ? 180deg : 0deg;
+                animate transform-rotation { duration: 360ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            }
+        }
+    }
+
+    if narrow: VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: center;
+            Face {
+                size: 44px;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            if Connect.signed-in: PlanPill {
+                plus: Connect.plus;
+                hole: root.face;
+                small: true;
+            }
+            if !Connect.signed-in: Text {
+                text: @tr("Sign in");
+                font-size: 11px;
+                font-weight: 600;
+                color: Theme.text-2;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A quiet way somewhere, above the card: smaller and lighter than the
+// places of the menu.
+export component QuietItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <int> badge;
+    in property <bool> selected;
+    in property <bool> narrow;
+    callback clicked;
+
+    height: narrow ? 44px : 34px;
+    border-radius: 10px;
+    background: touch.pressed ? Theme.text.with-alpha(0.1)
+        : selected ? Theme.text.with-alpha(0.07)
+        : touch.has-hover ? Theme.text.with-alpha(0.04)
+        : transparent;
+    animate background { duration: Theme.short; }
+    clip: true;
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-item-selectable: true;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+    property <color> ink: selected ? Theme.text : touch.has-hover ? Theme.text-2 : Theme.text-3;
+
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+    }
+
+    if !narrow: HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 16px;
+                height: 16px;
+                source: icon;
+                colorize: ink;
+                animate colorize { duration: Theme.short; }
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-scale: touch.pressed ? 0.85 : touch.has-hover ? 1.1 : 1;
+                animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            }
+        }
+        Text {
+            text: label;
+            font-size: 13px;
+            font-weight: selected ? 600 : 500;
+            color: ink;
+            animate color { duration: Theme.short; }
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if badge > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: max(18px, count.preferred-width + 10px);
+                height: 18px;
+                border-radius: 9px;
+                background: Theme.accent;
+                count := Text {
+                    text: badge;
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: Theme.on-accent;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    if narrow: Image {
+        width: 20px;
+        height: 20px;
+        source: icon;
+        colorize: ink;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: touch.pressed ? 0.85 : touch.has-hover ? 1.1 : 1;
+        animate transform-scale { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    }
+    if narrow && badge > 0: Rectangle {
+        x: parent.width / 2 + 5px;
+        y: parent.height / 2 - 13px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: Theme.accent;
+        border-width: 2px;
+        border-color: Theme.deep;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A choice of the card's menu.
+component MenuRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <int> badge;
+    in property <int> order;
+    in property <float> shown;
+    callback clicked;
+    height: 44px;
+    border-radius: 12px;
+    background: touch.pressed ? Theme.text.with-alpha(0.1) : touch.has-hover ? Theme.text.with-alpha(0.06) : transparent;
+    animate background { duration: Theme.short; }
+    clip: true;
+    // Each comes in a beat after the one before.
+    property <float> in: clamp(shown * 1.6 - order * 0.22, 0, 1);
+    opacity: in;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Ripple {
+        pressed: touch.pressed;
+        at-x: touch.pressed-x;
+        at-y: touch.pressed-y;
+    }
+    HorizontalLayout {
+        x: 8px * (1 - in);
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 18px;
+                height: 18px;
+                source: icon;
+                colorize: touch.has-hover ? Theme.text : Theme.text-2;
+                animate colorize { duration: Theme.short; }
+            }
+        }
+        Text {
+            text: label;
+            font-size: 14px;
+            font-weight: 500;
+            color: Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if badge > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: max(18px, count.preferred-width + 10px);
+                height: 18px;
+                border-radius: 9px;
+                background: Theme.accent;
+                count := Text {
+                    text: badge;
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: Theme.on-accent;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The card's menu: the profile and the settings. On phones it also holds
+// the friends and the statistics, which have no room of their own there.
+export component AccountMenu inherits Rectangle {
+    in property <bool> open;
+    in property <bool> phone;
+    // Where it grows from: its bottom edge, at this x.
+    in property <length> origin-x: self.width / 2;
+    callback profile();
+    callback friends();
+    callback statistics();
+    callback settings();
+    callback sign-in();
+    callback close();
+
+    property <float> shown: open ? 1 : 0;
+    animate shown { duration: Theme.reduce-motion ? 0ms : (open ? 380ms : 200ms); easing: open ? cubic-bezier(0.34, 1.4, 0.64, 1) : ease-in; }
+    visible: shown > 0.01;
+    opacity: min(1, shown * 1.4);
+    transform-origin: { x: origin-x, y: self.height };
+    transform-scale: 0.9 + 0.1 * shown;
+    height: rows.preferred-height;
+    border-radius: 18px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.text.with-alpha(0.08);
+    drop-shadow-color: #00000080;
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 10px;
+    accessible-role: list;
+
+    // Its clicks stay here.
+    TouchArea { }
+
+    rows := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        // On phones, who is signed in, over the choices.
+        if phone && Connect.signed-in: HorizontalLayout {
+            padding: 10px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            Avatar {
+                size: 44px;
+                picture: Connect.avatar;
+                has-picture: Connect.has-avatar;
+                initial: Connect.initial;
+                tint: Connect.tint;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 5px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Connect.name;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    PlanPill {
+                        plus: Connect.plus;
+                        hole: Theme.raised;
+                    }
+                }
+            }
+        }
+        if phone && Connect.signed-in: Rectangle {
+            height: 1px;
+            background: Theme.hairline;
+        }
+        if Connect.signed-in: MenuRow {
+            order: 0;
+            shown: root.shown;
+            icon: @image-url("icons/person.svg");
+            label: @tr("View profile");
+            clicked => { profile(); }
+        }
+        if phone && Connect.signed-in: MenuRow {
+            order: 1;
+            shown: root.shown;
+            icon: @image-url("icons/people.svg");
+            label: @tr("Friends");
+            badge: Connect.incoming.length;
+            clicked => { friends(); }
+        }
+        if phone && Connect.signed-in: MenuRow {
+            order: 2;
+            shown: root.shown;
+            icon: @image-url("icons/chart.svg");
+            label: @tr("Statistics");
+            clicked => { statistics(); }
+        }
+        if !Connect.signed-in: MenuRow {
+            order: 0;
+            shown: root.shown;
+            icon: @image-url("icons/person.svg");
+            label: @tr("Sign in to Connect");
+            clicked => { sign-in(); }
+        }
+        MenuRow {
+            order: phone && Connect.signed-in ? 3 : 1;
+            shown: root.shown;
+            icon: @image-url("icons/settings.svg");
+            label: @tr("Settings");
+            clicked => { settings(); }
+        }
+    }
+}
+
+// The reader's place in the phone's bar: their picture instead of an icon.
+export component AccountTab inherits Rectangle {
+    in property <bool> selected;
+    in property <bool> open;
+    callback clicked;
+    accessible-role: tab;
+    accessible-label: @tr("Account");
+    accessible-item-selectable: true;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 56px;
+                height: 32px;
+                Rectangle {
+                    width: parent.width * (selected || open ? 1 : 0.4);
+                    height: parent.height;
+                    border-radius: 16px;
+                    background: selected || open ? Theme.s.secondary-container : touch.has-hover ? Theme.s.on-surface.with-alpha(0.08) : transparent;
+                    animate background { duration: Theme.short; }
+                    animate width { duration: Theme.long; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                }
+                Face {
+                    size: 26px;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-scale: touch.pressed ? 0.85 : selected ? 1.08 : 1;
+                    animate transform-scale { duration: 320ms; easing: cubic-bezier(0.34, 1.8, 0.5, 1); }
+                }
+                if Connect.incoming.length > 0: Rectangle {
+                    x: parent.width / 2 + 7px;
+                    y: 1px;
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Theme.accent;
+                    border-width: 2px;
+                    border-color: Theme.deep;
+                }
+            }
+        }
+        Text {
+            text: Connect.signed-in ? @tr("You") : "Connect";
+            font-size: 12px;
+            font-weight: selected ? 700 : 500;
+            color: selected ? Theme.s.on-surface : Theme.s.on-surface-variant;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}

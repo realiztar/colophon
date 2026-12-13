@@ -19,8 +19,8 @@ use chrono::{Datelike, Local, NaiveDate, Utc};
 use colophon_connect_api::client::{Client, Error};
 use colophon_connect_api::{
     BookRef, Day, Event, EventKind, Favorite, Friends, Group, GroupTarget, LogIn, MAX_FAVORITES, MAX_NOTE,
-    MIN_PASSWORD, Me, MeChange, NewGroup, Person, Profile, Progress, Rating, Recommend, Relation, Report,
-    Shared, SignUp, Signals, Stats, Sync, valid_username,
+    MIN_PASSWORD, Me, MeChange, NewGroup, Person, Profile, Progress, Rating, Reading, Recommend, Relation,
+    Report, Shared, SignUp, Signals, Stats, Sync, valid_username,
 };
 use colophon_spike_ui::discover::{self as found, Cache, Work};
 use slint::{
@@ -57,6 +57,12 @@ struct Conn {
     me: Option<Me>,
     favorites: Vec<Favorite>,
     ratings: Vec<Rating>,
+    /// The reader's own books in progress and finished, as the server
+    /// shows them to others.
+    reading: Vec<Reading>,
+    finished: u32,
+    /// The library's size when the covers of the way in were chosen.
+    showcase_for: Option<usize>,
     friends: Friends,
     found: Vec<Person>,
     searched: bool,
@@ -252,6 +258,9 @@ pub fn connect(app: &App, data: &Path, cache: PathBuf, own_library: bool) {
             me: None,
             favorites: Vec::new(),
             ratings: Vec::new(),
+            reading: Vec::new(),
+            finished: 0,
+            showcase_for: None,
             friends: Friends::default(),
             found: Vec::new(),
             searched: false,
@@ -278,6 +287,7 @@ pub fn connect(app: &App, data: &Path, cache: PathBuf, own_library: bool) {
         });
     });
     wire(app);
+    show_showcase(app);
     if token.is_some() {
         // Signed in before: the account as last seen at once, then fresh.
         let cached = std::fs::read_to_string(data.join("connect-account.json"))
@@ -301,8 +311,13 @@ pub fn connect(app: &App, data: &Path, cache: PathBuf, own_library: bool) {
 
 /// The language changed: the texts made here.
 pub fn language_changed(app: &App) {
-    with(|c| c.spanish = spanish());
+    with(|c| {
+        c.spanish = spanish();
+        // The classics among the covers have their names in each language.
+        c.showcase_for = None;
+    });
     repaint(app);
+    show_showcase(app);
 }
 
 fn wire(app: &App) {
@@ -366,6 +381,9 @@ fn wire(app: &App) {
     let weak = app.as_weak();
     app.on_connect_shown(move |shown| {
         let Some(app) = weak.upgrade() else { return };
+        if shown && !with(|c| c.me.is_some()).unwrap_or(false) {
+            show_showcase(&app);
+        }
         if shown && with(|c| c.me.is_some()).unwrap_or(false) {
             section_shown(&app, app.global::<Connect>().get_section());
             // Not more than once a minute just for looking.
@@ -882,6 +900,8 @@ fn forget(app: &App) {
         c.me = None;
         c.favorites.clear();
         c.ratings.clear();
+        c.reading.clear();
+        c.finished = 0;
         c.friends = Friends::default();
         c.found.clear();
         c.feed.clear();
@@ -897,12 +917,14 @@ fn forget(app: &App) {
     ask(app, move |c| *c = Client::new(&server, None), |_, ()| {});
     let connect = app.global::<Connect>();
     connect.set_signed_in(false);
+    connect.set_edit_open(false);
     connect.set_person_open(false);
     connect.set_group_open(false);
     connect.set_new_group_open(false);
     connect.set_section(0);
     app.global::<Finds>().set_signed_in(false);
     repaint(app);
+    show_showcase(app);
     crate::discover::signed_in_changed(app);
     home::refresh(app);
 }
@@ -1083,6 +1105,8 @@ fn load_mine(app: &App) {
                 with(|c| {
                     c.favorites = profile.favorites;
                     c.ratings = profile.ratings;
+                    c.reading = profile.reading;
+                    c.finished = profile.finished;
                 });
                 show_favorites(app);
                 detail_changed(app);
@@ -1746,17 +1770,41 @@ fn rated_item(c: &Conn, r: &Rating) -> Rated {
     }
 }
 
+fn reading_item(c: &Conn, r: &Reading) -> ReadingRow {
+    let (art, has_art, placeholder) = art(c, &r.book);
+    ReadingRow {
+        title: r.book.title.as_str().into(),
+        author: r.book.author.as_str().into(),
+        progress: r.progress,
+        art,
+        has_art,
+        placeholder,
+    }
+}
+
 fn show_favorites(app: &App) {
-    let Some((favorites, ratings, books)) = with(|c| {
+    let Some((favorites, ratings, reading, finished, noted, books)) = with(|c| {
         let favorites: Vec<Fav> = c.favorites.iter().map(|f| fav_item(c, f)).collect();
         let ratings: Vec<Rated> = c.ratings.iter().map(|r| rated_item(c, r)).collect();
-        (favorites, ratings, c.favorites.iter().map(|f| f.book.clone()).collect::<Vec<_>>())
+        let reading: Vec<ReadingRow> = c.reading.iter().map(|r| reading_item(c, r)).collect();
+        let noted = c.favorites.iter().any(|f| !f.note.trim().is_empty());
+        let books: Vec<BookRef> = c
+            .favorites
+            .iter()
+            .map(|f| f.book.clone())
+            .chain(c.reading.iter().map(|r| r.book.clone()))
+            .chain(c.ratings.iter().map(|r| r.book.clone()))
+            .collect();
+        (favorites, ratings, reading, c.finished, noted, books)
     }) else {
         return;
     };
     let connect = app.global::<Connect>();
     connect.set_favorites(ModelRc::new(VecModel::from(favorites)));
+    connect.set_favorites_noted(noted);
     connect.set_ratings(ModelRc::new(VecModel::from(ratings)));
+    connect.set_my_reading(ModelRc::new(VecModel::from(reading)));
+    connect.set_my_finished(i32::try_from(finished).unwrap_or(i32::MAX));
     ask_covers(app, books);
 }
 
@@ -1868,6 +1916,8 @@ fn show_groups(app: &App) {
         return;
     };
     let connect = app.global::<Connect>();
+    let invitations = rows.iter().filter(|g| !g.joined).count();
+    connect.set_invitations(i32::try_from(invitations).unwrap_or(i32::MAX));
     connect.set_groups(ModelRc::new(VecModel::from(rows)));
     if let Some((row, members, target, key)) = page {
         connect.set_group(row);
@@ -1919,35 +1969,15 @@ fn target_text(group: &Group, spanish: bool) -> String {
 fn show_person(app: &App) {
     let Some(view) = with(|c| {
         let username = c.person.clone()?;
-        let spanish = c.spanish;
         let state = state_of(c, &username);
         let Some(profile) = &c.profile else {
             let person = Person { username: username.clone(), ..Person::default() };
             return Some((person_row(c, &person, String::new(), -1.0, state), None, Vec::new(), Vec::new()));
         };
         let row = person_row(c, &profile.person, String::new(), -1.0, state);
-        let finished = match (profile.visible, profile.finished, spanish) {
-            (false, ..) => String::new(),
-            (true, 1, true) => "1 libro terminado".into(),
-            (true, n, true) => format!("{n} libros terminados"),
-            (true, 1, false) => "1 book finished".into(),
-            (true, n, false) => format!("{n} books finished"),
-        };
-        let reading: Vec<ReadingRow> = profile
-            .reading
-            .iter()
-            .map(|r| {
-                let (art, has_art, placeholder) = art(c, &r.book);
-                ReadingRow {
-                    title: r.book.title.as_str().into(),
-                    author: r.book.author.as_str().into(),
-                    progress: r.progress,
-                    art,
-                    has_art,
-                    placeholder,
-                }
-            })
-            .collect();
+        let finished = if profile.visible { i32::try_from(profile.finished).unwrap_or(i32::MAX) } else { 0 };
+        let noted = profile.favorites.iter().any(|f| !f.note.trim().is_empty());
+        let reading: Vec<ReadingRow> = profile.reading.iter().map(|r| reading_item(c, r)).collect();
         let favorites: Vec<Fav> = profile.favorites.iter().map(|f| fav_item(c, f)).collect();
         let ratings: Vec<Rated> = profile.ratings.iter().map(|r| rated_item(c, r)).collect();
         let shared: Vec<SharedRow> = c
@@ -1966,6 +1996,7 @@ fn show_person(app: &App) {
             .iter()
             .map(|f| f.book.clone())
             .chain(profile.reading.iter().map(|r| r.book.clone()))
+            .chain(profile.ratings.iter().map(|r| r.book.clone()))
             .collect();
         let wanted =
             if profile.person.has_avatar { vec![profile.person.username.clone()] } else { Vec::new() };
@@ -1976,6 +2007,7 @@ fn show_person(app: &App) {
                 profile.visible,
                 profile.ranked,
                 finished,
+                noted,
                 reading,
                 favorites,
                 ratings,
@@ -1992,11 +2024,12 @@ fn show_person(app: &App) {
     let connect = app.global::<Connect>();
     connect.set_person(row);
     match details {
-        Some((bio, visible, ranked, finished, reading, favorites, ratings, shared)) => {
+        Some((bio, visible, ranked, finished, noted, reading, favorites, ratings, shared)) => {
             connect.set_person_bio(bio.into());
             connect.set_person_visible(visible);
             connect.set_person_ranked(ranked);
-            connect.set_person_finished(finished.into());
+            connect.set_person_finished(finished);
+            connect.set_person_noted(noted);
             connect.set_person_reading(ModelRc::new(VecModel::from(reading)));
             connect.set_person_favorites(ModelRc::new(VecModel::from(favorites)));
             connect.set_person_ratings(ModelRc::new(VecModel::from(ratings)));
@@ -2005,7 +2038,8 @@ fn show_person(app: &App) {
         None => {
             connect.set_person_bio(SharedString::default());
             connect.set_person_visible(true);
-            connect.set_person_finished(SharedString::default());
+            connect.set_person_finished(0);
+            connect.set_person_noted(false);
             connect.set_person_reading(ModelRc::default());
             connect.set_person_favorites(ModelRc::default());
             connect.set_person_ratings(ModelRc::default());
@@ -2186,6 +2220,94 @@ fn ask_covers(app: &App, books: Vec<BookRef>) {
     });
 }
 
+/// Classics in the public domain, for the covers of the way in while the
+/// library has fewer than five books.
+fn classics(spanish: bool) -> [(&'static str, &'static str); 5] {
+    if spanish {
+        [
+            ("Moby Dick", "Herman Melville"),
+            ("Orgullo y prejuicio", "Jane Austen"),
+            ("Don Quijote de la Mancha", "Miguel de Cervantes"),
+            ("Frankenstein", "Mary Shelley"),
+            ("La Odisea", "Homero"),
+        ]
+    } else {
+        [
+            ("Moby Dick", "Herman Melville"),
+            ("Pride and Prejudice", "Jane Austen"),
+            ("Don Quixote", "Miguel de Cervantes"),
+            ("Frankenstein", "Mary Shelley"),
+            ("The Odyssey", "Homer"),
+        ]
+    }
+}
+
+/// Where each of five covers goes in the model, from the one shown most:
+/// the screen draws the last on top, in the middle.
+fn fanned<T>(mut chosen: Vec<T>) -> Vec<T> {
+    if chosen.len() != 5 {
+        return chosen;
+    }
+    // Ranks 3, 4, 1, 2 and 0, left to right under the middle one.
+    let order = [3, 4, 1, 2, 0];
+    let mut slots: Vec<Option<T>> = chosen.drain(..).map(Some).collect();
+    order.iter().filter_map(|&rank| slots[rank].take()).collect()
+}
+
+/// Covers for the way in: the library's, the books being read first, and
+/// classics while there are fewer than five.
+fn show_showcase(app: &App) {
+    let Some(Some((chosen, size, thumbnails))) = with_state(|s| {
+        let size = s.books.len();
+        if with(|c| c.showcase_for == Some(size)).unwrap_or(false) {
+            return None;
+        }
+        let reading = s.books.iter().filter(|b| b.progress > 0.0 && b.progress < 1.0);
+        let rest = s.books.iter().filter(|b| b.progress <= 0.0 || b.progress >= 1.0);
+        let chosen: Vec<(usize, String, String)> =
+            reading.chain(rest).take(5).map(|b| (b.id, b.title.clone(), b.author.clone())).collect();
+        Some((chosen, size, s.thumbnails.clone()))
+    }) else {
+        return;
+    };
+    let spanish = with(|c| c.spanish).unwrap_or(true);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let mut all_there = true;
+        let mut books: Vec<(String, String, Option<SharedPixelBuffer<Rgba8Pixel>>)> = chosen
+            .into_iter()
+            .map(|(id, title, author)| {
+                let art = thumbnails.decode(id).ok().map(|pixels| crate::pixel_buffer(&pixels));
+                all_there &= art.is_some();
+                (title, author, art)
+            })
+            .collect();
+        for (title, author) in classics(spanish).into_iter().take(5 - books.len()) {
+            books.push((title.to_string(), author.to_string(), None));
+        }
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            let covers: Vec<Fav> = fanned(books)
+                .into_iter()
+                .map(|(title, author, art)| {
+                    let [r, g, b] = found::placeholder(&found::match_key(&title, &author));
+                    Fav {
+                        has_art: art.is_some(),
+                        art: art.map(Image::from_rgba8_premultiplied).unwrap_or_default(),
+                        title: title.into(),
+                        author: author.into(),
+                        note: SharedString::default(),
+                        placeholder: slint::Color::from_rgb_u8(r, g, b),
+                    }
+                })
+                .collect();
+            app.global::<Connect>().set_showcase(ModelRc::new(VecModel::from(covers)));
+            if all_there {
+                with(|c| c.showcase_for = Some(size));
+            }
+        });
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2228,6 +2350,12 @@ mod tests {
         group.target_day = Some("2026-12-20".into());
         assert_eq!(target_text(&group, true), "Meta: 40 % para el 20/12");
         assert_eq!(target_text(&group, false), "Goal: 40 % by Dec 20");
+    }
+
+    #[test]
+    fn the_book_shown_most_lies_in_the_middle() {
+        assert_eq!(fanned(vec![0, 1, 2, 3, 4]), vec![3, 4, 1, 2, 0]);
+        assert_eq!(fanned(vec![7, 8]), vec![7, 8]);
     }
 
     #[test]

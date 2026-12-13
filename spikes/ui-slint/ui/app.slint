@@ -19,6 +19,7 @@ import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
 import { Discover, Finds, FoundBook, DiscoverRow, StoreLink } from "discover.slint";
 import { ConnectScreen } from "connect.slint";
+import { AccountCard, QuietItem, AccountMenu, AccountTab } from "account.slint";
 import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick } from "social.slint";
 
 export { Theme, Scheme, BookItem, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
@@ -221,6 +222,47 @@ export component App inherits Window {
     property <bool> connect-on: tab == 6 && !reading;
     callback connect-shown(bool);
     changed connect-on => { connect-shown(connect-on); }
+    // The account card's menu is open.
+    property <bool> account-menu;
+    // The friends' page opens on the tab last seen there.
+    property <int> friends-section: 1;
+    property <int> connect-section: Connect.section;
+    changed connect-section => {
+        if connect-section >= 1 && connect-section <= 3 {
+            friends-section = connect-section;
+        }
+    }
+    // Where the card and the quiet ways above it lead.
+    function leave-connect-pages() {
+        account-menu = false;
+        Connect.edit-open = false;
+        if Connect.person-open {
+            Connect.close-person();
+        }
+    }
+    function show-profile() {
+        leave-connect-pages();
+        Connect.section = 0;
+        tab = 6;
+    }
+    function show-friends() {
+        leave-connect-pages();
+        Connect.section = friends-section;
+        tab = 6;
+    }
+    function show-statistics() {
+        leave-connect-pages();
+        Connect.section = 4;
+        tab = 6;
+    }
+    function show-settings() {
+        account-menu = false;
+        tab = 1;
+    }
+    function show-sign-in() {
+        account-menu = false;
+        tab = 6;
+    }
 
     // Results. Tabs: 0 library, 1 settings, 2 results, 3 the 3D books,
     // 4 home, where the app starts, 5 discover, 6 Connect.
@@ -253,6 +295,7 @@ export component App inherits Window {
     property <int> last-order: 0;
     property <float> from-below: 1;
     changed tab => {
+        account-menu = false;
         from-below = order >= last-order ? 1 : -1;
         last-order = order;
         enter-duration = 0ms;
@@ -453,7 +496,9 @@ export component App inherits Window {
 
     // Back (Android) or Escape: closes what is open; false when nothing is.
     public function go-back() -> bool {
-        if shrinking {
+        if account-menu {
+            account-menu = false;
+        } else if shrinking {
             // On its way back to the shelf already.
         } else if reading && reader-panel != 0 {
             reader-panel = 0;
@@ -540,9 +585,19 @@ export component App inherits Window {
             // The selection, sliding to the chosen place: it stretches as it
             // leaves, overshoots a little and settles, and its mark of
             // color grows in.
-            if slot >= 0 || tab == 1 || tab == 6: Rectangle {
-                property <length> target: tab == 1 ? settings-item.y : tab == 6 ? connect-item.y
-                    : nav.y + slot * (nav-item-height + 2px);
+            Rectangle {
+                // The last place of the menu chosen: the selection stays
+                // there while it fades for the card's pages.
+                property <int> now: slot;
+                property <int> held: max(0, slot);
+                changed now => {
+                    if now >= 0 {
+                        held = now;
+                    }
+                }
+                opacity: slot >= 0 ? 1 : 0;
+                animate opacity { duration: Theme.medium; }
+                property <length> target: nav.y + held * (nav-item-height + 2px);
                 property <length> stretch: 0;
                 property <duration> stretch-time: 0ms;
                 animate stretch { duration: stretch-time; easing: cubic-bezier(0.22, 1, 0.36, 1); }
@@ -633,7 +688,8 @@ export component App inherits Window {
             }
 
             // Reading now, under the menu: a step from any screen.
-            if side && reading-now.length > 0: VerticalLayout {
+            if side && reading-now.length > 0
+                && nav.y + nav.height + 54px + reading-now.length * 46px < corner-top: VerticalLayout {
                 x: inset-left + 12px;
                 y: nav.y + nav.height + 28px;
                 width: rail-width - 24px;
@@ -689,30 +745,40 @@ export component App inherits Window {
                 }
             }
 
-            // Connect, above Settings: the reader's own corner.
-            connect-item := SideItem {
+            // The reader's corner: quiet ways to their friends and their
+            // statistics, and the card with their picture, which opens to
+            // their profile and the settings.
+            property <length> corner-top: Connect.signed-in ? stats-item.y : card.y;
+            if Connect.signed-in: friends-item := QuietItem {
                 x: inset-left + (side ? 12px : 8px);
-                y: settings-item.y - self.height - 2px;
+                y: stats-item.y - self.height - 2px;
                 width: rail-width - (side ? 24px : 16px);
-                height: nav-item-height;
                 narrow: !side;
                 icon: @image-url("icons/people.svg");
-                label: Connect.signed-in ? Connect.name : "Connect";
-                count: Connect.incoming.length > 0 ? Connect.incoming.length : "";
-                selected: tab == 6;
-                clicked => { tab = 6; }
+                label: @tr("Friends");
+                badge: Connect.incoming.length + Connect.invitations;
+                selected: tab == 6 && Connect.section >= 1 && Connect.section <= 3;
+                clicked => { show-friends(); }
             }
-
-            settings-item := SideItem {
+            stats-item := QuietItem {
                 x: inset-left + (side ? 12px : 8px);
-                y: root.height - inset-bottom - self.height - 16px;
+                y: card.y - self.height - 10px;
                 width: rail-width - (side ? 24px : 16px);
-                height: nav-item-height;
+                visible: Connect.signed-in;
                 narrow: !side;
-                icon: @image-url("icons/settings.svg");
-                label: @tr("Settings");
-                selected: tab == 1;
-                clicked => { tab = 1; }
+                icon: @image-url("icons/chart.svg");
+                label: @tr("Statistics");
+                selected: tab == 6 && Connect.section == 4;
+                clicked => { show-statistics(); }
+            }
+            card := AccountCard {
+                x: inset-left + (side ? 12px : 8px);
+                y: root.height - inset-bottom - self.height - 14px;
+                width: rail-width - (side ? 24px : 16px);
+                narrow: !side;
+                open: account-menu;
+                selected: tab == 1 || (tab == 6 && (Connect.section == 0 || !Connect.signed-in));
+                clicked => { account-menu = !account-menu; }
             }
         }
 
@@ -940,17 +1006,10 @@ export component App inherits Window {
                     selected: tab == 3;
                     clicked => { tab = 3; }
                 }
-                NavItem {
-                    icon: @image-url("icons/people.svg");
-                    label: "Connect";
-                    selected: tab == 6;
-                    clicked => { tab = 6; }
-                }
-                NavItem {
-                    icon: @image-url("icons/settings.svg");
-                    label: @tr("Settings");
-                    selected: tab == 1;
-                    clicked => { tab = 1; }
+                AccountTab {
+                    selected: tab == 1 || tab == 6;
+                    open: account-menu;
+                    clicked => { account-menu = !account-menu; }
                 }
                 if test-library: NavItem {
                     icon: @image-url("icons/results.svg");
@@ -1110,6 +1169,29 @@ export component App inherits Window {
                     }
                 }
             }
+        }
+
+        // The account card's menu, over everything; a click anywhere else
+        // closes it.
+        if account-menu: TouchArea {
+            clicked => { account-menu = false; }
+        }
+        AccountMenu {
+            property <length> card-height: side ? 72px : 92px;
+            property <length> card-top: root.height - inset-bottom - card-height - 14px;
+            x: compact ? 12px : side ? inset-left + 12px : inset-left + rail-width + 4px;
+            y: compact ? root.height - inset-bottom - bar-height - self.height - 10px
+                : side ? card-top - self.height - 10px
+                : card-top + card-height - self.height;
+            width: compact ? root.width - 24px : side ? rail-width - 24px : 240px;
+            origin-x: compact ? self.width - 48px : side ? self.width / 2 : 0;
+            open: account-menu;
+            phone: compact;
+            profile => { show-profile(); }
+            friends => { show-friends(); }
+            statistics => { show-statistics(); }
+            settings => { show-settings(); }
+            sign-in => { show-sign-in(); }
         }
 
         // What just happened, in a word.

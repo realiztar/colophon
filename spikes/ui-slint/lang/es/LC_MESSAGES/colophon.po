@@ -940,3 +940,52 @@ msgstr "El tiempo de lectura, las rachas y las estadísticas de cada año vienen
 
 msgid "About Connect"
 msgstr "Sobre Connect"
+
+# Connect: the account card, the way in and the profile.
+msgid "View profile"
+msgstr "Ver perfil"
+
+msgid "Read with your people."
+msgstr "Leé con los tuyos."
+
+msgid "Each book where you left it, on every device. Friends, books read together, statistics. Optional, and free."
+msgstr "Cada libro donde lo dejaste, en todos tus dispositivos. Amigos, libros en grupo, estadísticas. Opcional y gratis."
+
+msgid "Welcome back"
+msgstr "Qué bueno verte"
+
+msgid "Create your account"
+msgstr "Creá tu cuenta"
+
+msgid "Your books where you left them, and your friends' too."
+msgstr "Tus libros donde los dejaste, y los de tus amigos también."
+
+msgid "Free, optional and without ads. It takes a minute."
+msgstr "Gratis, opcional y sin publicidad. Lleva un minuto."
+
+msgid "Server: {}"
+msgstr "Servidor: {}"
+
+msgid "Edit profile"
+msgstr "Editar perfil"
+
+msgid "Rated"
+msgstr "Calificados"
+
+msgid "Finished"
+msgstr "Terminados"
+
+msgid "Find readers, see what your friends read and read books together."
+msgstr "Encontrá lectores, mirá qué leen tus amigos y leé libros en grupo."
+
+msgid "Change picture"
+msgstr "Cambiar foto"
+
+msgid "A square picture works best; it is made small before it is sent."
+msgstr "Una foto cuadrada queda mejor; se achica antes de enviarse."
+
+msgid "Not synced yet"
+msgstr "Todavía sin sincronizar"
+
+msgid "Syncing…"
+msgstr "Sincronizando…"

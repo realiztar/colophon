@@ -140,11 +140,22 @@ export global Connect {
     in property <string> synced;
     in property <bool> syncing;
 
-    // 0 profile, 1 friends, 2 activity, 3 reading together, 4 statistics.
+    // 0 the profile; 1 friends, 2 activity, 3 reading together, which make
+    // the friends' page; 4 statistics.
     in-out property <int> section;
 
     in property <[Fav]> favorites;
+    // Some favorite has a note: the profile leaves room for them.
+    in property <bool> favorites-noted;
     in property <[Rated]> ratings;
+    // The reader's own profile, as others see it: what they read now and
+    // how many books they finished.
+    in property <[ReadingRow]> my-reading;
+    in property <int> my-finished;
+    // The sheet to change it.
+    in-out property <bool> edit-open;
+    // Covers for the way in: the library's, or classics while it is empty.
+    in property <[Fav]> showcase;
 
     in property <[PersonRow]> friends;
     in property <[PersonRow]> incoming;
@@ -156,6 +167,8 @@ export global Connect {
     in property <bool> loading;
 
     in property <[GroupRow]> groups;
+    // Groups the reader is invited to and has not answered.
+    in property <int> invitations;
     in property <bool> group-open;
     in property <GroupRow> group;
     in property <[MemberRow]> members;
@@ -190,8 +203,10 @@ export global Connect {
     in property <string> person-bio;
     in property <bool> person-visible;
     in property <bool> person-ranked;
-    in property <string> person-finished;
+    // Books they finished.
+    in property <int> person-finished;
     in property <[Fav]> person-favorites;
+    in property <bool> person-noted;
     in property <[ReadingRow]> person-reading;
     in property <[Rated]> person-ratings;
     in property <[SharedRow]> person-shared;
@@ -404,6 +419,28 @@ export component Heart inherits Rectangle {
     }
 }
 
+// The reader's plan, under their name: "Connect" in white, "Connect+" in
+// the accent. The letters are cut out of it: they show what is behind.
+export component PlanPill inherits Rectangle {
+    in property <bool> plus;
+    // The color behind the pill, which the letters show.
+    in property <color> hole: Theme.page;
+    in property <bool> small;
+    height: small ? 16px : 20px;
+    width: plan-text.preferred-width + (small ? 12px : 16px);
+    border-radius: self.height / 2;
+    // White on the dark look; on the light one, ink, or it would vanish.
+    background: plus ? Theme.accent : Theme.dark ? #ffffff : Theme.text;
+    plan-text := Text {
+        text: plus ? "Connect+" : "Connect";
+        font-size: small ? 9px : 11px;
+        font-weight: 700;
+        color: hole;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 // The supporters' mark: Connect+.
 export component PlusBadge inherits Rectangle {
     height: 22px;
@@ -456,6 +493,10 @@ export component Entry inherits VerticalLayout {
         border-width: input.has-focus ? 2px : 1px;
         border-color: input.has-focus ? Theme.accent : Theme.hairline;
         animate border-color { duration: Theme.short; }
+        // A soft light of the accent around the field being written in.
+        drop-shadow-color: Theme.accent.with-alpha(input.has-focus ? 0.26 : 0);
+        drop-shadow-blur: 14px;
+        animate drop-shadow-color { duration: Theme.medium; }
         Text {
             x: 14px;
             y: lines ? 12px : 0;
