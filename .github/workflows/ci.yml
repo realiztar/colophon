@@ -409,7 +409,11 @@ jobs:
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           if [[ ! -x "$iscc" ]]; then choco install innosetup -y --no-progress; fi
           "$iscc" /? | head -2 || true
+      # Git's bash turns arguments that start with "/" into paths: not
+      # these, ISCC's options.
       - name: Colophon-Setup.exe
+        env:
+          MSYS_NO_PATHCONV: 1
         run: >-
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           "/DVersion=$VERSION"
