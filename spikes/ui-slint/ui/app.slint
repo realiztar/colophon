@@ -21,7 +21,7 @@ import { Shelf, FlatBook } from "shelf.slint";
 export { Theme, Scheme, BookItem, Swatch, ResultLine }
 
 export component App inherits Window {
-    title: "Colophon · Slint";
+    title: "Colophon";
     icon: @image-url("../../../assets/icon/colophon-256.png");
     preferred-width: 960px;
     preferred-height: 720px;
@@ -38,6 +38,7 @@ export component App inherits Window {
     in property <bool> home-has-hero;
     in property <color> hero-seed: Theme.card;
     in property <[BookItem]> home-others;
+    in property <bool> home-others-recent;
     // For the side menu: the one to continue and a few others.
     in property <[BookItem]> reading-now;
     in property <string> greeting;
@@ -58,7 +59,19 @@ export component App inherits Window {
     property <float> app-in: intro-on ? intro-app-in : 1;
     property <float> intro-app-in: 0;
 
-    // Library.
+    // Library. The reader's own, or the test library of invented books
+    // that the measurements use.
+    in property <bool> test-library;
+    in property <bool> library-empty;
+    in property <bool> importing;
+    // Files are being dragged over the window.
+    in property <bool> dropping;
+    callback import-books();
+    callback remove-book(int);
+    callback open-link(string);
+    // A short message at the bottom, for a few seconds.
+    in property <string> notice;
+    in property <bool> notice-shown;
     in property <[BookItem]> books;
     in property <string> library-subtitle;
     in property <bool> covers-loading;
@@ -395,7 +408,7 @@ export component App inherits Window {
                     return accept;
                 }
             }
-            if event.text == Key.F5 {
+            if event.text == Key.F5 && test-library {
                 measure();
                 return accept;
             }
@@ -474,7 +487,7 @@ export component App inherits Window {
                     selected: tab == 3;
                     clicked => { tab = 3; }
                 }
-                SideItem {
+                if test-library: SideItem {
                     height: nav-item-height;
                     narrow: !side;
                     icon: @image-url("icons/results.svg");
@@ -573,6 +586,7 @@ export component App inherits Window {
                 has-hero: root.home-has-hero;
                 hero-seed: root.hero-seed;
                 others: root.home-others;
+                others-recent: root.home-others-recent;
                 greeting: root.greeting;
                 summary: root.summary;
                 week: root.week;
@@ -582,6 +596,10 @@ export component App inherits Window {
                 streak: root.streak;
                 streak-text: root.streak-text;
                 shown: tab == 4 && app-in >= 1 && !reading;
+                library-empty: root.library-empty;
+                importing: root.importing;
+                import => { root.import-books(); }
+                open-link(url) => { root.open-link(url); }
                 inset-bottom: compact ? 0 : inset-bottom;
                 continue-reading(index, x, y, w, h) => {
                     reading = true;
@@ -605,7 +623,11 @@ export component App inherits Window {
                 loading: root.covers-loading;
                 selected: detail-in-pane ? root.selected : -1;
                 lifted: flying ? hero-book : -1;
+                can-import: !root.test-library;
+                importing: root.importing;
                 open(index, x, y, w, h) => { open-detail(index, x, y, w, h); }
+                import => { root.import-books(); }
+                open-link(url) => { root.open-link(url); }
             }
 
             if expanded && tab == 0: Rectangle {
@@ -729,7 +751,7 @@ export component App inherits Window {
                     selected: tab == 1;
                     clicked => { tab = 1; }
                 }
-                NavItem {
+                if test-library: NavItem {
                     icon: @image-url("icons/results.svg");
                     label: @tr("Measurements");
                     selected: tab == 2;
@@ -753,7 +775,9 @@ export component App inherits Window {
             book: root.books[max(0, selected)];
             s: detail-scheme;
             hide-cover: flying;
+            can-remove: !root.test-library;
             back => { close-detail(); }
+            remove => { root.remove-book(selected); }
             read => {
                 reading = true;
                 root.read(selected);
@@ -824,6 +848,63 @@ export component App inherits Window {
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             label: @tr("Loading");
+        }
+
+        // Books dragged over the window: let go to add them.
+        if dropping && !test-library: Rectangle {
+            background: Theme.deep.with-alpha(0.82);
+            Rectangle {
+                x: 24px;
+                y: 24px;
+                width: parent.width - 48px;
+                height: parent.height - 48px;
+                border-radius: 22px;
+                border-width: 2px;
+                border-color: Theme.accent;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Text {
+                        text: @tr("Drop to add to your library");
+                        font-family: Type.serif;
+                        font-size: 32px;
+                        color: Theme.text;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: @tr("EPUB files, or folders with EPUB files inside");
+                        font-size: 14px;
+                        color: Theme.text-2;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // What just happened, in a word.
+        if notice != "": Rectangle {
+            property <float> shown: notice-shown ? 1 : 0;
+            animate shown { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            x: (root.width - self.width) / 2;
+            y: root.height - inset-bottom - (compact ? bar-height : 0) - self.height - 20px + 16px * (1 - shown);
+            width: min(root.width - 32px, notice-text.preferred-width + 40px);
+            height: max(44px, notice-text.preferred-height + 22px);
+            opacity: shown;
+            visible: shown > 0;
+            border-radius: 14px;
+            background: Theme.raised;
+            drop-shadow-color: #00000066;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 6px;
+            notice-text := Text {
+                x: 20px;
+                width: parent.width - 40px;
+                text: notice;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
         }
 
         if intro-on: Intro {

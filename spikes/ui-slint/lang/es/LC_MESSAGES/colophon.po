@@ -179,3 +179,39 @@ msgstr "Ver todo"
 
 msgid "This week"
 msgstr "Esta semana"
+
+msgid "Your library is empty"
+msgstr "Tu biblioteca está vacía"
+
+msgid "Add EPUB books from your computer, or drop them onto this window. Colophon keeps a copy, so they stay here even if you move the originals."
+msgstr "Agregá libros EPUB desde tu computadora, o soltalos sobre esta ventana. Colophon guarda una copia, así que siguen acá aunque muevas los originales."
+
+msgid "Adding…"
+msgstr "Agregando…"
+
+msgid "Add books"
+msgstr "Agregar libros"
+
+msgid "Looking for something to read? These libraries have thousands of free, legal books in the public domain:"
+msgstr "¿Buscás algo para leer? Estas bibliotecas tienen miles de libros gratis y legales, de dominio público:"
+
+msgid "Remove it: yes"
+msgstr "Sí, quitarlo"
+
+msgid "Remove from library"
+msgstr "Quitar de la biblioteca"
+
+msgid "Drop to add to your library"
+msgstr "Soltalos para agregarlos a tu biblioteca"
+
+msgid "EPUB files, or folders with EPUB files inside"
+msgstr "Archivos EPUB, o carpetas con archivos EPUB adentro"
+
+msgid "In your library"
+msgstr "En tu biblioteca"
+
+msgid "Start reading"
+msgstr "Empezar a leer"
+
+msgid "Start"
+msgstr "Empezar"

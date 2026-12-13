@@ -1,5 +1,5 @@
 [package]
-name = "colophon-spike-slint"
+name = "colophon"
 description = "Phase 0, spike B: the test app in Slint, for desktop and Android"
 version = "0.1.0"
 edition.workspace = true
@@ -16,6 +16,9 @@ crate-type = ["rlib", "cdylib"]
 # the app's log, at the debug level of i_slint_core.
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-skia", "backend-android-activity-06", "log"] }
 colophon-spike-ui = { path = "../ui-common" }
+colophon-epub = { path = "../../crates/colophon-epub" }
+# The library's keys: a hash of each imported file.
+sha2 = "0.10"
 log.workspace = true
 # Home's week of reading: the local day.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -34,6 +37,8 @@ env_logger = { version = "0.11", default-features = false, features = ["auto-col
 # wgpu there, and lends its device to draw the books into a texture.
 slint = { version = "=1.19.1", default-features = false, features = ["unstable-wgpu-30", "unstable-winit-030"] }
 colophon-spike-books3d = { path = "../books3d" }
+# "Add books": the system's own file dialog.
+rfd = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 # Updates: ask GitHub for the newest Colophon-Setup.exe and run it.

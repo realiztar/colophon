@@ -1,0 +1,311 @@
+//! The reader's own library: the EPUBs they imported, copied into
+//! Colophon's data folder so they stay readable wherever the originals go.
+//!
+//! `library.tsv` lists them, one per line: key, when it was added, language,
+//! title and author. The key is a hash of the file, so the same book
+//! imported twice is one book, and it names the copy (`books/<key>.epub`),
+//! its thumbnail and its lines in the reading journal.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use colophon_spike_ui::catalog::{self, Book, Source};
+use sha2::{Digest, Sha256};
+
+/// Where Colophon keeps the reader's library, journal and settings:
+/// `%APPDATA%\Colophon` on Windows, `$XDG_DATA_HOME/colophon` (or
+/// `~/.local/share/colophon`) elsewhere.
+pub fn data_dir() -> PathBuf {
+    if cfg!(windows)
+        && let Some(appdata) = std::env::var_os("APPDATA")
+    {
+        return PathBuf::from(appdata).join("Colophon");
+    }
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("colophon")
+}
+
+/// One line of the index.
+#[derive(Debug, Clone, PartialEq)]
+struct Entry {
+    key: String,
+    added: u64,
+    language: &'static str,
+    title: String,
+    author: String,
+}
+
+/// What came of importing one file.
+#[derive(Debug)]
+pub enum Imported {
+    /// A new book, at the end of the library.
+    Added(Book),
+    /// The library already had it.
+    AlreadyThere,
+    /// Not an EPUB Colophon can read, or it could not be copied.
+    Failed(PathBuf, String),
+}
+
+#[derive(Debug, Clone)]
+pub struct Library {
+    dir: PathBuf,
+}
+
+impl Library {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn index(&self) -> PathBuf {
+        self.dir.join("library.tsv")
+    }
+
+    fn book_path(&self, key: &str) -> PathBuf {
+        self.dir.join("books").join(format!("{key}.epub"))
+    }
+
+    /// The library's books, in the order they were added. A book whose
+    /// file went missing is left out, and stays in the index.
+    pub fn books(&self) -> Vec<Book> {
+        self.entries()
+            .into_iter()
+            .filter(|e| self.book_path(&e.key).is_file())
+            .enumerate()
+            .map(|(id, e)| self.book(id, e))
+            .collect()
+    }
+
+    fn book(&self, id: usize, e: Entry) -> Book {
+        Book {
+            id,
+            source: Source::Epub(self.book_path(&e.key)),
+            key: e.key,
+            title: e.title,
+            author: e.author,
+            year: 0,
+            language: e.language,
+            progress: 0.0,
+        }
+    }
+
+    fn entries(&self) -> Vec<Entry> {
+        let Ok(text) = fs::read_to_string(self.index()) else { return Vec::new() };
+        text.lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| {
+                let mut fields = line.split('\t');
+                let key = fields.next()?.to_string();
+                let added = fields.next()?.parse().ok()?;
+                let language = if fields.next()? == "es" { "es" } else { "en" };
+                let title = fields.next()?.to_string();
+                let author = fields.next().unwrap_or_default().to_string();
+                (!key.is_empty()).then_some(Entry { key, added, language, title, author })
+            })
+            .collect()
+    }
+
+    fn write(&self, entries: &[Entry]) -> io::Result<()> {
+        let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+        let mut text = String::from("# Colophon's library: key, added, language, title, author.\n");
+        for e in entries {
+            text.push_str(&format!(
+                "{}\t{}\t{}\t{}\t{}\n",
+                e.key,
+                e.added,
+                e.language,
+                clean(&e.title),
+                clean(&e.author)
+            ));
+        }
+        fs::create_dir_all(&self.dir)?;
+        // Written whole or not at all.
+        let partial = self.index().with_extension("part");
+        fs::write(&partial, text)?;
+        fs::rename(partial, self.index())
+    }
+
+    /// Copies `paths` into the library. EPUBs inside a folder count too.
+    /// `first_id` is the place the first new book takes.
+    pub fn import(&self, paths: &[PathBuf], first_id: usize) -> Vec<Imported> {
+        let mut entries = self.entries();
+        let mut results = Vec::new();
+        for path in expand(paths) {
+            let result = self.import_one(&path, &entries, first_id + results_added(&results));
+            if let Imported::Added(book) = &result {
+                entries.push(Entry {
+                    key: book.key.clone(),
+                    added: now(),
+                    language: book.language,
+                    title: book.title.clone(),
+                    author: book.author.clone(),
+                });
+            }
+            results.push(result);
+        }
+        if results_added(&results) > 0
+            && let Err(e) = self.write(&entries)
+        {
+            log::error!("library index: {e}");
+        }
+        results
+    }
+
+    fn import_one(&self, path: &Path, entries: &[Entry], id: usize) -> Imported {
+        let failed = |why: String| Imported::Failed(path.to_path_buf(), why);
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) => return failed(e.to_string()),
+        };
+        let key = hex(&Sha256::digest(&bytes)[..12]);
+        if entries.iter().any(|e| e.key == key) && self.book_path(&key).is_file() {
+            return Imported::AlreadyThere;
+        }
+        // Read before it is copied: what Colophon cannot open stays out.
+        if let Err(e) = colophon_epub::Book::open(path) {
+            return failed(e.to_string());
+        }
+        let target = self.book_path(&key);
+        let copied = target
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(target.with_extension("part"), &bytes))
+            .and_then(|()| fs::rename(target.with_extension("part"), &target));
+        if let Err(e) = copied {
+            return failed(e.to_string());
+        }
+        let mut book = catalog::from_epub(id, key, &target);
+        if book.title.trim().is_empty() {
+            book.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        }
+        Imported::Added(book)
+    }
+
+    /// Takes the book with `key` out of the library, and deletes its copy.
+    pub fn remove(&self, key: &str) -> io::Result<()> {
+        let entries: Vec<Entry> = self.entries().into_iter().filter(|e| e.key != key).collect();
+        self.write(&entries)?;
+        match fs::remove_file(self.book_path(key)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn results_added(results: &[Imported]) -> usize {
+    results.iter().filter(|r| matches!(r, Imported::Added(_))).count()
+}
+
+/// The files to import: each EPUB named, and the EPUBs in each folder named
+/// (one level down too), sorted by name.
+fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let is_epub = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub"));
+    let mut files = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            let mut found: Vec<PathBuf> = walk(path, 2).into_iter().filter(|p| is_epub(p)).collect();
+            found.sort();
+            files.extend(found);
+        } else {
+            files.push(path.clone());
+        }
+    }
+    files
+}
+
+fn walk(dir: &Path, depth: usize) -> Vec<PathBuf> {
+    let Ok(read) = fs::read_dir(dir) else { return Vec::new() };
+    let mut out = Vec::new();
+    for entry in read.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if depth > 1 {
+                out.extend(walk(&path, depth - 1));
+            }
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn corpus_book() -> Option<PathBuf> {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let books = colophon_spike_ui::device::desktop_books(include_str!("../books.txt"), &repo);
+        books.into_iter().next()
+    }
+
+    #[test]
+    fn imports_once_keeps_the_index_and_removes() {
+        let dir = std::env::temp_dir().join(format!("colophon-library-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let library = Library::new(&dir);
+        assert!(library.books().is_empty());
+
+        let junk = dir.join("not-a-book.epub");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&junk, b"plain text").unwrap();
+        let results = library.import(std::slice::from_ref(&junk), 0);
+        assert!(matches!(results[..], [Imported::Failed(..)]));
+        assert!(library.books().is_empty());
+
+        // The corpus is downloaded, not committed: without it, the rest
+        // has nothing to import.
+        let Some(epub) = corpus_book() else {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        };
+        let results = library.import(std::slice::from_ref(&epub), 0);
+        let Imported::Added(book) = &results[0] else { panic!("{results:?}") };
+        assert!(!book.title.is_empty());
+        let again = library.import(&[epub], 1);
+        assert!(matches!(again[..], [Imported::AlreadyThere]));
+
+        let books = library.books();
+        assert_eq!(books.len(), 1);
+        assert_eq!(books[0].key, book.key);
+        assert_eq!(books[0].title, book.title);
+        assert!(books[0].epub().is_some_and(Path::is_file));
+
+        library.remove(&book.key).unwrap();
+        assert!(library.books().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn folders_bring_their_epubs() {
+        let dir = std::env::temp_dir().join(format!("colophon-expand-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("inner")).unwrap();
+        for name in ["b.epub", "a.EPUB", "notes.txt", "inner/c.epub"] {
+            fs::write(dir.join(name), b"").unwrap();
+        }
+        let names: Vec<String> = expand(std::slice::from_ref(&dir))
+            .iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert_eq!(names, ["a.EPUB", "b.epub", "inner/c.epub"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

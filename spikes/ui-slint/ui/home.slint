@@ -6,6 +6,7 @@
 
 import { Theme, Type, BookItem } from "theme.slint";
 import { FilledButton, QuietButton, Ribbon, RibbonLoader } from "widgets.slint";
+import { EmptyLibrary } from "library.slint";
 
 // A book as an object: the cover, a spine's shade, the pages' edge and a
 // shadow under it.
@@ -121,6 +122,8 @@ component BookTile inherits Rectangle {
 
 component AlsoReading inherits VerticalLayout {
     in property <[BookItem]> books;
+    // Nothing else started: the row shows the books last added instead.
+    in property <bool> recent;
     callback open-book(int, length, length, length, length);
     callback see-library();
 
@@ -128,7 +131,7 @@ component AlsoReading inherits VerticalLayout {
     min-width: 0;
     HorizontalLayout {
         Text {
-            text: @tr("Also reading");
+            text: recent ? @tr("In your library") : @tr("Also reading");
             font-family: Type.serif;
             font-size: 24px;
             color: Theme.text;
@@ -253,6 +256,13 @@ component WeekCard inherits Rectangle {
 }
 
 export component Home inherits Rectangle {
+    // No books at all: Home invites to add some.
+    // The row under the hero holds recently added books, not started ones.
+    in property <bool> others-recent;
+    in property <bool> library-empty;
+    in property <bool> importing;
+    callback import();
+    callback open-link(string);
     // The book to continue, while `has-hero`, and its cover's color.
     in property <BookItem> hero;
     in property <bool> has-hero;
@@ -342,7 +352,7 @@ export component Home inherits Rectangle {
                     spacing: 6px;
 
                     Text {
-                        text: @tr("Continue reading");
+                        text: hero.progress > 0 ? @tr("Continue reading") : @tr("Start reading");
                         font-size: 13px;
                         font-weight: 500;
                         color: Theme.text-2;
@@ -403,7 +413,7 @@ export component Home inherits Rectangle {
                         alignment: start;
                         FilledButton {
                             height: 44px;
-                            text: @tr("Continue");
+                            text: hero.progress > 0 ? @tr("Continue") : @tr("Start");
                             container: Theme.text;
                             content: Theme.page;
                             clicked => {
@@ -419,7 +429,7 @@ export component Home inherits Rectangle {
                 }
             }
 
-            if !has-hero: Rectangle {
+            if !has-hero && !library-empty: Rectangle {
                 height: 200px;
                 border-radius: 20px;
                 background: Theme.card;
@@ -433,12 +443,24 @@ export component Home inherits Rectangle {
                 }
             }
 
+            if !has-hero && library-empty: Rectangle {
+                border-radius: 20px;
+                background: Theme.card;
+                min-height: 420px;
+                EmptyLibrary {
+                    importing: root.importing;
+                    import => { root.import(); }
+                    open-link(url) => { root.open-link(url); }
+                }
+            }
+
             // The others, and the week: side by side on wide windows.
             if wide: HorizontalLayout {
                 spacing: 28px;
                 AlsoReading {
                     horizontal-stretch: 1;
                     books: root.others;
+                    recent: root.others-recent;
                     open-book(index, x, y, w, h) => { root.open-book(index, x, y, w, h); }
                     see-library => { root.see-library(); }
                 }
@@ -455,6 +477,7 @@ export component Home inherits Rectangle {
             }
             if !wide: AlsoReading {
                 books: root.others;
+                recent: root.others-recent;
                 open-book(index, x, y, w, h) => { root.open-book(index, x, y, w, h); }
                 see-library => { root.see-library(); }
             }

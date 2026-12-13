@@ -11,6 +11,10 @@ pub const LIBRARY_SIZE: usize = 500;
 pub struct Book {
     /// Position in the library, from 0.
     pub id: usize,
+    /// What names the book wherever it is in the library: its thumbnail and
+    /// its line in the reading journal. For an imported book, a hash of its
+    /// file; for the test library, its position.
+    pub key: String,
     pub title: String,
     pub author: String,
     pub year: u16,
@@ -72,41 +76,50 @@ impl Book {
 pub fn library(epubs: &[PathBuf]) -> Vec<Book> {
     let mut books = Vec::with_capacity(LIBRARY_SIZE.max(epubs.len()));
     for (id, path) in epubs.iter().enumerate() {
-        let (title, author, language) = match colophon_epub::Book::open(path) {
-            Ok(book) => {
-                let metadata = book.metadata();
-                let title = metadata.title.clone().unwrap_or_default();
-                let author = metadata
-                    .creators
-                    .iter()
-                    .find(|c| c.is_author())
-                    .or(metadata.creators.first())
-                    .map(|c| c.name.clone())
-                    .unwrap_or_default();
-                let spanish = metadata.languages.first().is_some_and(|l| l.starts_with("es"));
-                let language = if spanish { "es" } else { "en" };
-                (title, author, language)
-            }
-            Err(e) => {
-                log::warn!("{}: {e}", path.display());
-                let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                (name, String::new(), "en")
-            }
-        };
-        books.push(Book {
-            id,
-            title,
-            author,
-            year: 0,
-            language,
-            progress: if id == 0 { 0.12 } else { 0.0 },
-            source: Source::Epub(path.clone()),
-        });
+        let mut book = from_epub(id, id.to_string(), path);
+        book.progress = if id == 0 { 0.12 } else { 0.0 };
+        books.push(book);
     }
     for id in books.len()..LIBRARY_SIZE {
         books.push(invented(id));
     }
     books
+}
+
+/// What an EPUB file says about itself. A file that cannot be opened is
+/// named after itself.
+pub fn from_epub(id: usize, key: String, path: &Path) -> Book {
+    let (title, author, language) = match colophon_epub::Book::open(path) {
+        Ok(book) => {
+            let metadata = book.metadata();
+            let title = metadata.title.clone().unwrap_or_default();
+            let author = metadata
+                .creators
+                .iter()
+                .find(|c| c.is_author())
+                .or(metadata.creators.first())
+                .map(|c| c.name.clone())
+                .unwrap_or_default();
+            let spanish = metadata.languages.first().is_some_and(|l| l.starts_with("es"));
+            let language = if spanish { "es" } else { "en" };
+            (title, author, language)
+        }
+        Err(e) => {
+            log::warn!("{}: {e}", path.display());
+            let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            (name, String::new(), "en")
+        }
+    };
+    Book {
+        id,
+        key,
+        title,
+        author,
+        year: 0,
+        language,
+        progress: 0.0,
+        source: Source::Epub(path.to_path_buf()),
+    }
 }
 
 /// The invented book number `id`: always the same for the same number.
@@ -126,6 +139,7 @@ pub fn invented(id: usize) -> Book {
     let progress = if rng.below(3) == 0 { rng.below(100) as f32 / 100.0 } else { 0.0 };
     Book {
         id,
+        key: id.to_string(),
         title,
         author,
         year,

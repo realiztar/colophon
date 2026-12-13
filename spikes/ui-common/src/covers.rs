@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use image::{ImageEncoder, RgbaImage};
@@ -140,9 +141,14 @@ pub fn fit_cover(pixels: &Pixels, width: u32, height: u32) -> Pixels {
 }
 
 /// The JPEG thumbnails of a library, in a folder.
+///
+/// Each book's file is named after its key, so it stays its own when the
+/// library changes order. Clones share the names.
 #[derive(Debug, Clone)]
 pub struct Thumbnails {
     dir: PathBuf,
+    /// Each book's key, by its place in the library.
+    keys: Arc<RwLock<Vec<String>>>,
 }
 
 /// What [`Thumbnails::ensure`] did.
@@ -156,7 +162,13 @@ pub struct ThumbnailReport {
 
 impl Thumbnails {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self { dir: dir.into(), keys: Arc::default() }
+    }
+
+    /// The library's books, in order, so that `path(id)` finds each one.
+    pub fn set_books(&self, books: &[Book]) {
+        *self.keys.write().unwrap_or_else(PoisonError::into_inner) =
+            books.iter().map(|b| b.key.clone()).collect();
     }
 
     pub fn dir(&self) -> &Path {
@@ -165,7 +177,24 @@ impl Thumbnails {
 
     /// The file of book `id`'s thumbnail.
     pub fn path(&self, id: usize) -> PathBuf {
-        self.dir.join(format!("cover-{id:04}.jpg"))
+        let keys = self.keys.read().unwrap_or_else(PoisonError::into_inner);
+        match keys.get(id) {
+            Some(key) => self.key_path(key),
+            None => self.dir.join(format!("cover-{id:04}.jpg")),
+        }
+    }
+
+    fn key_path(&self, key: &str) -> PathBuf {
+        // The test library's keys are numbers: its files keep their names.
+        match key.parse::<usize>() {
+            Ok(n) => self.dir.join(format!("cover-{n:04}.jpg")),
+            Err(_) => self.dir.join(format!("cover-{key}.jpg")),
+        }
+    }
+
+    /// Deletes the thumbnail of the book with `key`.
+    pub fn forget(&self, key: &str) {
+        let _ = fs::remove_file(self.key_path(key));
     }
 
     /// Makes the thumbnails that are missing, on `threads` threads, calling
@@ -188,7 +217,7 @@ impl Thumbnails {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(book) = books.get(i) else { break };
-                        let path = self.path(book.id);
+                        let path = self.key_path(&book.key);
                         if !path.exists() {
                             match self.make(book, &path) {
                                 Ok(()) => made.fetch_add(1, Ordering::Relaxed),

@@ -340,6 +340,8 @@ struct Frame {
 
 impl Shelf {
     fn set_count(&mut self, count: usize) {
+        // A small library shows all its books.
+        let count = count.min(with_state(|s| s.books.len()).unwrap_or(count));
         self.count = count;
         self.hero = None;
         self.books = (0..count)
@@ -930,6 +932,11 @@ pub fn set_count(app: &App, index: usize) {
     app.set_shelf_flat_opening(-1);
     load_covers(app);
     app.window().request_redraw();
+}
+
+/// Books came or went: the shelf shows the library as it is now.
+pub fn library_changed(app: &App) {
+    set_count(app, app.get_shelf_count().clamp(0, COUNTS.len() as i32 - 1) as usize);
 }
 
 /// The thumbnails are there: covers asked for before can load.

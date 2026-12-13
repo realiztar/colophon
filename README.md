@@ -14,7 +14,7 @@
 It reads DRM-free EPUB. It ships no books, needs no account and sends nothing anywhere.
 
 > [!NOTE]
-> Colophon is in **Phase 0**: a technical trial to choose the foundations well before building the real app. What you can download today is a test app, with a library of invented books for measuring performance and a few public-domain books.
+> Colophon is young: the Windows version is the first to ship, and Linux and Android follow. The screenshots show its library with a few public-domain books.
 
 <p align="center">
   <img src="docs/images/home.png" alt="Colophon's home screen on desktop: the book you are reading, your other started books and your reading week." width="100%">
@@ -33,8 +33,9 @@ It reads DRM-free EPUB. It ships no books, needs no account and sends nothing an
 
 ## What it does
 
-### Today, in the test app
+### Today
 
+- **Your library**: add EPUB files with **Add books**, by dropping files or folders onto the window, or with "Open with Colophon". Colophon keeps a copy, so a book stays readable wherever the original goes, and never adds the same book twice.
 - **Home**: the book you are reading, with a button to pick up exactly where you left off; your other started books; and your reading week, with your streak of days.
 - **Library**: a cover grid that adapts to the window size, with each book's progress marked by a ribbon.
 - **Reader**: pages laid out by Colophon's own engine, with hyphenation in Spanish and English and animated page turns (slide or page curl).
@@ -47,7 +48,7 @@ It reads DRM-free EPUB. It ships no books, needs no account and sends nothing an
 
 | Phase | What it brings |
 | --- | --- |
-| **1. First release** | Import your EPUBs, local library, reader with text settings and themes, saved progress, bookmarks and highlights. |
+| **1. First release** | A reader that feels like a book (two pages side by side, a table of contents, bookmarks and highlights), text settings and themes, and a 3D library. |
 | **2. Reading better** | Reading statistics and sessions, notes exportable to Markdown, search, collections and polished 3D books. |
 | **3. Optional AI** | Explain, translate, summarize without spoilers and chat about the book, with your own API key. Also read-aloud. |
 | **4. Further** | Sync between your devices, OPDS catalogs, widgets and PDF. |
@@ -62,11 +63,11 @@ It reads DRM-free EPUB. It ships no books, needs no account and sends nothing an
 
 ## Download
 
-Windows test builds are in [Releases](https://github.com/realiztar/colophon/releases). Download `Colophon-Setup.exe` and follow the wizard.
+Colophon for Windows is in [Releases](https://github.com/realiztar/colophon/releases). Download `Colophon-Setup.exe` and follow the wizard.
 
 Windows may warn that the program comes from an unknown publisher, because it is not signed yet. In that warning, choose **More info** and then **Run anyway**.
 
-Linux and Android builds are made on every change, but for testing only for now.
+Linux and Android builds are made on every change, for testing for now. On Android, importing books needs the system bridge that comes next.
 
 ## Building from source
 
@@ -81,7 +82,7 @@ cd colophon
 ```
 
 ```bash
-cargo run --release -p colophon-spike-slint
+cargo run --release -p colophon
 ```
 
 On Linux you also need the font libraries. On Debian or Ubuntu:
@@ -106,7 +107,7 @@ Colophon is written in **Rust**, with no browser hidden inside.
 - `crates/colophon-epub`: reads EPUB (metadata, spine, resources, language) and handles EPUB CFI positions.
 - `crates/colophon-layout`: lays out chapters with Blitz, paginates, hyphenates and draws pages.
 - `crates/colophon-theme`: Material 3 color schemes, reading themes and colors from covers.
-- `spikes/ui-slint`: the Slint test app, the one that is published.
+- `spikes/ui-slint`: the Colophon app itself (package `colophon`), built with Slint.
 - `spikes/ui-dioxus`: the same app built with Dioxus Native, for comparison.
 - `spikes/ui-common`: what the two share (pages, strings, test data).
 - `spikes/books3d`: the 3D shelf and the page curl.

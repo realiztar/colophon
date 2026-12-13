@@ -13,11 +13,11 @@ use slint::ComponentHandle;
 
 use crate::{App, with_state};
 
-/// The releases, newest first. The test builds are pre-releases.
+/// The releases, newest first (the 0.1 test builds are pre-releases).
 const RELEASES: &str = "https://api.github.com/repos/realiztar/colophon/releases?per_page=10";
 const SETUP: &str = "Colophon-Setup.exe";
 
-/// The version CI built, like 0.1.42; a local build has none.
+/// The version CI built, like 0.2.42; a local build has none.
 fn current() -> Option<&'static str> {
     option_env!("COLOPHON_VERSION")
 }

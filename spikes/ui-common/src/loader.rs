@@ -173,6 +173,16 @@ impl CoverWindow {
         drop
     }
 
+    /// The library now holds `books`: new books at the end start empty.
+    pub fn resize(&mut self, books: usize) {
+        if books < self.slots.len() {
+            self.loaded -= self.slots[books..].iter().filter(|s| **s == Slot::Loaded).count();
+        }
+        self.slots.resize(books, Slot::Empty);
+        self.first = self.first.min(books.saturating_sub(1));
+        self.last = self.last.min(books.saturating_sub(1));
+    }
+
     /// The thumbnails were (re)made: ask again for what is missing.
     pub fn forget_requests(&mut self) {
         for slot in &mut self.slots {

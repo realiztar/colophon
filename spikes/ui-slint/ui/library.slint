@@ -2,7 +2,77 @@
 
 import { ListView } from "std-widgets.slint";
 import { Theme, Type, BookItem } from "theme.slint";
-import { Ribbon, RibbonLoader } from "widgets.slint";
+import { Ribbon, RibbonLoader, FilledButton, QuietButton } from "widgets.slint";
+
+// No books yet: how to bring them in, and where free ones are.
+export component EmptyLibrary inherits Rectangle {
+    in property <bool> importing;
+    callback import();
+    callback open-link(string);
+
+    VerticalLayout {
+        alignment: center;
+        padding: 32px;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            Ribbon {
+                width: 18px;
+                height: 54px;
+            }
+        }
+        Rectangle { height: 4px; }
+        Text {
+            text: @tr("Your library is empty");
+            font-family: Type.serif;
+            font-size: 34px;
+            color: Theme.text;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Add EPUB books from your computer, or drop them onto this window. Colophon keeps a copy, so they stay here even if you move the originals.");
+            font-size: 15px;
+            color: Theme.text-2;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 6px; }
+        HorizontalLayout {
+            alignment: center;
+            FilledButton {
+                height: 44px;
+                text: importing ? @tr("Adding…") : @tr("Add books");
+                enabled: !importing;
+                container: Theme.accent;
+                content: Theme.on-accent;
+                clicked => { import(); }
+            }
+        }
+        Rectangle { height: 14px; }
+        Text {
+            text: @tr("Looking for something to read? These libraries have thousands of free, legal books in the public domain:");
+            font-size: 13px;
+            color: Theme.text-3;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            QuietButton {
+                height: 36px;
+                text: "Standard Ebooks";
+                clicked => { open-link("https://standardebooks.org"); }
+            }
+            QuietButton {
+                height: 36px;
+                text: "Project Gutenberg";
+                clicked => { open-link("https://www.gutenberg.org"); }
+            }
+        }
+    }
+}
 
 component BookCell inherits Rectangle {
     in property <BookItem> book;
@@ -110,8 +180,13 @@ export component Library inherits Rectangle {
     in property <bool> loading;
     in property <int> selected: -1;
     in property <int> lifted: -1;
+    // The reader's own library (not the test one): books come and go.
+    in property <bool> can-import;
+    in property <bool> importing;
     in-out property <length> scroll <=> list.content-y;
     callback open(int, length, length, length, length);
+    callback import();
+    callback open-link(string);
 
     // Books on screen, for loading covers.
     out property <int> first-visible: max(0, floor(-list.content-y / pitch) * columns);
@@ -162,9 +237,27 @@ export component Library inherits Rectangle {
                 y: 0;
                 label: subtitle;
             }
+            if can-import && books.length > 0: VerticalLayout {
+                alignment: center;
+                FilledButton {
+                    text: importing ? @tr("Adding…") : @tr("Add books");
+                    enabled: !importing;
+                    container: Theme.raised;
+                    content: Theme.text;
+                    clicked => { import(); }
+                }
+            }
+        }
+
+        if books.length == 0 && can-import: EmptyLibrary {
+            vertical-stretch: 1;
+            importing: root.importing;
+            import => { root.import(); }
+            open-link(url) => { root.open-link(url); }
         }
 
         list := ListView {
+            visible: books.length > 0;
             for row in ceil(books.length / columns): Rectangle {
                 height: pitch;
                 for column in columns: BookCell {
