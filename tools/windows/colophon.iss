@@ -63,15 +63,15 @@ es.Open=Abrir Colophon
 en.Open=Open Colophon
 
 [Messages]
-es.WelcomeLabel2=Esto instala Colophon {#Version}, tu biblioteca y lector de libros digitales.%n%nEs una versión de prueba de la Fase 0.
-en.WelcomeLabel2=This installs Colophon {#Version}, your library and reader for ebooks.%n%nIt is a Phase 0 test build.
+es.WelcomeLabel2=Esto instala Colophon {#Version}, tu biblioteca y lector de libros digitales.%n%nEs una versión temprana.
+en.WelcomeLabel2=This installs Colophon {#Version}, your library and reader for ebooks.%n%nIt is an early version.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 ; The test build's books and notes stay out: people bring their own books.
-Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "books\*,LEEME.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "books\*,LEEME.txt,README.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
 ; What earlier test versions installed.

@@ -344,9 +344,13 @@ jobs:
             exit "$status"
           fi
       # Zip files keep no file modes: a tarball keeps the program runnable.
+      # The app's leaves the measurements' books out: people bring their own.
       - name: Tarball
         if: runner.os == 'Linux'
-        run: tar czf "out/${{ matrix.artifact }}.tar.gz" -C out "${{ matrix.artifact }}"
+        run: |
+          leave=()
+          if [[ "${{ matrix.package }}" == colophon ]]; then leave=(--exclude="${{ matrix.artifact }}/books"); fi
+          tar czf "out/${{ matrix.artifact }}.tar.gz" "${leave[@]}" -C out "${{ matrix.artifact }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

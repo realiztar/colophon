@@ -65,86 +65,53 @@ done
 
 case "$name" in
   reader)
-    cat > "$out/LEEME.txt" << 'TEXT'
-Colophon · prueba A (Fase 0)
+    cat > "$out/README.txt" << 'TEXT'
+Colophon · experiment A (Phase 0)
 
-Abrí colophon-spike-reader (en Windows, colophon-spike-reader.exe). Al
-empezar mide el motor con los libros de la carpeta books y muestra los
-resultados; después es un lector mínimo:
+Open colophon-spike-reader (on Windows, colophon-spike-reader.exe). It
+first measures the book engine with the books in the books folder and shows
+the results; then it is a small reader:
 
-- Tocá o hacé clic a la derecha para avanzar, a la izquierda para volver y
-  en el centro para el menú (tamaño, tema, guiones, justificado).
-- Flechas o barra espaciadora: pasar páginas. Escape: volver a los
-  resultados. + y -: tamaño de letra. T: tema. H: guiones. J: justificado.
-  B: otro libro. G: medir Vello en la GPU. R: repetir la medición.
-- Arrastrá cualquier EPUB sin DRM a la ventana para abrirlo.
+- Click or tap on the right to go forward, on the left to go back, and in
+  the middle for the menu (size, theme, hyphenation, justified text).
+- Arrows or the space bar turn pages. Escape: back to the results. + and -:
+  text size. T: theme. H: hyphenation. J: justified text. B: another book.
+  G: measure Vello on the GPU. R: measure again.
+- Drop any DRM-free EPUB on the window to open it.
 
-Los libros incluidos son de dominio público (Standard Ebooks y Project
-Gutenberg). La ventana de consola muestra el registro: si algo falla,
-copiá lo que dice.
+The books included are in the public domain (Standard Ebooks and Project
+Gutenberg). The console window shows the log: if something fails, copy
+what it says.
 TEXT
     ;;
-  ui-slint | ui-dioxus)
-    if [[ "$name" == ui-slint ]]; then
-      framework="Slint" other="Dioxus Native" other_exe="colophon-spike-dioxus"
-      log="En Windows el registro queda en colophon.log, al lado del programa;
-en Linux sale en la terminal. Si algo falla, mandame ese archivo."
-      shelf="
-- 3D (prueba D): los primeros 12, 30 o 100 libros como libros de tapa dura.
-  Pasá el puntero por encima: se inclinan y el de abajo del puntero se
-  levanta. Hacé clic en uno para abrirlo; los que tienen texto siguen al
-  lector, que crece desde el libro y al volver se achica hasta él. Arriba
-  a la derecha: cuadros por segundo y memoria de video.
-  Necesita una placa de video con Direct3D 12 (Windows) o Vulkan (Linux).
-  Si el 3D va lento, o con «Reducir movimiento» o el ahorro de batería,
-  los libros quedan planos, con sombras; el subtítulo dice por qué. En
-  Ajustes, «Libros en 3D»: Automático, En 3D o Planos.
-- Página que se curva (prueba D): en Ajustes, animación de página
-  «Curvar». La hoja se enrolla como papel al pasarla."
-    else
-      framework="Dioxus Native" other="Slint" other_exe="colophon"
-      log="La ventana de consola muestra el registro: si algo falla, copiá lo
-que dice."
-      shelf=""
-    fi
-    cat > "$out/LEEME.txt" << TEXT
-Colophon · prueba B (Fase 0): la app de prueba hecha con $framework.
-La otra, $other_exe, es la misma app hecha con $other,
-para comparar los dos frameworks.
+  ui-slint)
+    cat > "$out/README.txt" << 'TEXT'
+Colophon, your library and reader for ebooks.
 
-Abrí $package (en Windows, $package.exe):
+Open colophon (on Windows, colophon.exe). Add your own DRM-free books with
+"Add books" or by dropping them on the window: EPUB, PDF, comics (CBZ, CBR,
+CB7, CBT), MOBI and AZW3 without DRM, FB2, DOCX, ODT, RTF, Markdown, HTML,
+plain text, and audiobooks (M4B, MP3, M4A, Ogg, FLAC).
 
-- Biblioteca: 500 portadas de prueba; las primeras son libros reales de
-  dominio público. Hacé clic en una para ver su ficha y en "Leer" para
-  abrirla.
-- Lector: clic a la derecha o a la izquierda (o flechas y barra
-  espaciadora) para pasar páginas, en el centro para mostrar u ocultar las
-  barras. Escape: volver.$shelf
-- Ajustes: nombre, idioma, modo claro u oscuro, colores del sistema o de la
-  portada, reducir movimiento, tema de lectura, animación de página y
-  tamaño de letra.
-- Resultados: "Medir rendimiento" (o F5) recorre la biblioteca, abre fichas
-  y pasa páginas (y en la app de Slint, también la página que se curva y
-  los libros en 3D y planos), y muestra fps, tiempos de cuadro y memoria.
-  Mientras mide, no toques nada.
-- Cambiá el ancho de la ventana para ver las tres disposiciones de
-  Material 3: compacta (barra abajo), media y expandida (riel al costado).
-  La variable COLOPHON_WINDOW=412x892 abre la ventana con ese tamaño.
+On Linux, reading aloud uses Speech Dispatcher: if there is no voice,
+install speech-dispatcher and espeak-ng.
 
-Los libros incluidos son de dominio público (Standard Ebooks y Project
-Gutenberg).
+The log goes to the terminal on Linux, and to colophon.log beside the
+program on Windows. If something fails, that file says why.
 
-$log
-
-En Windows:
-
-- La primera vez puede aparecer "Windows protegió su PC", porque el
-  programa todavía no está firmado. Tocá "Más información" y después
-  "Ejecutar de todas formas".
-- vcruntime140.dll, vcruntime140_1.dll y msvcp140.dll son de Microsoft (el
-  runtime de Visual C++): el programa los necesita al lado.
+Source, help and license: https://github.com/realiztar/colophon
 TEXT
     ;;
-  *) die "no LEEME.txt for $name" ;;
+  ui-dioxus)
+    cat > "$out/README.txt" << 'TEXT'
+Colophon · experiment B (Phase 0): the test app built with Dioxus Native,
+to compare with the same app built with Slint.
+
+Open colophon-spike-dioxus (on Windows, colophon-spike-dioxus.exe). The
+books included are in the public domain (Standard Ebooks and Project
+Gutenberg). The console window shows the log.
+TEXT
+    ;;
+  *) die "no README.txt for $name" ;;
 esac
 echo "$out: $(du -sh "$out" | cut -f1)"
