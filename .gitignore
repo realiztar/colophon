@@ -11,3 +11,5 @@
 *.apk
 *.aab
 *.keystore
+# Worktrees of parallel agents
+/.claude/worktrees/

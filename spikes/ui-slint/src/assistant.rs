@@ -32,6 +32,8 @@ struct Pending {
     question: String,
     /// The book's text, for a new conversation; `None` for a follow-up.
     context: Option<String>,
+    /// The context is a passage the reader selected, not the pages.
+    selection: bool,
 }
 
 #[derive(Default)]
@@ -156,12 +158,21 @@ fn confirm(app: &App, pending: Pending) {
         Provider::Anthropic => "Anthropic".to_string(),
         Provider::OpenAiCompatible { base_url } => base_url.clone(),
     };
-    a.set_confirm_what(describe(pending.task, &pending.question, spanish).into());
+    let what = match (pending.selection, pending.task, spanish) {
+        (true, Task::Translate, true) => "Traducir el pasaje que elegiste al español.".to_string(),
+        (true, Task::Translate, false) => "Translate the passage you selected into English.".to_string(),
+        (true, _, true) => "Explicar el pasaje que elegiste.".to_string(),
+        (true, _, false) => "Explain the passage you selected.".to_string(),
+        (false, task, _) => describe(task, &pending.question, spanish),
+    };
+    a.set_confirm_what(what.into());
     a.set_confirm_to(format!("{provider} · {}", config.model).into());
     match &pending.context {
         Some(context) => {
             let words = context.split_whitespace().count();
-            let size = match (pending.task.needs_book_so_far(), spanish) {
+            let size = match (pending.task.needs_book_so_far() && !pending.selection, spanish) {
+                _ if pending.selection && spanish => format!("Y las {words} palabras que elegiste:"),
+                _ if pending.selection => format!("And the {words} words you selected:"),
                 (true, true) => format!("Y {words} palabras del libro, hasta la página en la que estás:"),
                 (true, false) => format!("And {words} words of the book, up to the page you are on:"),
                 (false, true) => format!("Y las {words} palabras de estas páginas:"),
@@ -194,7 +205,9 @@ fn act(app: &App, task: Task, question: String) {
     // approved, and adds only what they typed: no second approval.
     let follow_up = task == Task::Ask && STATE.with(|s| s.borrow().conversation.is_some());
     if follow_up {
-        STATE.with(|s| s.borrow_mut().pending = Some(Pending { task, question, context: None }));
+        STATE.with(|s| {
+            s.borrow_mut().pending = Some(Pending { task, question, context: None, selection: false })
+        });
         send(app);
         return;
     }
@@ -223,9 +236,24 @@ fn act(app: &App, task: Task, question: String) {
                 app.global::<Assistant>().set_error(text.into());
                 return;
             }
-            confirm(&app, Pending { task, question, context: Some(context) });
+            confirm(&app, Pending { task, question, context: Some(context), selection: false });
         });
     });
+}
+
+/// Translates or explains a passage the reader selected: the assistant's
+/// panel opens, to approve what would be sent.
+pub fn act_on_passage(app: &App, translate: bool, passage: String) {
+    if passage.trim().is_empty() {
+        return;
+    }
+    app.set_reader_panel(4);
+    if config(app).is_none() {
+        app.global::<Assistant>().set_setup(true);
+        return;
+    }
+    let task = if translate { Task::Translate } else { Task::Explain };
+    confirm(app, Pending { task, question: String::new(), context: Some(passage), selection: true });
 }
 
 /// The reader approved: send, and stream the answer into the chat.
@@ -239,10 +267,24 @@ fn send(app: &App) {
     })
     .flatten()
     .unwrap_or_default();
-    let request = ai::task_prompt(pending.task, &pending.question, spanish);
-    let shown = match pending.task {
-        Task::Ask => pending.question.clone(),
-        task => describe(task, "", spanish),
+    let language = if spanish { "Spanish" } else { "English" };
+    let request = match (pending.selection, pending.task) {
+        (true, Task::Translate) => format!(
+            "Translate this passage into {language}. Keep its tone, and add nothing else. If it is a \
+             single word, give its meanings in this context."
+        ),
+        (true, _) => "Explain this passage for someone reading it now: hard or old words, references, \
+                      and context that is easy to miss. Be brief."
+            .to_string(),
+        (false, task) => ai::task_prompt(task, &pending.question, spanish),
+    };
+    let shown = match (pending.selection, pending.task) {
+        (true, Task::Translate) if spanish => "Traducir el pasaje elegido.".to_string(),
+        (true, Task::Translate) => "Translate the selected passage.".to_string(),
+        (true, _) if spanish => "Explicar el pasaje elegido.".to_string(),
+        (true, _) => "Explain the selected passage.".to_string(),
+        (false, Task::Ask) => pending.question.clone(),
+        (false, task) => describe(task, "", spanish),
     };
     let conversation = STATE.with(|s| {
         let mut s = s.borrow_mut();

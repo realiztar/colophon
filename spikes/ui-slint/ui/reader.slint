@@ -13,8 +13,9 @@ import { ChatLine, Assistant } from "assistant.slint";
 import {
     ContentsEntry, BookmarkEntry, SearchHit, ContentsPanel, SearchPanel, TextPanel, AssistantPanel, Leaf
 } from "reader-panels.slint";
+import { Marking, SelRect, MarkEntry, LookupEntry, SelectionLayer, MarkBar, NoteEditor, LookupSheet, Zoom, ImageViewer } from "marking.slint";
 
-export { ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf }
+export { ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom }
 
 // A button of the top card, with its name shown on hover.
 component Tool inherits Rectangle {
@@ -344,6 +345,16 @@ export component Reader inherits Rectangle {
     animate drag-x { duration: dragging || drag-ended ? 0ms : 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     property <length> press-x;
     property <length> press-y;
+    // Selecting text: a press held still (or a drag of the mouse) starts
+    // it, from where the press began; what follows moves its other end.
+    property <bool> selecting;
+    property <bool> press-touch;
+    property <bool> just-selected;
+    function fx(x: length) -> float { return (x - book-x) / book-width; }
+    function fy(y: length) -> float { return (y - room-top) / room-height; }
+    function on-page(x: length, y: length) -> bool {
+        return x >= book-x && x < book-x + book-width && y >= room-top && y < room-top + room-height;
+    }
     // How far a page travels to leave the window at the left.
     property <length> travel: book-x + book-width;
     property <bool> pulling-next: drag-x < 0 && has-next-page;
@@ -385,7 +396,15 @@ export component Reader inherits Rectangle {
                 press-x = self.mouse-x;
                 press-y = self.mouse-y;
                 drag-ended = false;
+                press-touch = event.touch-finger-id != 0;
+                just-selected = false;
+                hold.running = event.button == PointerEventButton.left && !turning && on-page(press-x, press-y);
+            } else if event.kind == PointerEventKind.up && selecting {
+                hold.running = false;
+                selecting = false;
+                just-selected = true;
             } else if event.kind == PointerEventKind.up && dragging {
+                hold.running = false;
                 dragging = false;
                 let threshold = max(40px, book-width * 0.12);
                 if drag-x < -threshold || drag-x > threshold {
@@ -412,6 +431,24 @@ export component Reader inherits Rectangle {
             if !self.pressed || turning {
                 return;
             }
+            let far = abs(self.mouse-x - press-x) > 8px || abs(self.mouse-y - press-y) > 8px;
+            if far {
+                hold.running = false;
+            }
+            if selecting {
+                Marking.select(fx(press-x), fy(press-y), fx(self.mouse-x), fy(self.mouse-y), press-touch);
+                return;
+            }
+            // The mouse selects by dragging over the text; a finger turns
+            // pages by dragging, and selects after holding still.
+            if !press-touch && !dragging && far && on-page(press-x, press-y) {
+                selecting = true;
+                Marking.select(fx(press-x), fy(press-y), fx(self.mouse-x), fy(self.mouse-y), false);
+                return;
+            }
+            if Marking.shown {
+                return;
+            }
             if !dragging && abs(self.mouse-x - press-x) > 10px && abs(self.mouse-x - press-x) > abs(self.mouse-y - press-y) {
                 dragging = true;
                 if panel != 0 && !desk {
@@ -423,6 +460,17 @@ export component Reader inherits Rectangle {
             }
         }
         clicked => {
+            hold.running = false;
+            // A click comes before the release: a selection that just
+            // ended stays.
+            if selecting || just-selected {
+                just-selected = false;
+                return;
+            }
+            if Marking.shown {
+                Marking.clear();
+                return;
+            }
             if drag-ended || abs(self.mouse-x - press-x) > 10px {
                 return;
             }
@@ -459,6 +507,19 @@ export component Reader inherits Rectangle {
                 turn-page(delta < 0 ? 1 : -1);
             }
             accept
+        }
+    }
+
+    // A press held still: the word under it is selected.
+    hold := Timer {
+        interval: 420ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if !dragging && !turning {
+                selecting = true;
+                Marking.select(fx(press-x), fy(press-y), fx(press-x), fy(press-y), true);
+            }
         }
     }
 
@@ -638,6 +699,11 @@ export component Reader inherits Rectangle {
             image-fit: fill;
         }
 
+        if !turning && !pulling-next && !pulling-back && (Marking.shown || selecting): SelectionLayer {
+            width: parent.width;
+            height: parent.height;
+        }
+
         // Two pages: the fold between them, soft.
         if spread && !flipping: Rectangle {
             x: parent.width / 2 - 24px;
@@ -736,6 +802,18 @@ export component Reader inherits Rectangle {
                 }
             }
         }
+    }
+
+    // What to do with the selection: over it, or under it near the top.
+    if Marking.shown && !selecting && !Marking.note-open && !Marking.lookup-open: MarkBar {
+        property <length> anchor-x: book-x + Marking.bar-x * book-width;
+        property <length> top-y: room-top + Marking.bar-top * room-height;
+        property <length> bottom-y: room-top + Marking.bar-bottom * room-height;
+        room: root.width - 16px;
+        x: clamp(anchor-x - self.width / 2, 8px, max(8px, root.width - self.width - 8px));
+        y: top-y - self.height - 30px >= inset-top + 8px
+            ? top-y - self.height - 30px
+            : min(bottom-y + 30px, root.height - inset-bottom - self.height - 8px);
     }
 
     // The top card: back, the book and its part, and the tools.
@@ -970,6 +1048,17 @@ export component Reader inherits Rectangle {
         new-chat => { Assistant.new-chat(); }
     }
 
+    if Marking.note-open: NoteEditor {
+        desk: root.desk;
+        inset-bottom: root.inset-bottom;
+        init => { self.focus-input(); }
+    }
+
+    if Marking.lookup-open: LookupSheet {
+        desk: root.desk;
+        inset-bottom: root.inset-bottom;
+    }
+
     // A note, opened from its mark: over the page, without leaving it.
     if note-shown: Rectangle {
         background: #00000026;
@@ -1029,4 +1118,7 @@ export component Reader inherits Rectangle {
             }
         }
     }
+
+    // A picture of the book, large.
+    ImageViewer { }
 }

@@ -22,6 +22,8 @@ mod secrets;
 // Android cannot bring books in yet (that is experiment E).
 #[cfg_attr(target_os = "android", allow(dead_code))]
 mod library;
+mod lookup;
+mod marks;
 
 pub use library::data_dir;
 #[cfg(not(target_os = "android"))]
@@ -141,6 +143,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     let data = library.as_ref().map_or(launch.cache.clone(), |l| l.dir().to_path_buf());
     home::load(&data);
     reading::load(&data);
+    marks::load(&data);
     // The test library keeps the defaults, for measurements that compare.
     // The test library keeps Spanish, for measurements that compare.
     let lang = match library {
@@ -251,6 +254,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     make_thumbnails(&app, thumbnails);
     connect(&app);
     reading::connect(&app);
+    marks::connect(&app);
     assistant::connect(&app);
     discover::connect(&app, launch.cache.join("discover"));
     curate::connect(&app, launch.cache.join("discover"));
@@ -367,6 +371,7 @@ fn connect(app: &App) {
         .flatten();
         let Some(app) = weak.upgrade() else { return };
         assistant::reset(&app);
+        marks::closed(&app);
         if let Some((book, key)) = book {
             let progress = app.get_reader_progress();
             // A group's reading goes to the group, not to the book's own
@@ -873,6 +878,7 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
         }
     });
     reading::opened(app, &key);
+    marks::opened(app, &key);
     assistant::reset(app);
     home::started(&key, group.is_none());
     if group.is_none() {
@@ -993,6 +999,7 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     show_ahead(app, [None, None]);
     home::turned(event.place.clone());
     reading::page_arrived(app, &event);
+    marks::page_changed(app);
     let image = Image::from_rgba8_premultiplied(buffer.clone());
     if event.forward.is_some() && event.forward == echo {
         // The turn showed this page already: no second turn. (Several

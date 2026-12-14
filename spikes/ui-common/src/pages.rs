@@ -11,7 +11,7 @@ use anyrender_skia::SkiaImageRenderer;
 use blitz_dom::FontContext;
 use colophon_epub::cfi::dom::{generate, resolve};
 use colophon_epub::cfi::{Cfi, CfiPath, Offset, Step};
-use colophon_layout::{Chapter, Error, Settings, Theme};
+use colophon_layout::{Chapter, Error, Highlight, Settings, TextPos, Theme};
 use colophon_theme::ReadingTheme;
 
 /// A painted page: RGBA, premultiplied (the page is opaque, so it is the
@@ -51,6 +51,42 @@ pub struct BookPages {
     /// Characters of each document's text, measured while the reader reads,
     /// for the time left.
     chars: Vec<Option<usize>>,
+    /// The reader's highlights in this book, painted on the pages.
+    marks: Vec<Mark>,
+}
+
+/// A highlight of the reader's, as the pages paint it: from one place of a
+/// document to another, each an EPUB CFI as [`Place`] has.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    pub id: u64,
+    pub document: usize,
+    pub start: String,
+    pub end: String,
+    pub color: [u8; 3],
+    pub underline: bool,
+}
+
+/// Text selected on the pages on screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Selected {
+    pub document: usize,
+    /// Where it starts and ends, as CFIs inside the document.
+    pub start: String,
+    pub end: String,
+    pub text: String,
+    /// Where it shows: x, y, width and height, fractions of the page image
+    /// (both pages in a spread).
+    pub rects: Vec<[f32; 4]>,
+}
+
+/// How a search matches.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SearchOptions {
+    /// Capitals and accents must match too.
+    pub exact: bool,
+    /// Only whole words: "art" does not find "party".
+    pub whole_word: bool,
 }
 
 /// What a tap on a page found.
@@ -64,6 +100,10 @@ pub enum Tapped {
     Note { text: String, document: usize, fragment: Option<String> },
     /// A page on the web.
     Web(String),
+    /// A highlight of the reader's, by its id.
+    Mark(u64),
+    /// A picture of the book: its path in the book.
+    Image(String),
 }
 
 /// How much text there is around the page on screen, in characters: to
@@ -162,13 +202,26 @@ pub fn fold(c: char) -> char {
     }
 }
 
-/// Text folded for search, with the byte where each folded char came
-/// from, and runs of white space made one.
+#[cfg(test)]
 fn folded(text: &str) -> (Vec<char>, Vec<usize>) {
+    folded_as(text, false)
+}
+
+/// Text folded for search (see [`fold`]), with the byte where each folded
+/// char came from, and runs of white space made one. `exact` keeps
+/// capitals and accents, and only makes white space one.
+fn folded_as(text: &str, exact: bool) -> (Vec<char>, Vec<usize>) {
     let mut chars = Vec::with_capacity(text.len());
     let mut origin = Vec::with_capacity(text.len());
     for (at, c) in text.char_indices() {
-        let c = fold(c);
+        let c = if exact {
+            match c {
+                c if c.is_whitespace() => ' ',
+                c => c,
+            }
+        } else {
+            fold(c)
+        };
         if c == ' ' && chars.last() == Some(&' ') {
             continue;
         }
@@ -179,11 +232,22 @@ fn folded(text: &str) -> (Vec<char>, Vec<usize>) {
 }
 
 /// Where `query` (folded) starts in `text` (folded), each time.
+#[cfg(test)]
 fn find_all(text: &[char], query: &[char]) -> Vec<usize> {
+    find_matches(text, query, false)
+}
+
+/// Where `query` starts in `text`, each time; with `whole_word`, only where
+/// no letter or digit touches it on either side.
+fn find_matches(text: &[char], query: &[char], whole_word: bool) -> Vec<usize> {
     if query.is_empty() || query.len() > text.len() {
         return Vec::new();
     }
-    (0..=text.len() - query.len()).filter(|&i| text[i..i + query.len()] == *query).collect()
+    let word = |i: usize| text.get(i).is_some_and(|c| c.is_alphanumeric());
+    (0..=text.len() - query.len())
+        .filter(|&i| text[i..i + query.len()] == *query)
+        .filter(|&i| !whole_word || (!(i > 0 && word(i - 1)) && !word(i + query.len())))
+        .collect()
 }
 
 /// A place in a book that survives new typography: the spine item, and a
@@ -221,6 +285,7 @@ impl BookPages {
             painted: Vec::new(),
             chars: vec![None; documents],
             sizes,
+            marks: Vec::new(),
         })
     }
 
@@ -355,15 +420,23 @@ impl BookPages {
     /// The matches of `query` in the whole book, at most `limit`, with
     /// some text around each.
     pub fn search(&self, query: &str, limit: usize) -> Vec<Hit> {
-        let (query, _) = folded(query.trim());
+        self.search_with(query, limit, SearchOptions::default())
+    }
+
+    /// The matches of `query` as [`search`](Self::search) finds them, matched
+    /// as `options` say.
+    pub fn search_with(&self, query: &str, limit: usize, options: SearchOptions) -> Vec<Hit> {
+        let (query, _) = folded_as(query.trim(), options.exact);
         let mut hits = Vec::new();
         if query.len() < 2 {
             return hits;
         }
         for document in 0..self.book.spine().len() {
             let Ok(text) = self.book.text(document) else { continue };
-            let (chars, origin) = folded(&text);
-            for (occurrence, start) in find_all(&chars, &query).into_iter().enumerate() {
+            let (chars, origin) = folded_as(&text, options.exact);
+            for (occurrence, start) in
+                find_matches(&chars, &query, options.whole_word).into_iter().enumerate()
+            {
                 let end = start + query.len();
                 let from = origin[start];
                 let to = origin.get(end).copied().unwrap_or(text.len());
@@ -394,12 +467,24 @@ impl BookPages {
         query: &str,
         fonts: &FontContext,
     ) -> Result<(), Error> {
+        self.go_to_hit_with(document, occurrence, query, SearchOptions::default(), fonts)
+    }
+
+    /// Opens the page with a match [`search_with`](Self::search_with) found.
+    pub fn go_to_hit_with(
+        &mut self,
+        document: usize,
+        occurrence: usize,
+        query: &str,
+        options: SearchOptions,
+        fonts: &FontContext,
+    ) -> Result<(), Error> {
         self.go_to(document, None, fonts)?;
-        let (query, _) = folded(query.trim());
+        let (query, _) = folded_as(query.trim(), options.exact);
         let mut seen = 0;
         for page in 0..self.chapter.pages().len() {
-            let (chars, _) = folded(&self.chapter.page_text(page));
-            seen += find_all(&chars, &query).len();
+            let (chars, _) = folded_as(&self.chapter.page_text(page), options.exact);
+            seen += find_matches(&chars, &query, options.whole_word).len();
             if seen > occurrence {
                 self.page = self.aligned(page);
                 return Ok(());
@@ -688,24 +773,30 @@ impl BookPages {
     /// Whether the page on screen may have links, so that a tap there asks
     /// [`tap`](Self::tap) before turning.
     pub fn has_links(&self) -> bool {
-        self.chapter.has_links(self.page) || (self.shown() > 1 && self.chapter.has_links(self.page + 1))
+        let here = |page: usize| {
+            self.chapter.has_links(page)
+                || self.chapter.has_images(page)
+                || !self.highlights(self.document, page).is_empty()
+        };
+        here(self.page) || (self.shown() > 1 && here(self.page + 1))
     }
 
     /// What is under a tap at (`x`, `y`), fractions of the page image (both
     /// pages in a spread).
     pub fn tap(&self, x: f32, y: f32) -> Tapped {
-        let (mut page, mut x) = (self.page, x);
-        if self.shown() > 1 || self.spread {
-            if x >= 0.5 {
-                page += 1;
-                x -= 0.5;
+        let (page, x, y) = self.on_page(x, y);
+        let Some(link) = self.chapter.link_at(page, x, y) else {
+            if let Some(id) = self.mark_at(page, x, y) {
+                return Tapped::Mark(id);
             }
-            x *= 2.0;
-        }
-        let s = &self.settings;
-        let width = s.page_width + s.margin_left + s.margin_right;
-        let height = s.page_height + s.margin_top + s.margin_bottom;
-        let Some(link) = self.chapter.link_at(page, x * width, y * height) else { return Tapped::Nothing };
+            if let Some(src) = self.chapter.image_at(page, x, y) {
+                let base = &self.book.spine()[self.document].path;
+                if let Some((path, _)) = colophon_epub::book::resolve_href(base, &src) {
+                    return Tapped::Image(path);
+                }
+            }
+            return Tapped::Nothing;
+        };
         let href = link.href.trim();
         if href.starts_with("https://") || href.starts_with("http://") {
             return Tapped::Web(href.to_string());
@@ -727,6 +818,133 @@ impl BookPages {
             return Tapped::Note { text, document, fragment };
         }
         Tapped::Place { document, fragment }
+    }
+
+    /// A point given in fractions of the page image as the page it is on
+    /// and CSS px on that page, margins included.
+    fn on_page(&self, x: f32, y: f32) -> (usize, f32, f32) {
+        let (mut page, mut x) = (self.page, x);
+        if self.shown() > 1 || self.spread {
+            if x >= 0.5 {
+                page += 1;
+                x -= 0.5;
+            }
+            x *= 2.0;
+        }
+        let (width, height) = self.page_css();
+        (page, x.clamp(0.0, 1.0) * width, y.clamp(0.0, 1.0) * height)
+    }
+
+    /// A page's size in CSS px, margins included.
+    fn page_css(&self) -> (f32, f32) {
+        let s = &self.settings;
+        (s.page_width + s.margin_left + s.margin_right, s.page_height + s.margin_top + s.margin_bottom)
+    }
+
+    /// The highlight under a point of `page` (CSS px), if any.
+    fn mark_at(&self, page: usize, x: f32, y: f32) -> Option<u64> {
+        let slop = 2.0;
+        self.marks.iter().filter(|m| m.document == self.document).find_map(|mark| {
+            let (start, end) = self.mark_range(&self.chapter, mark)?;
+            self.chapter
+                .range_rects(page, start, end)
+                .iter()
+                .any(|r| {
+                    x >= r.x - slop
+                        && x <= r.x + r.width + slop
+                        && y >= r.y - slop
+                        && y <= r.y + r.height + slop
+                })
+                .then_some(mark.id)
+        })
+    }
+
+    /// Where a highlight is in a laid-out document.
+    fn mark_range(&self, chapter: &Chapter, mark: &Mark) -> Option<(TextPos, TextPos)> {
+        let point = |cfi: &str| {
+            let cfi = cfi.parse::<Cfi>().ok()?;
+            let steps = cfi.path.segments.first()?;
+            let point = resolve(&chapter.cfi_dom(), steps, cfi.path.offset.as_ref()).ok()?;
+            chapter.text_pos(point)
+        };
+        Some((point(&mark.start)?, point(&mark.end)?))
+    }
+
+    /// The highlights to paint on `page` of `document`, if it is laid out.
+    fn highlights(&self, document: usize, page: usize) -> Vec<Highlight> {
+        let Some(chapter) = self.chapter_of(document) else { return Vec::new() };
+        self.marks
+            .iter()
+            .filter(|m| m.document == document)
+            .filter_map(|mark| {
+                let (start, end) = self.mark_range(chapter, mark)?;
+                let rects = chapter.range_rects(page, start, end);
+                (!rects.is_empty()).then_some(Highlight {
+                    rects,
+                    color: mark.color,
+                    underline: mark.underline,
+                })
+            })
+            .collect()
+    }
+
+    /// Replaces the highlights painted on the pages. The pages painted
+    /// ahead are painted again.
+    pub fn set_marks(&mut self, marks: Vec<Mark>) {
+        if marks != self.marks {
+            self.marks = marks;
+            self.painted.clear();
+        }
+    }
+
+    /// The text from one point of the pages on screen to another, both in
+    /// fractions of the page image; with `words`, whole words.
+    pub fn select(&self, from: (f32, f32), to: (f32, f32), words: bool) -> Option<Selected> {
+        let a = self.on_page(from.0, from.1);
+        let b = self.on_page(to.0, to.1);
+        let chapter = &self.chapter;
+        let (start, end) = if words {
+            let a = chapter.word_at(a.0, a.1, a.2).or_else(|| {
+                let p = chapter.text_at(a.0, a.1, a.2)?;
+                Some((p, p))
+            })?;
+            let b = chapter.word_at(b.0, b.1, b.2).unwrap_or(a);
+            let (start, _) = chapter.ordered(a.0, b.0);
+            let (_, end) = chapter.ordered(a.1, b.1);
+            (start, end)
+        } else {
+            chapter.ordered(chapter.text_at(a.0, a.1, a.2)?, chapter.text_at(b.0, b.1, b.2)?)
+        };
+        let text = chapter.range_text(start, end);
+        if text.trim().is_empty() {
+            return None;
+        }
+        let cfi = |pos: TextPos, end: bool| -> Option<String> {
+            let (steps, offset) = generate(&chapter.cfi_dom(), chapter.dom_point(pos, end)?).ok()?;
+            Some(Cfi::position(CfiPath::new(vec![steps], offset)).to_string())
+        };
+        let (width, height) = self.page_css();
+        let pages = self.shown().max(if self.spread { 2 } else { 1 });
+        let mut rects = Vec::new();
+        for side in 0..self.shown() {
+            for r in chapter.range_rects(self.page + side, start, end) {
+                let (x, w) = (r.x / width, r.width / width);
+                let (x, w) = if pages > 1 { (x / 2.0 + side as f32 * 0.5, w / 2.0) } else { (x, w) };
+                rects.push([x, r.y / height, w, r.height / height]);
+            }
+        }
+        Some(Selected {
+            document: self.document,
+            start: cfi(start, false)?,
+            end: cfi(end, true)?,
+            text,
+            rects,
+        })
+    }
+
+    /// A resource of the book (a picture, say) by its path in the book.
+    pub fn resource(&self, path: &str) -> Option<Vec<u8>> {
+        self.book.resource(path).ok()
     }
 
     /// The view a turn would show, if it is painted already: forward, or
@@ -779,6 +997,8 @@ impl BookPages {
         let start = Instant::now();
         let spread = self.spread;
         let background = self.settings.theme.background;
+        let left_marks = self.highlights(document, page);
+        let right_marks = if spread { self.highlights(document, page + 1) } else { Vec::new() };
         let chapter = if document == self.document {
             &mut self.chapter
         } else {
@@ -789,13 +1009,18 @@ impl BookPages {
         };
         let (width, height) = chapter.page_size_px();
         let mut rgba = Vec::new();
-        chapter.render_page(page.min(chapter.pages().len().saturating_sub(1)), &mut self.renderer, &mut rgba);
+        chapter.render_page_marked(
+            page.min(chapter.pages().len().saturating_sub(1)),
+            &mut self.renderer,
+            &mut rgba,
+            &left_marks,
+        );
         if !spread {
             return PageImage { width, height, rgba, paint: start.elapsed() };
         }
         let mut right = Vec::new();
         if page + 1 < chapter.pages().len() {
-            chapter.render_page(page + 1, &mut self.renderer, &mut right);
+            chapter.render_page_marked(page + 1, &mut self.renderer, &mut right, &right_marks);
         } else {
             let [r, g, b] = background;
             right = [r, g, b, 255].repeat(width as usize * height as usize);

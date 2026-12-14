@@ -34,6 +34,7 @@ log.workspace = true
 # The examples paint pages with Vello on the CPU.
 anyrender_vello_cpu = "0.20"
 png = "0.18"
+zip.workspace = true
 
 [lints]
 workspace = true

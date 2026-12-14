@@ -14,9 +14,11 @@ mod dom;
 pub mod hyphenate;
 mod net;
 pub mod paginate;
+mod selection;
 
 pub use chapter::{Chapter, Link, Timings};
 pub use dom::BlitzDom;
+pub use selection::{Highlight, PageRect, TextPos};
 
 /// Font context shared by every document of the app: system fonts are found
 /// once, and fonts embedded in a book are registered once for all its chapters.
@@ -86,6 +88,14 @@ pub struct Settings {
     /// Hyphenate Spanish and English text (see [`hyphenate`]).
     pub hyphenate: bool,
     pub theme: Theme,
+    /// First-line indent of paragraphs, in em; `None` keeps the book's.
+    pub indent: Option<f32>,
+    /// Space after each paragraph, in em; `None` keeps the book's.
+    pub paragraph_spacing: Option<f32>,
+    /// Extra space between letters, and between words, in em; 0 keeps the
+    /// book's.
+    pub letter_spacing: f32,
+    pub word_spacing: f32,
 }
 
 impl Default for Settings {
@@ -105,6 +115,10 @@ impl Default for Settings {
             justify: true,
             hyphenate: true,
             theme: Theme::PAPER,
+            indent: None,
+            paragraph_spacing: None,
+            letter_spacing: 0.0,
+            word_spacing: 0.0,
         }
     }
 }
@@ -145,6 +159,21 @@ impl Settings {
             css.push_str(&format!(
                 "body, p, li, div, span, blockquote {{ font-family: {family} !important; }}"
             ));
+        }
+        if let Some(indent) = self.indent {
+            css.push_str(&format!("p {{ text-indent: {indent}em !important; }}"));
+        }
+        if let Some(space) = self.paragraph_spacing {
+            css.push_str(&format!("p {{ margin-top: 0 !important; margin-bottom: {space}em !important; }}"));
+        }
+        if self.letter_spacing != 0.0 {
+            css.push_str(&format!(
+                "body, body * {{ letter-spacing: {}em !important; }}",
+                self.letter_spacing
+            ));
+        }
+        if self.word_spacing != 0.0 {
+            css.push_str(&format!("body, body * {{ word-spacing: {}em !important; }}", self.word_spacing));
         }
         if self.theme.override_colors {
             css.push_str(&format!(

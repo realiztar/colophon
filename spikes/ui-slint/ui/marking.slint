@@ -1,0 +1,818 @@
+// Selecting text on the page, and what the reader does with it: highlights
+// in five colors or a line under the words, notes, copying, looking words
+// up, and the list of everything marked in the book.
+
+import { Theme, Type } from "theme.slint";
+import { IconButton, Segmented } from "widgets.slint";
+import { Leaf } from "leaf.slint";
+
+// A rectangle over the page, in fractions of the page image.
+export struct SelRect {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+// A highlight, as the list shows it.
+export struct MarkEntry {
+    text: string,
+    note: string,
+    chapter: string,
+    // "42 %".
+    where: string,
+    color: color,
+    underline: bool,
+}
+
+// One result of looking a word up: where it comes from, and what it says.
+export struct LookupEntry {
+    source: string,
+    heading: string,
+    body: string,
+}
+
+export global Marking {
+    // The colors a highlight can take, in the order of the bar.
+    out property <[color]> colors: [#f4cc45, #98d47c, #86bdf0, #f3a0c4, #f5ae66];
+    // The text selected, or the highlight tapped, and where it is.
+    in-out property <[SelRect]> rects;
+    in-out property <string> text;
+    in-out property <bool> shown;
+    // The bar is for a highlight already kept, not a new selection.
+    in-out property <bool> editing;
+    in-out property <int> mark-color: -1;
+    in-out property <bool> mark-underline;
+    in-out property <bool> mark-has-note;
+    // Where the bar points: across, and the selection's top and bottom,
+    // in fractions of the page image.
+    in-out property <float> bar-x;
+    in-out property <float> bar-top;
+    in-out property <float> bar-bottom;
+    // The color and style new highlights take: the last ones used.
+    in-out property <int> last-color;
+    in-out property <bool> last-underline;
+    // The book's highlights, in the order of the book.
+    in property <[MarkEntry]> marks;
+    // The note being written.
+    in-out property <bool> note-open;
+    in-out property <string> note-quote;
+    in-out property <string> note-draft;
+    // Looking up the selection: the dictionary, Wikipedia, a translation.
+    in-out property <bool> lookup-open;
+    in-out property <int> lookup-tab;
+    in property <string> lookup-word;
+    in property <[LookupEntry]> lookup-results;
+    in property <bool> lookup-busy;
+    in property <string> lookup-empty;
+
+    callback select(float, float, float, float, bool);
+    callback clear();
+    callback mark(int, bool);
+    callback note();
+    callback save-note(string);
+    callback remove();
+    callback copied();
+    callback look-up(int);
+    callback search-text();
+    callback ask(int);
+    callback go-to(int);
+    callback remove-at(int);
+    callback export(int);
+}
+
+// Over the page: the selection, and the handles that move its ends.
+export component SelectionLayer inherits Rectangle {
+    in property <color> tint: Leaf.accent;
+    property <length> knob: 22px;
+
+    for r in Marking.rects: Rectangle {
+        x: r.x * root.width;
+        y: r.y * root.height;
+        width: r.w * root.width;
+        height: r.h * root.height;
+        background: tint.with-alpha(0.32);
+        visible: !Marking.editing;
+    }
+
+    // The handles: a drop at each end, which a finger or the pointer pulls.
+    if Marking.rects.length > 0 && !Marking.editing: Rectangle {
+        property <SelRect> first: Marking.rects[0];
+        x: first.x * root.width - knob / 2;
+        y: first.y * root.height - knob + 2px;
+        width: knob;
+        height: knob + first.h * root.height;
+        Rectangle {
+            x: (parent.width - 2px) / 2;
+            y: knob - 2px;
+            width: 2px;
+            height: parent.height - knob + 2px;
+            background: tint;
+        }
+        Rectangle {
+            y: 0;
+            width: knob;
+            height: knob;
+            border-radius: knob / 2;
+            background: tint;
+            drop-shadow-color: #00000040;
+            drop-shadow-blur: 4px;
+        }
+        start-touch := TouchArea {
+            mouse-cursor: MouseCursor.grab;
+            moved => {
+                let last = Marking.rects[Marking.rects.length - 1];
+                Marking.select(
+                    (self.x + self.mouse-x) / root.width, (self.y + self.mouse-y + knob) / root.height,
+                    last.x + last.w - 0.002, last.y + last.h / 2, false);
+            }
+        }
+    }
+    if Marking.rects.length > 0 && !Marking.editing: Rectangle {
+        property <SelRect> last: Marking.rects[Marking.rects.length - 1];
+        x: (last.x + last.w) * root.width - knob / 2;
+        y: last.y * root.height;
+        width: knob;
+        height: knob + last.h * root.height;
+        Rectangle {
+            x: (parent.width - 2px) / 2;
+            width: 2px;
+            height: parent.height - knob + 2px;
+            background: tint;
+        }
+        Rectangle {
+            y: parent.height - knob;
+            width: knob;
+            height: knob;
+            border-radius: knob / 2;
+            background: tint;
+            drop-shadow-color: #00000040;
+            drop-shadow-blur: 4px;
+        }
+        end-touch := TouchArea {
+            mouse-cursor: MouseCursor.grab;
+            moved => {
+                let first = Marking.rects[0];
+                Marking.select(
+                    first.x + 0.002, first.y + first.h / 2,
+                    (self.x + self.mouse-x) / root.width, (self.y + self.mouse-y - knob) / root.height, false);
+            }
+        }
+    }
+}
+
+// A round button of the bar.
+component BarButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: active ? Leaf.text.with-alpha(0.14) : touch.pressed ? Leaf.text.with-alpha(0.14) : touch.has-hover ? Leaf.text.with-alpha(0.07) : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Image {
+        source: icon;
+        width: 20px;
+        height: 20px;
+        colorize: Leaf.text;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+    if touch.has-hover: Rectangle {
+        y: -34px;
+        width: hint.preferred-width + 16px;
+        height: 26px;
+        border-radius: 13px;
+        background: Leaf.text;
+        hint := Text {
+            text: label;
+            color: Leaf.card;
+            font-size: 12px;
+            font-weight: 600;
+        }
+    }
+}
+
+// What to do with the selection, or with a highlight tapped: colors and the
+// line under the words first, then the note, copying, looking up, search
+// and the assistant.
+export component MarkBar inherits Rectangle {
+    // The row is too wide for the window: two rows.
+    in property <length> room;
+    property <bool> two-rows: room < 470px;
+    width: two-rows ? max(colors.preferred-width, tools.preferred-width) + 16px : colors.preferred-width + tools.preferred-width + 24px;
+    height: two-rows ? 104px : 56px;
+    border-radius: 28px;
+    background: Leaf.card;
+    border-width: 1px;
+    border-color: Leaf.line;
+    drop-shadow-color: #00000040;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+
+    // Taps on the bar stay on it.
+    TouchArea {}
+
+    // Copying goes through a text field: Slint's clipboard, on every system.
+    clip := TextInput {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        text: Marking.text;
+        read-only: true;
+    }
+
+    colors := HorizontalLayout {
+        x: 8px;
+        y: 8px;
+        height: 40px;
+        spacing: 2px;
+        for c[index] in Marking.colors: Rectangle {
+            property <bool> chosen: Marking.editing ? Marking.mark-color == index && !Marking.mark-underline : false;
+            width: 36px;
+            height: 40px;
+            accessible-role: button;
+            accessible-label: @tr("Highlight");
+            accessible-action-default => { Marking.mark(index, false); }
+            Rectangle {
+                width: chosen ? 28px : (swatch.has-hover ? 26px : 24px);
+                height: self.width;
+                border-radius: self.width / 2;
+                background: c;
+                border-width: chosen ? 3px : 1px;
+                border-color: chosen ? Leaf.text : #00000022;
+                animate width { duration: 120ms; }
+            }
+            swatch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { Marking.mark(index, false); }
+            }
+        }
+        BarButton {
+            icon: @image-url("icons/underline.svg");
+            label: @tr("Underline");
+            active: Marking.editing && Marking.mark-underline;
+            clicked => { Marking.mark(Marking.editing ? max(0, Marking.mark-color) : Marking.last-color, true); }
+        }
+    }
+
+    // A thin line between the colors and the tools, on one row.
+    if !two-rows: Rectangle {
+        x: colors.x + colors.preferred-width + 4px;
+        y: 14px;
+        width: 1px;
+        height: 28px;
+        background: Leaf.line;
+    }
+
+    tools := HorizontalLayout {
+        x: two-rows ? 8px : colors.x + colors.preferred-width + 12px;
+        y: two-rows ? 56px : 8px;
+        height: 40px;
+        spacing: 2px;
+        BarButton {
+            icon: @image-url("icons/note.svg");
+            label: Marking.mark-has-note ? @tr("Edit note") : @tr("Add a note");
+            active: Marking.editing && Marking.mark-has-note;
+            clicked => { Marking.note(); }
+        }
+        BarButton {
+            icon: @image-url("icons/copy.svg");
+            label: @tr("Copy");
+            clicked => {
+                clip.select-all();
+                clip.copy();
+                clip.clear-selection();
+                Marking.copied();
+            }
+        }
+        BarButton {
+            icon: @image-url("icons/dictionary.svg");
+            label: @tr("Look up");
+            clicked => { Marking.look-up(0); }
+        }
+        BarButton {
+            icon: @image-url("icons/translate.svg");
+            label: @tr("Translate");
+            clicked => { Marking.look-up(2); }
+        }
+        BarButton {
+            icon: @image-url("icons/search.svg");
+            label: @tr("Search the book");
+            clicked => { Marking.search-text(); }
+        }
+        if Marking.editing: BarButton {
+            icon: @image-url("icons/trash.svg");
+            label: @tr("Remove highlight");
+            clicked => { Marking.remove(); }
+        }
+    }
+}
+
+// A note on a passage: the words it is about, and the reader's own.
+export component NoteEditor inherits Rectangle {
+    in property <bool> desk;
+    in property <length> inset-bottom;
+    background: #00000030;
+
+    TouchArea {
+        clicked => { Marking.note-open = false; }
+    }
+
+    card := Rectangle {
+        width: min(root.width - 24px, 560px);
+        height: min(root.height - 48px, 420px);
+        x: (root.width - self.width) / 2;
+        y: desk ? (root.height - self.height) / 2 : root.height - self.height - inset-bottom - 12px;
+        border-radius: 24px;
+        background: Leaf.card;
+        border-width: 1px;
+        border-color: Leaf.line;
+        drop-shadow-color: #00000048;
+        drop-shadow-blur: 36px;
+        drop-shadow-offset-y: 14px;
+        TouchArea {}
+        VerticalLayout {
+            padding: 20px;
+            padding-top: 12px;
+            spacing: 10px;
+            HorizontalLayout {
+                Text {
+                    text: @tr("Note");
+                    font-family: Type.serif;
+                    font-size: 26px;
+                    color: Leaf.text;
+                    vertical-alignment: center;
+                }
+                IconButton {
+                    width: 44px;
+                    height: 44px;
+                    icon: @image-url("icons/close.svg");
+                    label: @tr("Close");
+                    tint: Leaf.text-2;
+                    clicked => { Marking.note-open = false; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    width: 3px;
+                    border-radius: 1.5px;
+                    background: Leaf.accent;
+                }
+                Text {
+                    text: Marking.note-quote;
+                    color: Leaf.text-2;
+                    font-family: "Literata";
+                    font-size: 14px;
+                    font-italic: true;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 64px;
+                }
+            }
+            Rectangle {
+                border-radius: 14px;
+                background: Leaf.raised;
+                border-width: input.has-focus ? 2px : 0;
+                border-color: Leaf.accent;
+                vertical-stretch: 1;
+                Text {
+                    x: 14px;
+                    y: 12px;
+                    text: @tr("Write what this passage makes you think");
+                    color: Leaf.text-3;
+                    font-size: 15px;
+                    visible: input.text == "";
+                }
+                scroller := Flickable {
+                    x: 14px;
+                    y: 12px;
+                    width: parent.width - 28px;
+                    height: parent.height - 24px;
+                    content-height: max(self.height, input.preferred-height);
+                    input := TextInput {
+                        width: scroller.width;
+                        height: max(scroller.height, self.preferred-height);
+                        text <=> Marking.note-draft;
+                        wrap: word-wrap;
+                        single-line: false;
+                        color: Leaf.text;
+                        font-size: 15px;
+                        selection-background-color: Leaf.accent.with-alpha(0.3);
+                        accessible-label: @tr("Note");
+                        cursor-position-changed(at) => {
+                            if at.y + 24px > scroller.height - scroller.content-y {
+                                scroller.content-y = scroller.height - at.y - 24px;
+                            } else if at.y < -scroller.content-y {
+                                scroller.content-y = -at.y;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                Rectangle {
+                    height: 40px;
+                    width: cancel-label.preferred-width + 32px;
+                    border-radius: 20px;
+                    border-width: 1px;
+                    border-color: Leaf.line;
+                    background: cancel-touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
+                    cancel-label := Text {
+                        text: @tr("Cancel");
+                        color: Leaf.text;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
+                    cancel-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Marking.note-open = false; }
+                    }
+                }
+                Rectangle {
+                    height: 40px;
+                    width: save-label.preferred-width + 32px;
+                    border-radius: 20px;
+                    background: save-touch.pressed ? Leaf.text.with-alpha(0.85) : Leaf.text;
+                    save-label := Text {
+                        text: @tr("Save");
+                        color: Leaf.card;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
+                    save-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Marking.save-note(Marking.note-draft); }
+                    }
+                }
+            }
+        }
+    }
+
+    public function focus-input() {
+        input.focus();
+    }
+}
+
+// The book's highlights and notes, for the contents panel.
+export component MarksList inherits VerticalLayout {
+    if Marking.marks.length == 0: VerticalLayout {
+        padding: 24px;
+        spacing: 8px;
+        alignment: start;
+        Text {
+            text: @tr("No highlights yet");
+            color: Leaf.text;
+            font-size: 16px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("Hold a word, or drag over the text with the mouse, to select it; then pick a color or add a note.");
+            color: Leaf.text-2;
+            font-size: 14px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+
+    if Marking.marks.length > 0: HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 16px;
+        padding-bottom: 6px;
+        spacing: 6px;
+        Text {
+            text: Marking.marks.length == 1 ? @tr("1 highlight") : @tr("{} highlights", Marking.marks.length);
+            color: Leaf.text-2;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        for format[index] in [@tr("Markdown"), @tr("JSON"), @tr("Text")]: Rectangle {
+            height: 30px;
+            width: format-label.preferred-width + 22px;
+            border-radius: 15px;
+            border-width: 1px;
+            border-color: Leaf.line;
+            horizontal-stretch: 0;
+            background: format-touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
+            accessible-role: button;
+            accessible-label: @tr("Export as {}", format);
+            accessible-action-default => { Marking.export(index); }
+            format-label := Text {
+                text: format;
+                color: Leaf.text;
+                font-size: 12px;
+                font-weight: 600;
+            }
+            format-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { Marking.export(index); }
+            }
+        }
+    }
+
+    if Marking.marks.length > 0: Flickable {
+        vertical-stretch: 1;
+        content-height: rows.preferred-height;
+        rows := VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: 16px;
+            spacing: 2px;
+            for mark[index] in Marking.marks: Rectangle {
+                height: body.preferred-height + 20px;
+                border-radius: 10px;
+                background: row-touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
+                row-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { Marking.go-to(index); }
+                }
+                Rectangle {
+                    x: 6px;
+                    y: 10px;
+                    width: 4px;
+                    height: parent.height - 20px;
+                    border-radius: 2px;
+                    background: mark.color;
+                }
+                body := VerticalLayout {
+                    x: 20px;
+                    y: 10px;
+                    width: parent.width - 20px - 48px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: mark.chapter;
+                            color: Leaf.text-3;
+                            font-size: 12px;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: mark.where;
+                            color: Leaf.text-3;
+                            font-size: 12px;
+                            horizontal-stretch: 0;
+                            horizontal-alignment: right;
+                        }
+                    }
+                    Text {
+                        text: mark.text;
+                        color: Leaf.text;
+                        font-family: "Literata";
+                        font-size: 14px;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 80px;
+                    }
+                    if mark.note != "": Text {
+                        text: mark.note;
+                        color: Leaf.text-2;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 60px;
+                    }
+                }
+                IconButton {
+                    x: parent.width - 46px;
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/trash.svg");
+                    label: @tr("Remove highlight");
+                    tint: Leaf.text-3;
+                    clicked => { Marking.remove-at(index); }
+                }
+            }
+        }
+    }
+}
+
+// Looking the selection up: a dictionary, Wikipedia, or a translation.
+export component LookupSheet inherits Rectangle {
+    in property <bool> desk;
+    in property <length> inset-bottom;
+    background: #00000030;
+
+    TouchArea {
+        clicked => { Marking.lookup-open = false; }
+    }
+
+    Rectangle {
+        width: min(root.width - 24px, 600px);
+        height: min(root.height - 48px, 560px);
+        x: (root.width - self.width) / 2;
+        y: desk ? (root.height - self.height) / 2 : root.height - self.height - inset-bottom - 12px;
+        border-radius: 24px;
+        background: Leaf.card;
+        border-width: 1px;
+        border-color: Leaf.line;
+        drop-shadow-color: #00000048;
+        drop-shadow-blur: 36px;
+        drop-shadow-offset-y: 14px;
+        clip: true;
+        TouchArea {}
+        VerticalLayout {
+            padding-top: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 8px;
+                height: 48px;
+                Text {
+                    text: Marking.lookup-word;
+                    font-family: Type.serif;
+                    font-size: 26px;
+                    color: Leaf.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                IconButton {
+                    icon: @image-url("icons/close.svg");
+                    label: @tr("Close");
+                    tint: Leaf.text-2;
+                    clicked => { Marking.lookup-open = false; }
+                }
+            }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                Segmented {
+                    options: [@tr("Dictionary"), @tr("Wikipedia"), @tr("Translate")];
+                    current: Marking.lookup-tab;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected(index) => { Marking.look-up(index); }
+                }
+            }
+            if Marking.lookup-busy: Text {
+                height: 48px;
+                text: @tr("Looking…");
+                color: Leaf.text-2;
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if !Marking.lookup-busy && Marking.lookup-results.length == 0: Text {
+                text: Marking.lookup-empty;
+                color: Leaf.text-2;
+                font-size: 14px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: top;
+                vertical-stretch: 1;
+            }
+            if !Marking.lookup-busy && Marking.lookup-results.length > 0: Flickable {
+                vertical-stretch: 1;
+                content-height: results.preferred-height;
+                results := VerticalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-bottom: 20px;
+                    spacing: 14px;
+                    for entry in Marking.lookup-results: VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: entry.source;
+                            color: Leaf.text-3;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                        if entry.heading != "": Text {
+                            text: entry.heading;
+                            color: Leaf.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: entry.body;
+                            color: Leaf.text;
+                            font-size: 15px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A picture of the book, shown large.
+export global Zoom {
+    in-out property <image> picture;
+    in-out property <bool> open;
+}
+
+// The picture tapped, over everything: fit to the window, larger with the
+// buttons, a double tap or the wheel, and moved by dragging.
+export component ImageViewer inherits Rectangle {
+    property <float> scale: 1;
+    property <float> ratio: Zoom.picture.height > 0 ? Zoom.picture.width / Zoom.picture.height : 1;
+    property <length> room-w: root.width - 32px;
+    property <length> room-h: root.height - 128px;
+    property <length> base-w: min(room-w, room-h * ratio);
+    property <length> base-h: base-w / ratio;
+
+    function zoom-to(level: float) {
+        scale = clamp(level, 1, 6);
+        view.content-x = min(0px, -(view.content-width - view.width) / 2);
+        view.content-y = min(0px, -(view.content-height - view.height) / 2);
+    }
+
+    background: #000000.with-alpha(0.92 * fade);
+    property <float> fade: Zoom.open ? 1 : 0;
+    animate fade { duration: 180ms; easing: ease-out; }
+    visible: fade > 0;
+
+    changed visible => {
+        if self.visible { scale = 1; keys.focus(); }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { Zoom.open = false; return accept; }
+            if event.text == "+" || event.text == "=" { zoom-to(scale * 1.5); return accept; }
+            if event.text == "-" { zoom-to(scale / 1.5); return accept; }
+            reject
+        }
+    }
+
+    TouchArea {
+        clicked => { if scale <= 1 { Zoom.open = false; } }
+    }
+
+    view := Flickable {
+        y: 56px;
+        height: root.height - 112px;
+        content-width: max(self.width, base-w * scale + 32px);
+        content-height: max(self.height, base-h * scale + 16px);
+        Image {
+            x: (parent.content-width - self.width) / 2;
+            y: (parent.content-height - self.height) / 2;
+            width: base-w * scale;
+            height: base-h * scale;
+            source: Zoom.picture;
+            image-fit: contain;
+            image-rendering: smooth;
+            opacity: fade;
+            TouchArea {
+                double-clicked => { zoom-to(scale > 1 ? 1 : 2.5); }
+                scroll-event(event) => {
+                    if event.modifiers.control || event.modifiers.meta {
+                        zoom-to(scale * (event.delta-y > 0 ? 1.2 : 1 / 1.2));
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        y: 8px;
+        height: 44px;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        opacity: fade;
+        Rectangle { horizontal-stretch: 1; }
+        IconButton {
+            icon: @image-url("icons/minus.svg");
+            label: @tr("Zoom out");
+            tint: #ffffff;
+            clicked => { zoom-to(scale / 1.5); }
+        }
+        Text {
+            text: round(scale * 100) + " %";
+            color: #ffffffcc;
+            font-size: 13px;
+            vertical-alignment: center;
+            min-width: 52px;
+            horizontal-alignment: center;
+        }
+        IconButton {
+            icon: @image-url("icons/plus.svg");
+            label: @tr("Zoom in");
+            tint: #ffffff;
+            clicked => { zoom-to(scale * 1.5); }
+        }
+        IconButton {
+            icon: @image-url("icons/close.svg");
+            label: @tr("Close");
+            tint: #ffffff;
+            clicked => { Zoom.open = false; }
+        }
+    }
+}

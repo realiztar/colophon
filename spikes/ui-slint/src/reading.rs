@@ -18,11 +18,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use colophon_spike_ui::pages::{Amounts, Contents, Hit, Place, Tapped};
+use colophon_spike_ui::pages::{Amounts, Contents, Hit, Place, SearchOptions, Tapped};
 use colophon_spike_ui::worker::{PageCommand, PageEvent, Target};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::ui::{App, BookmarkEntry, ContentsEntry, SearchHit};
+use crate::ui::{App, BookmarkEntry, ContentsEntry, Finder, SearchHit};
 use crate::with_state;
 use colophon_spike_ui::strings::Lang;
 
@@ -50,6 +50,8 @@ struct Reading {
     marked: Option<usize>,
     hits: Vec<Hit>,
     query: String,
+    /// How the hits were looked for.
+    options: SearchOptions,
     /// Where each top-level part starts, and its name.
     parts: Vec<(f32, String)>,
     /// Where the reader was before a jump, and the turns since.
@@ -465,7 +467,7 @@ pub fn seek(app: &App, progress: f32) {
 }
 
 /// Goes elsewhere in the book, and keeps the way back to here.
-fn jump(app: &App, target: Target) {
+pub(crate) fn jump(app: &App, target: Target) {
     let kept = READING.with(|r| {
         let mut r = r.borrow_mut();
         let here = r.place.clone()?;
@@ -484,6 +486,19 @@ fn jump(app: &App, target: Target) {
         app.set_reader_jump_shown(true);
     }
     go(target);
+}
+
+/// The open book's key, and the part and share of the book on screen.
+pub(crate) fn here() -> Option<(String, String, f32)> {
+    READING.with(|r| {
+        let r = r.borrow();
+        Some((r.key.clone()?, r.chapter.clone(), r.progress))
+    })
+}
+
+/// The name of document `document`'s part, from the contents.
+pub(crate) fn chapter_of(document: usize) -> String {
+    READING.with(|r| r.borrow().chapter_of(document))
 }
 
 /// Back to where the reader was before the last jump.
@@ -519,6 +534,8 @@ pub fn tapped(app: &App, x: f32, y: f32, side: i32) {
                 app.set_reader_note_shown(true);
             }
             Tapped::Web(url) => crate::open_link(&url),
+            Tapped::Mark(id) => crate::marks::tapped(&app, id, x, y, side),
+            Tapped::Image(path) => crate::marks::show_image(&app, &path),
         });
     });
 }
@@ -563,8 +580,10 @@ pub fn search(app: &App, query: &str) {
         return;
     }
     app.set_reader_searching(true);
+    let finder = app.global::<Finder>();
+    let options = SearchOptions { exact: finder.get_exact(), whole_word: finder.get_whole_word() };
     let (reply, answer) = channel();
-    with_state(|s| s.pages.send(PageCommand::Search { query: query.clone(), reply }));
+    with_state(|s| s.pages.send(PageCommand::Search { query: query.clone(), options, reply }));
     let weak = app.as_weak();
     std::thread::spawn(move || {
         let hits = answer.recv().unwrap_or_default();
@@ -582,6 +601,7 @@ pub fn search(app: &App, query: &str) {
                     .collect::<Vec<_>>();
                 r.hits = hits;
                 r.query = query.clone();
+                r.options = options;
                 entries
             });
             app.set_reader_hits(ModelRc::new(VecModel::from(entries)));
@@ -595,7 +615,12 @@ pub fn go_to_hit(app: &App, index: usize) {
     let target = READING.with(|r| {
         let r = r.borrow();
         let hit = r.hits.get(index)?;
-        Some(Target::Hit { document: hit.document, occurrence: hit.occurrence, query: r.query.clone() })
+        Some(Target::Hit {
+            document: hit.document,
+            occurrence: hit.occurrence,
+            query: r.query.clone(),
+            options: r.options,
+        })
     });
     if let Some(target) = target {
         jump(app, target);

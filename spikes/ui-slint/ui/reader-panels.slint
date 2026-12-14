@@ -7,21 +7,9 @@ import { IconButton, Segmented, Switch } from "widgets.slint";
 import { Swatch } from "settings.slint";
 import { ChatLine } from "assistant.slint";
 
-// The reader's colors, from the reading theme: the panels and bars take
-// the page's paper and ink, so a sepia page gets sepia panels.
-export global Leaf {
-    in-out property <color> paper: #f6f2ea;
-    in-out property <color> ink: #1f1c17;
-    in-out property <bool> dark;
-    out property <color> card: dark ? paper.mix(#ffffff, 0.9) : paper.mix(#ffffff, 0.42);
-    out property <color> raised: dark ? paper.mix(#ffffff, 0.82) : paper.mix(ink, 0.92);
-    out property <color> line: ink.with-alpha(0.1);
-    out property <color> text: ink;
-    out property <color> text-2: ink.with-alpha(0.68);
-    out property <color> text-3: ink.with-alpha(0.48);
-    out property <color> accent: Theme.ribbon;
-    out property <color> on-accent: #1a1408;
-}
+export { Leaf } from "leaf.slint";
+import { Leaf, Finder } from "leaf.slint";
+import { Marking, MarksList } from "marking.slint";
 
 export struct ContentsEntry {
     label: string,
@@ -109,14 +97,14 @@ export component ContentsPanel inherits Panel {
     callback go-to-bookmark(int);
     callback remove-bookmark(int);
 
-    title: section == 0 ? @tr("Contents") : @tr("Bookmarks");
+    title: section == 0 ? @tr("Contents") : section == 1 ? @tr("Bookmarks") : @tr("Highlights");
 
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
         padding-bottom: 8px;
         Segmented {
-            options: [@tr("Contents"), @tr("Bookmarks")];
+            options: [@tr("Contents"), @tr("Bookmarks"), @tr("Highlights")];
             current <=> root.section;
             ink: Leaf.text;
             ground: Leaf.card;
@@ -235,6 +223,38 @@ export component ContentsPanel inherits Panel {
             }
         }
     }
+
+    if section == 2: MarksList {
+        vertical-stretch: 1;
+    }
+}
+
+// A choice that is on or off, as a small pill.
+component OptionChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback toggled;
+
+    height: 32px;
+    width: words.preferred-width + 28px;
+    border-radius: 16px;
+    background: on ? Leaf.accent.with-alpha(0.22) : touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
+    border-width: 1px;
+    border-color: on ? Leaf.accent : Leaf.line;
+    accessible-role: checkbox;
+    accessible-checked: on;
+    accessible-label: label;
+    accessible-action-default => { toggled(); }
+
+    words := Text {
+        text: label;
+        color: on ? Leaf.text : Leaf.text-2;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        clicked => { root.toggled(); }
+    }
 }
 
 // Words to find in the whole book.
@@ -243,7 +263,6 @@ export component SearchPanel inherits Panel {
     in property <bool> searching;
     // The query the hits answer.
     in property <string> searched;
-    in-out property <string> query <=> input.text;
     callback search(string);
     callback go-to-hit(int);
 
@@ -282,6 +301,7 @@ export component SearchPanel inherits Panel {
             input := TextInput {
                 x: 44px;
                 width: parent.width - 60px;
+                text <=> Finder.query;
                 single-line: true;
                 color: Leaf.text;
                 font-size: 15px;
@@ -289,6 +309,30 @@ export component SearchPanel inherits Panel {
                 selection-background-color: Leaf.accent.with-alpha(0.3);
                 accessible-label: @tr("Search");
                 accepted => { search(self.text); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 4px;
+        spacing: 8px;
+        alignment: start;
+        OptionChip {
+            label: @tr("Match case");
+            on: Finder.exact;
+            toggled => {
+                Finder.exact = !Finder.exact;
+                if input.text != "" { search(input.text); }
+            }
+        }
+        OptionChip {
+            label: @tr("Whole words");
+            on: Finder.whole-word;
+            toggled => {
+                Finder.whole-word = !Finder.whole-word;
+                if input.text != "" { search(input.text); }
             }
         }
     }

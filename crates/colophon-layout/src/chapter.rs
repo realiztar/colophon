@@ -23,13 +23,14 @@ use crate::dom::BlitzDom;
 use crate::hyphenate::{Hyphenation, Language, SHY};
 use crate::net::{EpubNetProvider, url_for};
 use crate::paginate::{self, Atom, Page, Rules};
+use crate::selection::Highlight;
 use crate::{Error, Settings};
 
 /// What produced an atom: a line of an inline formatting context, or a box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct AtomSource {
-    node: NodeId,
-    line: Option<usize>,
+pub(crate) struct AtomSource {
+    pub(crate) node: NodeId,
+    pub(crate) line: Option<usize>,
 }
 
 /// Time spent in each phase of [`Chapter::layout`].
@@ -58,16 +59,16 @@ pub struct Link {
 
 /// A content document laid out in pages.
 pub struct Chapter {
-    doc: HtmlDocument,
-    pages: Vec<Page>,
-    atoms: Vec<Atom>,
-    sources: Vec<AtomSource>,
+    pub(crate) doc: HtmlDocument,
+    pub(crate) pages: Vec<Page>,
+    pub(crate) atoms: Vec<Atom>,
+    pub(crate) sources: Vec<AtomSource>,
     /// Atom of each line (inline formatting context, line index) that has one.
-    line_atoms: HashMap<(NodeId, usize), usize>,
+    pub(crate) line_atoms: HashMap<(NodeId, usize), usize>,
     /// Atom of each element drawn as one box (images, rules).
-    box_atoms: HashMap<NodeId, usize>,
-    hyphenation: Hyphenation,
-    settings: Settings,
+    pub(crate) box_atoms: HashMap<NodeId, usize>,
+    pub(crate) hyphenation: Hyphenation,
+    pub(crate) settings: Settings,
     timings: Timings,
 }
 
@@ -192,6 +193,18 @@ impl Chapter {
     /// Paints page `index` (margins included) with `renderer`, which must be
     /// [`page_size_px`](Self::page_size_px) large, into `buffer` as RGBA8.
     pub fn render_page<R: ImageRenderer>(&mut self, index: usize, renderer: &mut R, buffer: &mut Vec<u8>) {
+        self.render_page_marked(index, renderer, buffer, &[]);
+    }
+
+    /// Paints page `index` as [`render_page`](Self::render_page) does, with
+    /// the reader's highlights over the text.
+    pub fn render_page_marked<R: ImageRenderer>(
+        &mut self,
+        index: usize,
+        renderer: &mut R,
+        buffer: &mut Vec<u8>,
+        marks: &[Highlight],
+    ) {
         let page = self.pages[index];
         let s = self.settings.clone();
         let (width, height) = self.page_size_px();
@@ -200,7 +213,8 @@ impl Chapter {
         let top = (f64::from(s.margin_top) * scale).round();
         // Only what belongs to this page: not the partial lines above or below.
         let clip = Rect::new(0.0, top, f64::from(width), top + f64::from(page.bottom - page.top) * scale);
-        let [r, g, b] = s.theme.background;
+        let background_rgb = s.theme.background;
+        let [r, g, b] = background_rgb;
         let background = Color::from_rgb8(r, g, b);
 
         // Lines on this page broken at a soft hyphen.
@@ -224,6 +238,7 @@ impl Chapter {
                 let origin = Affine::translate((left, top - f64::from(page.top) * scale));
                 paint_hyphens(scene, doc, &lines, origin, scale);
                 scene.pop_layer();
+                crate::selection::paint_highlights(scene, marks, background_rgb, scale);
             },
             buffer,
         );
@@ -570,7 +585,7 @@ fn text_color(doc: &BaseDocument, node: NodeId) -> Color {
 }
 
 /// Document position of the top of an inline formatting context's layout.
-fn inline_origin(node: &Node, inline: &blitz_dom::node::TextLayout) -> f32 {
+pub(crate) fn inline_origin(node: &Node, inline: &blitz_dom::node::TextLayout) -> f32 {
     let layout = node.final_layout();
     node.absolute_position(0.0, 0.0).y
         + layout.border.top
@@ -637,7 +652,7 @@ fn first_text_in(doc: &BaseDocument, node: NodeId) -> Option<NodeId> {
 /// The inline formatting context containing `node`: found through the layout
 /// tree, as inline content mixed with blocks lives in anonymous blocks that are
 /// not DOM ancestors.
-fn inline_root_of(doc: &BaseDocument, node: NodeId) -> Option<NodeId> {
+pub(crate) fn inline_root_of(doc: &BaseDocument, node: NodeId) -> Option<NodeId> {
     doc.get_node(node)?.inline_root_ancestor().map(|n| n.id)
 }
 
@@ -650,7 +665,7 @@ const HEADINGS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
 /// scene break must show on one of the pages it falls between).
 const WHOLE: &[&str] = &["img", "svg", "video", "canvas", "iframe", "object", "embed", "audio", "hr"];
 
-fn local_name(node: &Node) -> Option<&str> {
+pub(crate) fn local_name(node: &Node) -> Option<&str> {
     node.element_data().map(|e| &*e.name.local)
 }
 

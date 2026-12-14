@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 use colophon_layout::Settings;
 
-use crate::pages::{Amounts, BookPages, Contents, Hit, PageImage, Place, Tapped};
+use crate::pages::{
+    Amounts, BookPages, Contents, Hit, Mark, PageImage, Place, SearchOptions, Selected, Tapped,
+};
 
 #[derive(Debug)]
 pub enum PageCommand {
@@ -30,10 +32,26 @@ pub enum PageCommand {
     Spread(bool),
     /// The bookmarks of the open book, to say which shows.
     Marks(Vec<Place>),
+    /// The reader's highlights, painted on the pages.
+    Highlights(Vec<Mark>),
     /// Matches of a query in the book, sent back.
     Search {
         query: String,
+        options: SearchOptions,
         reply: Sender<Vec<Hit>>,
+    },
+    /// The text between two points of the pages on screen (fractions of
+    /// the page image), whole words or not: sent back, without painting.
+    Select {
+        from: (f32, f32),
+        to: (f32, f32),
+        words: bool,
+        reply: Sender<Option<Selected>>,
+    },
+    /// A resource of the book by its path (a picture to zoom): sent back.
+    Resource {
+        path: String,
+        reply: Sender<Option<Vec<u8>>>,
     },
     /// The text of the pages on screen, or with `so_far`, of the book up
     /// to them (at most `limit` bytes): sent back, without painting.
@@ -63,7 +81,7 @@ pub enum Target {
     /// A place saved before, a bookmark.
     Place(Place),
     /// A match of a search.
-    Hit { document: usize, occurrence: usize, query: String },
+    Hit { document: usize, occurrence: usize, query: String, options: SearchOptions },
 }
 
 #[derive(Debug, Clone)]
@@ -192,7 +210,11 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
         while let Some(command) = next.take() {
             paint |= !matches!(
                 command,
-                PageCommand::Text { .. } | PageCommand::Search { .. } | PageCommand::Tap { .. }
+                PageCommand::Text { .. }
+                    | PageCommand::Search { .. }
+                    | PageCommand::Tap { .. }
+                    | PageCommand::Select { .. }
+                    | PageCommand::Resource { .. }
             );
             match command {
                 PageCommand::Open { path, settings, at, spread } => match match &at {
@@ -231,8 +253,8 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                             }
                             Target::Progress(progress) => pages.go_to_progress(*progress, &fonts),
                             Target::Place(place) => pages.go_to_place(place, &fonts),
-                            Target::Hit { document, occurrence, query } => {
-                                pages.go_to_hit(*document, *occurrence, query, &fonts)
+                            Target::Hit { document, occurrence, query, options } => {
+                                pages.go_to_hit_with(*document, *occurrence, query, *options, &fonts)
                             }
                         };
                         if let Err(e) = went {
@@ -248,9 +270,23 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                     }
                 }
                 PageCommand::Marks(places) => marks = places,
-                PageCommand::Search { query, reply } => {
-                    let hits = book.as_ref().map(|pages| pages.search(&query, 300)).unwrap_or_default();
+                PageCommand::Highlights(highlights) => {
+                    if let Some(pages) = &mut book {
+                        pages.set_marks(highlights);
+                    }
+                }
+                PageCommand::Search { query, options, reply } => {
+                    let hits = book
+                        .as_ref()
+                        .map(|pages| pages.search_with(&query, 300, options))
+                        .unwrap_or_default();
                     let _ = reply.send(hits);
+                }
+                PageCommand::Select { from, to, words, reply } => {
+                    let _ = reply.send(book.as_ref().and_then(|pages| pages.select(from, to, words)));
+                }
+                PageCommand::Resource { path, reply } => {
+                    let _ = reply.send(book.as_ref().and_then(|pages| pages.resource(&path)));
                 }
                 PageCommand::Text { so_far, limit, reply } => {
                     let text = match &book {

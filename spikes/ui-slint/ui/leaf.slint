@@ -1,0 +1,30 @@
+// The reader's palette, shared by the reader and its panels.
+
+import { Theme } from "theme.slint";
+
+// The reader's colors, from the reading theme: the panels and bars take
+// the page's paper and ink, so a sepia page gets sepia panels.
+export global Leaf {
+    in-out property <color> paper: #f6f2ea;
+    in-out property <color> ink: #1f1c17;
+    in-out property <bool> dark;
+    out property <color> card: dark ? paper.mix(#ffffff, 0.9) : paper.mix(#ffffff, 0.42);
+    out property <color> raised: dark ? paper.mix(#ffffff, 0.82) : paper.mix(ink, 0.92);
+    out property <color> line: ink.with-alpha(0.1);
+    out property <color> text: ink;
+    out property <color> text-2: ink.with-alpha(0.68);
+    out property <color> text-3: ink.with-alpha(0.48);
+    out property <color> accent: Theme.ribbon;
+    out property <color> on-accent: #1a1408;
+}
+
+// How the reader searches the book: the panel's chips set these, and the
+// search reads them.
+export global Finder {
+    // Capitals and accents must match too.
+    in-out property <bool> exact;
+    // Only whole words: "art" does not find "party".
+    in-out property <bool> whole-word;
+    // The words in the search field.
+    in-out property <string> query;
+}
