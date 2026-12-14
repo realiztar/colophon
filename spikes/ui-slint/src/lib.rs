@@ -22,11 +22,13 @@ mod listening;
 mod look;
 mod lookup;
 mod marks;
+mod ocr;
 mod organize;
 mod pdf;
 mod pictures;
 mod prefs;
 mod reading;
+mod recognized;
 mod secrets;
 mod tools;
 
@@ -149,6 +151,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     home::load(&data);
     reading::load(&data);
     marks::load(&data);
+    ocr::load(&data);
     listening::load(&data);
     look::load(&data);
     // The test library keeps the defaults, for measurements that compare.
@@ -265,6 +268,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     look::connect(&app);
     guide::connect(&app);
     pictures::connect(&app);
+    ocr::connect(&app);
     listen::connect(&app);
     listening::connect(&app);
     tools::connect(&app);

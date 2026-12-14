@@ -80,6 +80,15 @@ impl Text for PdfPages {
         };
         selection(&runs, size, from, to)
     }
+
+    /// A page with no text objects, or a scan with only a few words on it
+    /// (a library's stamp, say), has none to search: its text can be
+    /// recognized. A page that can't be read is left alone.
+    fn has_text(&self, index: usize) -> bool {
+        let Ok(runs) = self.0.text(index) else { return true };
+        let letters = runs.iter().flat_map(|r| r.text.chars()).any(|c| !c.is_whitespace());
+        letters && !self.0.is_scanned(index)
+    }
 }
 
 /// A rectangle in page points as fractions of the page.
@@ -164,6 +173,67 @@ mod tests {
         let (text, boxes) = selection(&runs, size, (55.0 / 200.0, 25.0 / 100.0), (65.0 / 200.0, 5.0 / 100.0));
         assert_eq!(text, "world\nsecond");
         assert_eq!(boxes.len(), 2);
+    }
+
+    /// A PDF made of `objects`, numbered from 1; the first is the catalog.
+    fn pdf(objects: &[Vec<u8>]) -> Pdf {
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n", i + 1).as_bytes());
+            out.extend(body);
+            out.extend(b"\nendobj\n");
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+        for offset in offsets {
+            out.extend(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        let size = objects.len() + 1;
+        out.extend(format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+        Pdf::from_bytes(out).unwrap()
+    }
+
+    fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
+        let mut out = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
+        out.extend(data);
+        out.extend(b"\nendstream");
+        out
+    }
+
+    #[test]
+    fn pages_without_text_can_be_recognized() {
+        let page = |contents: usize| {
+            format!("<< /Type /Page /Parent 2 0 R /Contents {contents} 0 R /Resources 11 0 R >>").into_bytes()
+        };
+        let scan = "q 612 0 0 792 0 0 cm /Im1 Do Q";
+        let objects = [
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 /MediaBox [0 0 612 792] >>".to_vec(),
+            page(7),
+            page(8),
+            page(9),
+            page(10),
+            // A scan; a scan with a library's stamp; a page of text; nothing.
+            stream("", scan.as_bytes()),
+            stream("", format!("{scan} BT /F1 9 Tf 20 20 Td (Digitized) Tj ET").as_bytes()),
+            stream(
+                "",
+                b"BT /F1 12 Tf 72 700 Td (Call me Ishmael. Some years ago, never mind how long.) Tj ET",
+            ),
+            stream("", b""),
+            b"<< /XObject << /Im1 12 0 R >> /Font << /F1 13 0 R >> >>".to_vec(),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8",
+                &[200, 40, 40, 200],
+            ),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        ];
+        let pages = PdfPages(pdf(&objects));
+        let text = pages.text().unwrap();
+        let has: Vec<bool> = (0..4).map(|i| text.has_text(i)).collect();
+        assert_eq!(has, [false, false, true, false]);
     }
 
     #[test]

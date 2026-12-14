@@ -3,7 +3,7 @@
 // its height, zoomed, two side by side, or all in one long strip.
 
 import { Theme, Type } from "theme.slint";
-import { IconButton, Segmented, Switch, Slider, FilledButton } from "widgets.slint";
+import { IconButton, Segmented, Switch, Slider, FilledButton, QuietButton } from "widgets.slint";
 import { Tools } from "leaf.slint";
 import { Marking } from "marking.slint";
 
@@ -85,7 +85,8 @@ export global Viewer {
 
     // Small pictures of every page, painted as they come.
     in property <[image]> thumbs;
-    // 0 none, 1 the settings, 2 the pages, 3 search (PDF).
+    // 0 none, 1 the settings, 2 the pages, 3 search (PDF), 4 highlights,
+    // 5 recognizing text.
     in-out property <int> sheet;
 
     // A search of a PDF's text.
@@ -137,6 +138,33 @@ export global Viewer {
     // 0 Markdown, 1 JSON, 2 text.
     callback export-notes(int);
 
+    // Recognizing the text of pages that are pictures (OCR). The page shown
+    // has no text: it can be recognized.
+    in property <bool> needs-text;
+    // The reading models are on this device; their size and credit, said
+    // before downloading them.
+    in property <bool> ocr-ready;
+    in property <string> ocr-size;
+    in property <string> ocr-credit;
+    // Downloading them: how far (0 to 1), and in megabytes.
+    in property <bool> ocr-downloading;
+    in property <float> ocr-fetched;
+    in property <string> ocr-fetched-text;
+    // Recognizing: how far (0 to 1), what, and whether every page.
+    in property <bool> ocr-busy;
+    in property <float> ocr-progress;
+    in property <string> ocr-status;
+    in property <bool> ocr-all;
+    // What went wrong last.
+    in property <string> ocr-error;
+    callback ocr-download();
+    // Stops the download.
+    callback ocr-cancel();
+    // Recognizes the page shown; every page without text; stops.
+    callback ocr-page();
+    callback ocr-every();
+    callback ocr-stop();
+
     // A PDF locked with a password: asked for before it opens.
     in-out property <bool> asking-password;
     in property <string> password-title;
@@ -177,6 +205,20 @@ component Row inherits HorizontalLayout {
         }
     }
     @children
+}
+
+// How far something has got, 0 to 1.
+component Progress inherits Rectangle {
+    in property <float> value;
+    height: 6px;
+    border-radius: 3px;
+    background: #ffffff1c;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(value, 0, 1);
+        border-radius: 3px;
+        background: Theme.ribbon;
+    }
 }
 
 export component Pictures inherits Rectangle {
@@ -536,6 +578,46 @@ export component Pictures inherits Rectangle {
         }
     }
 
+    // A page that is a picture with no text: its words can be recognized.
+    // While they are, how far it has got.
+    if Viewer.layout != 2 && Viewer.sheet == 0 && (Viewer.ocr-busy || (Viewer.needs-text && chrome)): Bar {
+        x: (root.width - self.width) / 2;
+        y: inset-top + 76px;
+        width: chip-row.preferred-width;
+        height: 40px;
+        border-radius: 20px;
+        accessible-role: button;
+        accessible-label: chip-text.text;
+        accessible-action-default => { Viewer.sheet = 5; }
+        chip-row := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 16px;
+            spacing: 8px;
+            Image {
+                y: (parent.height - self.height) / 2;
+                width: 20px;
+                height: 20px;
+                source: @image-url("icons/recognize.svg");
+                colorize: Theme.ribbon;
+            }
+            chip-text := Label {
+                text: Viewer.ocr-busy ? Viewer.ocr-status : @tr("Recognize text");
+                font-size: 14px;
+            }
+        }
+        if Viewer.ocr-busy: Rectangle {
+            x: 14px;
+            y: parent.height - 5px;
+            width: (parent.width - 28px) * clamp(Viewer.ocr-progress, 0, 1);
+            height: 2px;
+            background: Theme.ribbon;
+        }
+        TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { Viewer.sheet = 5; }
+        }
+    }
+
     // The sheets: settings, the pages, search.
     property <length> sheet-width: desk ? min(380px, root.width * 0.42) : root.width;
     property <length> sheet-height: desk ? root.height - inset-top - inset-bottom - 92px : min(root.height * 0.72, 560px);
@@ -621,6 +703,17 @@ export component Pictures inherits Rectangle {
                         label: @tr("Zoom in");
                         tint: #f2f0ec;
                         clicked => { zoom-to(Viewer.zoom * 1.25); }
+                    }
+                }
+                // Text for pages that have none (scans), recognized here.
+                if Viewer.pdf: Row {
+                    text: @tr("Recognize text");
+                    note: @tr("For pages that are pictures, like scans: their words, to search, select and highlight.");
+                    IconButton {
+                        icon: @image-url("icons/chevron-right.svg");
+                        label: @tr("Recognize text");
+                        tint: #f2f0ec;
+                        clicked => { Viewer.sheet = 5; }
                     }
                 }
             }
@@ -869,6 +962,145 @@ export component Pictures inherits Rectangle {
                     }
                     format-touch := TouchArea {
                         clicked => { Viewer.export-notes(f); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Recognizing text: asked before the models are downloaded, then the
+    // page shown or every page.
+    if Viewer.sheet == 5: Bar {
+        x: sheet-x;
+        y: sheet-y;
+        width: sheet-width;
+        height: sheet-height;
+        border-radius: desk ? 22px : 0;
+        TouchArea {}
+        Flickable {
+            content-height: ocr-column.preferred-height;
+            ocr-column := VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                alignment: start;
+                Label { text: @tr("Recognize text"); font-family: Type.serif; font-size: 24px; height: 36px; }
+
+                // The first time: what it is, and asking before the download.
+                if !Viewer.ocr-ready && !Viewer.ocr-downloading: VerticalLayout {
+                    spacing: 12px;
+                    Label {
+                        text: @tr("Pages that are pictures, like scans, have no text to search, select or highlight. Colophon can read their words here, on this device.");
+                        wrap: word-wrap;
+                    }
+                    Label {
+                        text: @tr("First it needs its reading models: {}, downloaded once from the ocrs project and kept on this device. Nothing is sent.", Viewer.ocr-size);
+                        wrap: word-wrap;
+                    }
+                    Label {
+                        text: @tr("It reads Latin letters without accents: letters like á or ñ come out plain or as a question mark (canción may read cancion or canci?n), and search finds the word either way. Other alphabets aren't read.");
+                        wrap: word-wrap;
+                    }
+                    Label {
+                        text: Viewer.ocr-credit;
+                        font-size: 12px;
+                        color: #f2f0ec99;
+                        wrap: word-wrap;
+                    }
+                    if Viewer.ocr-error != "": Label {
+                        text: Viewer.ocr-error;
+                        color: #f28b82;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        QuietButton {
+                            text: @tr("Not now");
+                            content: #f2f0ec;
+                            clicked => { Viewer.sheet = 0; }
+                        }
+                        FilledButton {
+                            text: @tr("Download");
+                            height: 44px;
+                            container: Theme.ribbon;
+                            content: #1a1408;
+                            clicked => { Viewer.ocr-download(); }
+                        }
+                    }
+                }
+
+                if Viewer.ocr-downloading: VerticalLayout {
+                    spacing: 12px;
+                    Label { text: @tr("Downloading the reading models…"); wrap: word-wrap; }
+                    Progress { value: Viewer.ocr-fetched; }
+                    Label { text: Viewer.ocr-fetched-text; font-size: 13px; color: #f2f0ecb0; }
+                    HorizontalLayout {
+                        alignment: end;
+                        QuietButton {
+                            text: @tr("Cancel");
+                            content: #f2f0ec;
+                            clicked => { Viewer.ocr-cancel(); }
+                        }
+                    }
+                }
+
+                if Viewer.ocr-ready: VerticalLayout {
+                    spacing: 12px;
+                    Label {
+                        text: @tr("Reading a page takes a few seconds. What is found is kept, so each page is read once; then its words can be searched, selected and highlighted.");
+                        wrap: word-wrap;
+                    }
+                    if Viewer.ocr-busy: VerticalLayout {
+                        spacing: 8px;
+                        Label { text: Viewer.ocr-status; font-size: 14px; }
+                        Progress { value: Viewer.ocr-progress; }
+                    }
+                    if Viewer.ocr-error != "": Label {
+                        text: Viewer.ocr-error;
+                        color: #f28b82;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    if !Viewer.ocr-busy && !Viewer.needs-text: Label {
+                        text: @tr("The page shown has text already.");
+                        font-size: 13px;
+                        color: #f2f0ec99;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        if Viewer.ocr-busy: QuietButton {
+                            text: @tr("Stop");
+                            content: #f2f0ec;
+                            clicked => { Viewer.ocr-stop(); }
+                        }
+                        if !Viewer.ocr-all: QuietButton {
+                            text: @tr("All pages");
+                            content: #f2f0ec;
+                            clicked => { Viewer.ocr-every(); }
+                        }
+                        if !Viewer.ocr-busy: FilledButton {
+                            text: @tr("This page");
+                            height: 44px;
+                            enabled: Viewer.needs-text;
+                            container: Theme.ribbon;
+                            content: #1a1408;
+                            clicked => { Viewer.ocr-page(); }
+                        }
+                    }
+                    Label {
+                        text: @tr("All pages goes through the book in the background, while you read, passing over pages that have text. You can stop it at any time.");
+                        font-size: 13px;
+                        color: #f2f0ec99;
+                        wrap: word-wrap;
+                    }
+                    Label {
+                        text: @tr("Latin letters without accents only.");
+                        font-size: 13px;
+                        color: #f2f0ec99;
+                        wrap: word-wrap;
                     }
                 }
             }

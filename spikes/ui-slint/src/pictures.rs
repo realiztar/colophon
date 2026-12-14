@@ -3,6 +3,8 @@
 //! the window gives it: trimmed of its margins, turned, two pages side by
 //! side, or one panel at a time; and the pages either side of it ahead of
 //! time. Another paints the small pictures of every page, when asked.
+//! Pages of a PDF or DjVu document with no text of their own can have it
+//! recognized (`ocr`), and then search and select as the others do.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -40,7 +42,7 @@ pub trait Pages: Send {
     }
 }
 
-/// A book of pages with text: a PDF.
+/// A book of pages with text: a PDF, a DjVu document.
 pub trait Text {
     /// Matches of `query` in the whole book: page, and words around it.
     fn search(&self, query: &str, limit: usize) -> Vec<(usize, String)>;
@@ -49,6 +51,11 @@ pub trait Text {
     /// The text between two points of page `index` (fractions of it), and
     /// the boxes it covers.
     fn select(&self, index: usize, from: (f32, f32), to: (f32, f32)) -> (String, Vec<[f32; 4]>);
+    /// Whether page `index` has text to search and select. A page without
+    /// (a scan) can have its text recognized.
+    fn has_text(&self, _index: usize) -> bool {
+        true
+    }
 }
 
 /// A comic, from colophon-comic.
@@ -134,6 +141,38 @@ enum Ask {
     Boxes { index: usize, query: String },
     /// Text selected on page `index`.
     Select { index: usize, from: (f32, f32), to: (f32, f32) },
+    /// Page `index` painted to have its text recognized.
+    Recognize { index: usize, reply: Sender<ForOcr> },
+}
+
+/// A page painted to have its text recognized.
+pub enum ForOcr {
+    Picture(RgbaImage),
+    /// It has text: of its own, or recognized already.
+    HasText,
+    /// It doesn't paint.
+    Failed,
+}
+
+/// How tall pages are painted to have their text recognized: tall enough
+/// for the letters of a book page, no taller (it costs memory).
+const OCR_HEIGHT: u32 = 1800;
+/// And how wide at most: a spread of two pages.
+const OCR_WIDTH: u32 = 3000;
+
+/// The thread that paints the open book's pages, as the one recognizing
+/// their text asks it to.
+#[derive(Clone)]
+pub struct PageSource(Sender<Ask>);
+
+impl PageSource {
+    /// Page `index` painted to recognize its text; `None` once the book is
+    /// closed.
+    pub fn picture(&self, index: usize) -> Option<ForOcr> {
+        let (reply, answer) = channel();
+        self.0.send(Ask::Recognize { index, reply }).ok()?;
+        answer.recv().ok()
+    }
 }
 
 /// A view painted.
@@ -268,6 +307,11 @@ fn open_with(app: &App, index: usize, password: Option<String>, remember: bool) 
         return;
     }
     let pdf = pages.text().is_some();
+    // Pages with no text of their own get the text recognized on them.
+    let recognized = crate::recognized::Shared::default();
+    let pages: Box<dyn Pages> =
+        if pdf { Box::new(crate::recognized::WithRecognized::new(pages, recognized.clone())) } else { pages };
+    let kept = pdf.then(|| crate::ocr::results_file(&key)).flatten();
     let ratios: Vec<f32> = (0..count)
         .map(|i| {
             let (w, h) = pages.size(i);
@@ -279,12 +323,28 @@ fn open_with(app: &App, index: usize, password: Option<String>, remember: bool) 
     let opened = OPENED.fetch_add(1, Ordering::Relaxed) + 1;
     let (asks, inbox) = channel();
     let weak = app.as_weak();
-    std::thread::Builder::new().name("pictures".into()).spawn(move || paint(pages, inbox, weak, opened)).ok();
+    let shared = recognized.clone();
+    std::thread::Builder::new()
+        .name("pictures".into())
+        .spawn(move || {
+            // What was recognized before, before any page is shown.
+            if let Some(file) = kept {
+                *crate::recognized::write(&shared) = crate::recognized::Book::load(&file);
+            }
+            paint(pages, inbox, weak, opened)
+        })
+        .ok();
+    if pdf {
+        crate::ocr::opened(app, &key, count, PageSource(asks.clone()), recognized);
+    } else {
+        crate::ocr::closed(app);
+    }
 
     viewer.set_title(title.as_str().into());
     viewer.set_count(count as i32);
     viewer.set_index(start as i32);
     viewer.set_pdf(pdf);
+    viewer.set_needs_text(false);
     viewer.set_page(Image::default());
     viewer.set_sheet(0);
     viewer.set_zoom(1.0);
@@ -355,6 +415,8 @@ fn arrived(app: &App, shown: Shown) {
         s.count
     });
     viewer.set_index(shown.index as i32);
+    // Known once the page is read, just after.
+    viewer.set_needs_text(false);
     let knob = if viewer.get_rtl() { count - 1 - shown.index } else { shown.index };
     viewer.set_knob(knob as f32);
     viewer.set_where(where_text(&shown.pages, shown.panel, count).into());
@@ -367,6 +429,34 @@ fn arrived(app: &App, shown: Shown) {
         viewer.set_marks(ModelRc::default());
     } else {
         send(Ask::Boxes { index: shown.index, query });
+    }
+}
+
+/// Whether the pages shown have text, from the painting thread: those
+/// without can have it recognized.
+fn text_known(app: &App, pages: Vec<usize>, needs: bool) {
+    let shown = STATE.with(|s| s.borrow().pages == pages);
+    if shown {
+        app.global::<Viewer>().set_needs_text(needs);
+    }
+}
+
+/// The pages shown, and the panel.
+pub fn shown() -> (Vec<usize>, Option<usize>) {
+    STATE.with(|s| {
+        let s = s.borrow();
+        (if s.pages.is_empty() { vec![s.index] } else { s.pages.clone() }, s.panel.map(|(at, _)| at))
+    })
+}
+
+/// Page `index` has text now, recognized: if it is on screen, its
+/// highlights, matches and offer to recognize it are shown anew.
+pub fn recognized(app: &App, index: usize) {
+    let (pages, panel) = shown();
+    let viewer = app.global::<Viewer>();
+    if pages.contains(&index) && viewer.get_open() && viewer.get_layout() != 2 {
+        let at = STATE.with(|s| s.borrow().index);
+        show(app, at, panel);
     }
 }
 
@@ -556,6 +646,16 @@ impl Painter {
                 arrived(&app, view);
             }
         });
+        // Whether they have text: reading a page takes a moment, so after.
+        if let Some(text) = pages.text() {
+            let shown = self.shown.clone();
+            let needs = shown.iter().any(|&page| !text.has_text(page));
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if OPENED.load(Ordering::Relaxed) == opened {
+                    text_known(&app, shown, needs);
+                }
+            });
+        }
         // The pages either side, ready for the next turn.
         let mut keep: Vec<usize> = self.shown.clone();
         for near in [self.index + 1, self.index + 2, self.index.wrapping_sub(1)] {
@@ -618,6 +718,18 @@ fn handle_other(pages: &dyn Pages, ask: Ask, weak: &slint::Weak<App>, opened: u6
                     });
                 }
             });
+        }
+        Ask::Recognize { index, reply } => {
+            let has_text = pages.text().is_none_or(|t| t.has_text(index));
+            let answer = if has_text {
+                ForOcr::HasText
+            } else {
+                match pages.paint(index, OCR_WIDTH, OCR_HEIGHT) {
+                    Some(picture) => ForOcr::Picture(picture),
+                    None => ForOcr::Failed,
+                }
+            };
+            let _ = reply.send(answer);
         }
         Ask::Show { .. } | Ask::Turn { .. } => {}
     }
@@ -927,6 +1039,7 @@ fn close(app: &App) {
     viewer.set_editing(false);
     OPENED.fetch_add(1, Ordering::Relaxed);
     let state = STATE.with(|s| std::mem::take(&mut *s.borrow_mut()));
+    crate::ocr::closed(app);
     crate::tools::closed(app);
     let Some(book) = state.book else { return };
     let last = state.pages.iter().copied().max().unwrap_or(state.index);
@@ -1014,10 +1127,11 @@ pub fn connect(app: &App) {
     });
     let weak = app.as_weak();
     viewer.on_sheet_changed(move |sheet| {
-        if sheet == 2
-            && let Some(app) = weak.upgrade()
-        {
-            start_thumbs(&app);
+        let Some(app) = weak.upgrade() else { return };
+        match sheet {
+            2 => start_thumbs(&app),
+            5 => crate::ocr::sheet_opened(&app),
+            _ => {}
         }
     });
     let weak = app.as_weak();
@@ -1032,7 +1146,15 @@ pub fn connect(app: &App) {
             return;
         }
         viewer.set_searching(true);
-        send(Ask::Search { query });
+        send(Ask::Search { query: query.clone() });
+        // The matches on the page shown, at once.
+        let (index, pages) = STATE.with(|s| {
+            let s = s.borrow();
+            (s.index, s.pages.clone())
+        });
+        if plain(&viewer) && pages == [index] {
+            send(Ask::Boxes { index, query });
+        }
     });
     let weak = app.as_weak();
     viewer.on_go_to_hit(move |at| {

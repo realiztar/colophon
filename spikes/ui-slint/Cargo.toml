@@ -23,6 +23,8 @@ colophon-convert = { path = "../../crates/colophon-convert" }
 colophon-comic = { path = "../../crates/colophon-comic" }
 colophon-pdf = { path = "../../crates/colophon-pdf" }
 colophon-djvu = { path = "../../crates/colophon-djvu" }
+# Recognizing the text of scanned pages, when the reader asks.
+colophon-ocr = { path = "../../crates/colophon-ocr" }
 colophon-audio = { path = "../../crates/colophon-audio" }
 # The system's media controls for audiobooks, and playing on in the background.
 colophon-media = { path = "../../crates/colophon-media" }

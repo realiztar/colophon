@@ -1790,3 +1790,45 @@ msgstr "Según el idioma del libro"
 
 msgid "Now playing: {}"
 msgstr "Sonando: {}"
+
+msgid "Recognize text"
+msgstr "Reconocer el texto"
+
+msgid "Pages that are pictures, like scans, have no text to search, select or highlight. Colophon can read their words here, on this device."
+msgstr "Las páginas que son imágenes, como los escaneos, no tienen texto para buscar, seleccionar ni subrayar. Colophon puede leer sus palabras acá, en este dispositivo."
+
+msgid "First it needs its reading models: {}, downloaded once from the ocrs project and kept on this device. Nothing is sent."
+msgstr "Antes necesita sus modelos de lectura: {}, que se descargan una sola vez del proyecto ocrs y quedan en este dispositivo. No se envía nada."
+
+msgid "It reads Latin letters without accents: letters like á or ñ come out plain or as a question mark (canción may read cancion or canci?n), and search finds the word either way. Other alphabets aren't read."
+msgstr "Lee letras latinas sin acentos: letras como á o ñ salen sin acento o como un signo de pregunta (canción puede quedar cancion o canci?n), y la búsqueda encuentra la palabra igual. Otros alfabetos no se leen."
+
+msgid "Not now"
+msgstr "Ahora no"
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Downloading the reading models…"
+msgstr "Descargando los modelos de lectura…"
+
+msgid "Reading a page takes a few seconds. What is found is kept, so each page is read once; then its words can be searched, selected and highlighted."
+msgstr "Leer una página lleva unos segundos. Lo que se encuentra queda guardado, así que cada página se lee una sola vez; después sus palabras se pueden buscar, seleccionar y subrayar."
+
+msgid "The page shown has text already."
+msgstr "La página que estás viendo ya tiene texto."
+
+msgid "All pages"
+msgstr "Todas las páginas"
+
+msgid "This page"
+msgstr "Esta página"
+
+msgid "All pages goes through the book in the background, while you read, passing over pages that have text. You can stop it at any time."
+msgstr "Todas las páginas recorre el libro de fondo mientras leés, salteando las páginas que ya tienen texto. Podés detenerlo cuando quieras."
+
+msgid "Latin letters without accents only."
+msgstr "Solo letras latinas sin acentos."
+
+msgid "For pages that are pictures, like scans: their words, to search, select and highlight."
+msgstr "Para las páginas que son imágenes, como los escaneos: sus palabras, para buscar, seleccionar y subrayar."
