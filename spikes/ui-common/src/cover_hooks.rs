@@ -6,8 +6,10 @@ use std::path::Path;
 use crate::covers::Pixels;
 
 /// A PDF's first page, as its cover.
-pub fn pdf_cover(_path: &Path) -> Option<Pixels> {
-    None
+pub fn pdf_cover(path: &Path) -> Option<Pixels> {
+    let pdf = colophon_pdf::Pdf::open(path).ok()?;
+    let image = pdf.render(0, &colophon_pdf::RenderOptions::fit(1000, 1500)).ok()?;
+    Some(Pixels { width: image.width(), height: image.height(), rgba: image.into_raw() })
 }
 
 /// The picture an audiobook carries.

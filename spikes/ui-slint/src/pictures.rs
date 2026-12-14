@@ -298,13 +298,19 @@ fn arrived(app: &App, shown: Shown) {
     viewer.set_knob(knob as f32);
     viewer.set_where(where_text(&shown.pages, shown.panel, count).into());
     viewer.set_selected("".into());
-    // The matches of the search on this page.
+    // The matches of the search on this page, where they line up with it.
     let query = STATE.with(|s| s.borrow().query.clone());
-    if query.is_empty() {
+    if query.is_empty() || !plain(&viewer) {
         viewer.set_marks(ModelRc::default());
     } else {
         send(Ask::Boxes { index: shown.index, query });
     }
+}
+
+/// One page as it is, not turned, trimmed or cut to a panel: where text
+/// boxes line up with the picture.
+fn plain(viewer: &Viewer) -> bool {
+    viewer.get_layout() == 0 && viewer.get_rotation() == 0 && !viewer.get_crop() && !viewer.get_guided()
 }
 
 fn where_text(pages: &[usize], panel: Option<(usize, usize)>, count: usize) -> String {
@@ -879,8 +885,8 @@ pub fn connect(app: &App) {
                 let s = s.borrow();
                 (s.index, s.pdf)
             });
-            // Selecting works on one page, not turned.
-            if pdf && app.global::<Viewer>().get_rotation() == 0 && app.global::<Viewer>().get_layout() == 0 {
+            // Selecting works on one page as it is.
+            if pdf && plain(&app.global::<Viewer>()) {
                 send(Ask::Select { index, from: (x0, y0), to: (x1, y1) });
             }
         }

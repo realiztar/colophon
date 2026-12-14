@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 colophon-epub = { path = "../../crates/colophon-epub" }
 colophon-comic = { path = "../../crates/colophon-comic" }
+colophon-pdf = { path = "../../crates/colophon-pdf" }
 colophon-layout = { path = "../../crates/colophon-layout" }
 colophon-theme = { path = "../../crates/colophon-theme" }
 blitz-dom = { version = "=0.3.0-beta.7", default-features = false }

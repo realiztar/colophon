@@ -247,7 +247,11 @@ fn read_book(path: &Path) -> Read {
             let pages = colophon_comic::Comic::open(path).map(|c| c.page_count()).unwrap_or(0);
             return Read { bytes, format, pages, ..Read::default() };
         }
-        _ => return Read { bytes, format, ..Read::default() },
+        Kind::Pdf => {
+            let pages = colophon_pdf::Pdf::open(path).map(|p| p.page_count()).unwrap_or(0);
+            return Read { bytes, format, pages, ..Read::default() };
+        }
+        Kind::Audio => return Read { bytes, format, ..Read::default() },
     }
     let Ok(book) = colophon_epub::Book::open(path) else {
         return Read { bytes, format, ..Read::default() };

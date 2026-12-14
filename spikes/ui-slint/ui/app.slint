@@ -568,6 +568,9 @@ export component App inherits Window {
         if Viewer.open {
             if Viewer.sheet != 0 {
                 Viewer.sheet = 0;
+            } else if Viewer.selected != "" {
+                Viewer.selected = "";
+                Viewer.marks = [];
             } else {
                 Viewer.close();
             }

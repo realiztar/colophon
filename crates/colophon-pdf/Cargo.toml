@@ -1,0 +1,25 @@
+[package]
+name = "colophon-pdf"
+description = "PDF for Colophon: pages rendered with hayro, text with positions, search, outline, margin crop"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Pure-Rust PDF parser, interpreter and CPU rasterizer (MIT OR Apache-2.0).
+# The default features embed substitutes for the 14 standard fonts and the
+# predefined CJK CMaps (about 500 KB).
+hayro = "0.10"
+image = { version = "0.25", default-features = false }
+log.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+md-5 = "0.10"
+
+[lints]
+workspace = true

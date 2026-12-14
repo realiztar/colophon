@@ -46,7 +46,7 @@ struct Entry {
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub const BOOK_EXTENSIONS: &[&str] = &[
     "epub", "txt", "md", "markdown", "html", "htm", "xhtml", "fb2", "zip", "docx", "odt", "rtf", "mobi",
-    "prc", "azw", "azw3", "kf8", "pdb",
+    "prc", "azw", "azw3", "kf8", "pdb", "cbz", "cbr", "cb7", "cbt", "pdf",
 ];
 
 /// The kinds of file the library keeps as they came, by their extension.
@@ -201,6 +201,22 @@ impl Library {
             let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("cbz").to_ascii_lowercase();
             return self.keep(path, &bytes, &key, &extension, id);
         }
+        // PDFs too, once they open: locked ones stay out.
+        if Kind::of(path) == Kind::Pdf {
+            match colophon_pdf::Pdf::from_bytes(bytes.clone()) {
+                Ok(pdf) if pdf.page_count() > 0 => {}
+                Ok(_) => return failed("no pages".into()),
+                Err(colophon_pdf::Error::Unsupported(why)) if why.contains("DRM (") => {
+                    let scheme = why.split("DRM (").nth(1).and_then(|s| s.split(')').next()).unwrap_or("DRM");
+                    return Imported::Locked(path.to_path_buf(), scheme.to_string());
+                }
+                Err(colophon_pdf::Error::PasswordRequired) => {
+                    return failed("the PDF needs a password to open".into());
+                }
+                Err(e) => return failed(e.to_string()),
+            }
+            return self.keep(path, &bytes, &key, "pdf", id);
+        }
         // Other formats become an EPUB on the way in; the key stays the
         // original file's, so importing it again finds it.
         let bytes = if colophon_convert::format_of(path).is_some() {
@@ -238,7 +254,8 @@ impl Library {
             return Imported::Failed(path.to_path_buf(), e.to_string());
         }
         let mut book = catalog::from_epub(id, key.to_string(), &target);
-        if book.title.trim().is_empty() {
+        // A file that does not name itself is called as it was.
+        if book.title.trim().is_empty() || book.title == key {
             book.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         }
         Imported::Added(book, path.to_path_buf())
@@ -302,7 +319,7 @@ fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
         p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             e.eq_ignore_ascii_case("epub")
                 || colophon_convert::Format::from_extension(e).is_some()
-                || Kind::of(p) == Kind::Comic
+                || matches!(Kind::of(p), Kind::Comic | Kind::Pdf)
         })
     };
     let mut files = Vec::new();

@@ -139,7 +139,15 @@ pub fn from_epub(id: usize, key: String, path: &Path) -> Book {
                 (named(), String::new(), "en")
             }
         },
-        Kind::Pdf | Kind::Audio => (named(), String::new(), "en"),
+        Kind::Pdf => match colophon_pdf::Pdf::open(path) {
+            Ok(pdf) => {
+                let info = pdf.metadata();
+                let title = info.title.filter(|t| !t.trim().is_empty()).unwrap_or_else(named);
+                (title, info.author.unwrap_or_default(), "en")
+            }
+            Err(_) => (named(), String::new(), "en"),
+        },
+        Kind::Audio => (named(), String::new(), "en"),
     };
     Book {
         id,

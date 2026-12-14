@@ -70,9 +70,9 @@ export global Viewer {
     // A search of a PDF's text.
     in property <[PageHit]> hits;
     in property <bool> searching;
-    in property <[PageBox]> marks;
+    in-out property <[PageBox]> marks;
     // Selected text of a PDF page.
-    in property <string> selected;
+    in-out property <string> selected;
 
     callback turn(int);
     callback go-to(int);
@@ -178,6 +178,9 @@ export component Pictures inherits Rectangle {
             if event.text == Key.Escape || event.text == Key.Back {
                 if Viewer.sheet != 0 {
                     Viewer.sheet = 0;
+                } else if Viewer.selected != "" {
+                    Viewer.selected = "";
+                    Viewer.marks = [];
                 } else {
                     Viewer.close();
                 }
