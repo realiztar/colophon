@@ -99,6 +99,7 @@ pub fn epub_cover(path: &Path) -> Option<Pixels> {
             return Some(Pixels { width: image.width(), height: image.height(), rgba: image.into_raw() });
         }
         crate::catalog::Kind::Pdf => return crate::cover_hooks::pdf_cover(path),
+        crate::catalog::Kind::Djvu => return crate::cover_hooks::djvu_cover(path),
         crate::catalog::Kind::Audio => return crate::cover_hooks::audio_cover(path),
     }
     epub_cover_only(path)

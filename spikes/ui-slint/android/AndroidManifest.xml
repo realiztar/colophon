@@ -66,6 +66,8 @@
                 <data android:mimeType="application/vnd.comicbook+zip" />
                 <data android:mimeType="application/x-cbz" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/vnd.djvu" />
+                <data android:mimeType="image/x-djvu" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
             <!-- Books shared to the app, one or several. Not text/plain or
@@ -85,6 +87,8 @@
                 <data android:mimeType="application/vnd.comicbook+zip" />
                 <data android:mimeType="application/x-cbz" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/vnd.djvu" />
+                <data android:mimeType="image/x-djvu" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>

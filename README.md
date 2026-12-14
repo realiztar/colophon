@@ -36,7 +36,7 @@ It reads DRM-free EPUB, PDF, comics and manga and a dozen other formats, reads a
 ### Today
 
 - **Your library**: add books with **Add books**, by dropping files or folders onto the window, or with "Open with Colophon". Colophon keeps a copy, so a book stays readable wherever the original goes, and never adds the same book twice.
-- **Formats**: EPUB; PDF; comics and manga in CBZ, CBR, CB7 and CBT; MOBI and AZW3 without DRM, FB2, DOCX, ODT, RTF, Markdown, HTML and plain text, which become EPUB on the way in; and audiobooks in M4B, MP3, M4A, Ogg, Opus, FLAC and WAV, one file or a folder of tracks.
+- **Formats**: EPUB; PDF; DjVu; comics and manga in CBZ, CBR, CB7 and CBT; MOBI and AZW3 without DRM, FB2, DOCX, ODT, RTF, Markdown, HTML and plain text, which become EPUB on the way in; and audiobooks in M4B, MP3, M4A, Ogg, Opus, FLAC and WAV, one file or a folder of tracks.
 - **Home**: the book you are reading, tinted with its cover's colors, with the chapter you are in, the time left and a button to pick up exactly where you left off. Below it: the books you have finished and, with Connect, your week of reading and your streak; the other books you have started; the ones you added last; your collections; what your friends are doing; your favorites; and a way into Discover.
 - **Library**: a cover grid that adapts to the window, each book's progress marked by a ribbon. Search by title or author, filter by **In progress**, **Not started**, **Finished** or **Favorites**, and sort by last added, last read, title, author or progress. Group books in **collections** (a saga, a course, the summer's reading) and give them **tags** of your own that cut across collections; filter by one or several. On a wide window, a book's card stands beside the grid with its description, progress and actions.
 - **Everything in one menu**: right-click a book (or use its ⋯ button) to continue reading, open its page, edit its details, change its cover, mark it as a favorite, put it in a collection, tag it, read it with friends, recommend it, show it in its folder, export or replace the file, reset its progress, leave it out of sync, or remove it.
@@ -89,7 +89,7 @@ It reads DRM-free EPUB, PDF, comics and manga and a dozen other formats, reads a
 
 ### What's next
 
-[The roadmap](docs/roadmap.md) lists every feature with its status. Next come a scrolling mode, playing audiobooks in the background with media controls, highlights on PDFs, more of EPUB 3 (vertical writing, MathML, fixed layout and books with synchronized audio), choosing voices, DjVu, and OCR for scanned PDFs. Further on: OPDS catalogs, widgets, Connect on Android and a supporter tier.
+[The roadmap](docs/roadmap.md) lists every feature with its status. Next come a scrolling mode, playing audiobooks in the background with media controls, highlights on PDFs, more of EPUB 3 (vertical writing, MathML, fixed layout and books with synchronized audio), choosing voices, and OCR for scanned PDFs. Further on: OPDS catalogs, widgets, Connect on Android and a supporter tier.
 
 ## Privacy
 
@@ -150,6 +150,7 @@ Colophon is written in **Rust**, with no browser hidden inside.
 - `crates/colophon-convert`: turns MOBI, AZW3, FB2, DOCX, ODT, RTF, Markdown, HTML and plain text into EPUB.
 - `crates/colophon-comic`: opens comic archives, finds double pages and panels.
 - `crates/colophon-pdf`: renders PDF pages and finds their text, with [hayro](https://github.com/LaurenzV/hayro).
+- `crates/colophon-djvu`: renders DjVu pages and finds their hidden text, with [djvu-rs](https://github.com/matyushkin/djvu-rs).
 - `crates/colophon-dict`: reads StarDict dictionaries and asks Wiktionary and Wikipedia.
 - `crates/colophon-audio`: audiobooks and their chapters, the player, and reading aloud with the system's voices.
 - `crates/colophon-theme`: Material 3 color schemes, reading themes and colors from covers.

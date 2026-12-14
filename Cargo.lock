@@ -1429,6 +1429,7 @@ dependencies = [
  "colophon-connect-api",
  "colophon-convert",
  "colophon-dict",
+ "colophon-djvu",
  "colophon-epub",
  "colophon-pdf",
  "colophon-spike-books3d",
@@ -1541,6 +1542,16 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-normalization",
  "zip",
+]
+
+[[package]]
+name = "colophon-djvu"
+version = "0.1.0"
+dependencies = [
+ "djvu-rs",
+ "image",
+ "log",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1668,6 +1679,7 @@ dependencies = [
  "blitz-dom",
  "colophon-audio",
  "colophon-comic",
+ "colophon-djvu",
  "colophon-epub",
  "colophon-layout",
  "colophon-pdf",
@@ -2520,6 +2532,88 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "djvu-bitmap"
+version = "1.0.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7032d7ab63b1715d009dad9e65b38bdab9104be5fca55de7899a5affb9db2bc"
+
+[[package]]
+name = "djvu-bzz"
+version = "1.0.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1c9cffd50bb65a2233003672d602501fe8f62289e54b402e1f5b8b7758a8356"
+dependencies = [
+ "djvu-zp",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "djvu-iff"
+version = "1.0.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a729ea7645c520a6c8f71d39ad48ea743624091cd25ae39060308532e23aa6b"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "djvu-iw44"
+version = "1.0.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c47bd73983a29924e1852a57aa97366a7a9dbd43977a6d0749250af0bd4b1e0c"
+dependencies = [
+ "djvu-pixmap",
+ "djvu-zp",
+ "thiserror 2.0.21",
+ "wide 1.8.0",
+]
+
+[[package]]
+name = "djvu-jb2"
+version = "1.0.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2520639d7f8fd32835167b2737a6c971a044ece37d6cd89eeb8586da2b08a19"
+dependencies = [
+ "djvu-bitmap",
+ "djvu-zp",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "djvu-pixmap"
+version = "1.0.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d8d985f69768579598eb11cbbe53d722c75dc4e50fbf19cc47cfc7d1d97abd1"
+
+[[package]]
+name = "djvu-rs"
+version = "1.0.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6433a79b8911f1c8ea127ab65d53b9be41bec1c59523f82216f1981a9e7566f9"
+dependencies = [
+ "djvu-bitmap",
+ "djvu-bzz",
+ "djvu-iff",
+ "djvu-iw44",
+ "djvu-jb2",
+ "djvu-pixmap",
+ "djvu-zp",
+ "png",
+ "thiserror 2.0.21",
+ "wide 1.8.0",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "djvu-zp"
+version = "1.0.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1de39ea23de8dc5811caa4b6f10d1d455521000df6209e26a5faab4b7ca43108"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -8571,7 +8665,7 @@ version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea519dad475ee0446b8172793c3c327e4fc81dafdaf05aaac510e630000b6296"
 dependencies = [
- "wide",
+ "wide 0.7.33",
 ]
 
 [[package]]
@@ -9652,6 +9746,15 @@ checksum = "0ce5da8ecb62bcd8ec8b7ea19f69a51275e91299be594ea5cc6ef7819e16cd03"
 dependencies = [
  "bytemuck",
  "safe_arch",
+]
+
+[[package]]
+name = "wide"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]

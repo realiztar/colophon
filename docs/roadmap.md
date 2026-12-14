@@ -60,7 +60,7 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | FB2, TXT, Markdown, HTML, DOCX, ODT, RTF | Done | Converted to EPUB on the way in. |
 | CBZ, CBR, CB7, CBT | Done | See comics below. |
 | M4B, MP3, M4A, Ogg, Opus, FLAC, WAV | Done | See audio below. |
-| DjVu | Planned | |
+| DjVu | Done | Shown as pages, like a PDF, with search and text selection where it has hidden text. A document in several files is kept as one. |
 
 ## DRM
 

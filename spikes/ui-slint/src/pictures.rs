@@ -86,6 +86,7 @@ fn open_pages(path: &std::path::Path) -> Result<Box<dyn Pages>, String> {
             .map(|c| Box::new(ComicPages(c)) as Box<dyn Pages>)
             .map_err(|e| e.to_string()),
         colophon_spike_ui::catalog::Kind::Pdf => crate::pdf::open(path),
+        colophon_spike_ui::catalog::Kind::Djvu => crate::djvu::open(path),
         _ => Err("not a book of pages".into()),
     }
 }
