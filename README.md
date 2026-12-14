@@ -150,6 +150,7 @@ Colophon is written in **Rust**, with no browser hidden inside.
 - `crates/colophon-convert`: turns MOBI, AZW3, FB2, DOCX, ODT, RTF, Markdown, HTML and plain text into EPUB.
 - `crates/colophon-comic`: opens comic archives, finds double pages and panels.
 - `crates/colophon-pdf`: renders PDF pages and finds their text, with [hayro](https://github.com/LaurenzV/hayro).
+- `crates/colophon-ocr`: reads the text of scanned pages, with [ocrs](https://github.com/robertknight/ocrs); its models are downloaded only when the reader asks.
 - `crates/colophon-dict`: reads StarDict dictionaries and asks Wiktionary and Wikipedia.
 - `crates/colophon-audio`: audiobooks and their chapters, the player, and reading aloud with the system's voices.
 - `crates/colophon-theme`: Material 3 color schemes, reading themes and colors from covers.
