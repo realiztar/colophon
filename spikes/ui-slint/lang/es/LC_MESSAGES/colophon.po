@@ -1790,3 +1790,42 @@ msgstr "Según el idioma del libro"
 
 msgid "Now playing: {}"
 msgstr "Sonando: {}"
+
+msgid "This sound is not in the book"
+msgstr "Este sonido no está en el libro"
+
+msgid "Sound"
+msgstr "Sonido"
+
+msgid "Where the sound is"
+msgstr "Por dónde va el sonido"
+
+msgid "This video is not in the book"
+msgstr "Este video no está en el libro"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Open the video in the system's player"
+msgstr "Abrir el video en el reproductor del sistema"
+
+msgid "Read aloud with"
+msgstr "Leer en voz alta con"
+
+msgid "The book's narration"
+msgstr "La narración del libro"
+
+msgid "Recorded with the book"
+msgstr "Grabada con el libro"
+
+msgid "The voice chosen in Settings"
+msgstr "La voz que elegiste en Ajustes"
+
+msgid "Previous sentence"
+msgstr "Frase anterior"
+
+msgid "Next sentence"
+msgstr "Frase siguiente"
+
+msgid "Read aloud from here"
+msgstr "Leer en voz alta desde acá"

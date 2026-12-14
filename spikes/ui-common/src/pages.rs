@@ -14,6 +14,9 @@ use colophon_epub::cfi::{Cfi, CfiPath, Offset, Step};
 use colophon_layout::{Chapter, Error, Highlight, Settings, TextPos, Theme};
 use colophon_theme::ReadingTheme;
 
+mod media;
+pub use media::{Followed, MediaCommand, MediaElement, MediaKind};
+
 /// A painted page: RGBA, premultiplied (the page is opaque, so it is the
 /// same as straight alpha).
 #[derive(Debug, Clone)]

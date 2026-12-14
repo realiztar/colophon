@@ -1,0 +1,306 @@
+// The book's own sounds: its narration, read along with the text (EPUB 3
+// media overlays), and the audio and video inside its pages, under the
+// app's own small players.
+
+import { Theme } from "theme.slint";
+import { Leaf, Aloud } from "leaf.slint";
+
+// An audio or video element on the pages on screen.
+export struct MediaBox {
+    // Where it is: fractions of the page image.
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    video: bool,
+    title: string,
+    // Its file is in the book. A file on the web is never fetched.
+    playable: bool,
+    // A video's picture, before it plays.
+    poster: image,
+    has-poster: bool,
+    // The audio playing, and where it is: "0:12 / 1:05", and 0 to 1.
+    playing: bool,
+    position: string,
+    progress: float,
+}
+
+export global Media {
+    in property <[MediaBox]> boxes;
+    // Plays or pauses an audio element.
+    callback toggle(int);
+    // Goes to a share (0 to 1) of an audio element.
+    callback seek(int, float);
+    // Opens a video in the system's player.
+    callback open(int);
+}
+
+// A round button with an icon.
+component Round inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> ground: Leaf.text;
+    in property <color> tint: Leaf.card;
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: self.height / 2;
+    background: touch.pressed ? ground.with-alpha(0.8) : ground;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Image {
+        source: icon;
+        width: parent.height * 0.5;
+        height: parent.height * 0.5;
+        colorize: tint;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// An audio element: play and pause, its name, and where it is, on a line
+// that a tap or a drag moves.
+component AudioBar inherits Rectangle {
+    in property <MediaBox> media;
+    callback toggle();
+    callback seek(float);
+    border-radius: min(self.height / 2, 26px);
+    background: Leaf.card;
+    border-width: 1px;
+    border-color: Leaf.line;
+    // Taps on the player stay on it.
+    TouchArea {}
+    HorizontalLayout {
+        padding-left: (root.height - 36px) / 2;
+        padding-right: 16px;
+        spacing: 12px;
+        alignment: stretch;
+        Round {
+            y: (root.height - self.height) / 2;
+            icon: !media.playable ? @image-url("icons/close.svg") : media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+            label: media.playing ? @tr("Pause") : @tr("Play");
+            ground: media.playable ? Leaf.text : Leaf.text.with-alpha(0.3);
+            clicked => { root.toggle(); }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: !media.playable ? @tr("This sound is not in the book") : media.title != "" ? media.title : @tr("Sound");
+                    color: Leaf.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: media.position;
+                    color: Leaf.text-2;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    horizontal-stretch: 0;
+                }
+            }
+            line := Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: Leaf.text.with-alpha(0.14);
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(media.progress, 0, 1);
+                    border-radius: 2px;
+                    background: Leaf.accent;
+                }
+                TouchArea {
+                    y: -10px;
+                    height: parent.height + 20px;
+                    enabled: media.playable;
+                    mouse-cursor: MouseCursor.pointer;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.up {
+                            root.seek(clamp(self.mouse-x / self.width, 0, 1));
+                        }
+                    }
+                }
+                accessible-role: slider;
+                accessible-label: @tr("Where the sound is");
+                accessible-value: round(media.progress * 100) + " %";
+            }
+        }
+    }
+}
+
+// A video: its picture, or a frame of its own, its name, and a button that
+// opens it in the system's player (the app plays no video itself).
+component VideoFrame inherits Rectangle {
+    in property <MediaBox> media;
+    callback open();
+    clip: true;
+    border-radius: 10px;
+    background: #1d1b19;
+    TouchArea {
+        mouse-cursor: media.playable ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            if media.playable {
+                root.open();
+            }
+        }
+    }
+    if media.has-poster: Image {
+        width: parent.width;
+        height: parent.height;
+        source: media.poster;
+        image-fit: contain;
+    }
+    // A shade under the name, to read it over the picture.
+    Rectangle {
+        y: parent.height - self.height;
+        height: min(parent.height, 56px);
+        background: @linear-gradient(180deg, #00000000 0%, #000000a0 100%);
+    }
+    Text {
+        x: 14px;
+        y: parent.height - self.height - 12px;
+        width: parent.width - 28px - (media.playable ? 44px : 0px);
+        text: !media.playable ? @tr("This video is not in the book") : media.title != "" ? media.title : @tr("Video");
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    if media.playable: Round {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 56px;
+        height: 56px;
+        icon: @image-url("icons/play.svg");
+        label: @tr("Open the video in the system's player");
+        ground: #ffffffe6;
+        tint: #1d1b19;
+        clicked => { root.open(); }
+    }
+    if media.playable: Round {
+        x: parent.width - self.width - 10px;
+        y: parent.height - self.height - 8px;
+        width: 32px;
+        height: 32px;
+        icon: @image-url("icons/external.svg");
+        label: @tr("Open the video in the system's player");
+        ground: #ffffff30;
+        tint: #ffffff;
+        clicked => { root.open(); }
+    }
+}
+
+// The players over the pages, where the book has its audio and video.
+export component MediaLayer inherits Rectangle {
+    for m[index] in Media.boxes: Rectangle {
+        x: m.x * root.width;
+        y: m.y * root.height;
+        width: m.w * root.width;
+        height: m.h * root.height;
+        if !m.video: AudioBar {
+            media: m;
+            toggle => { Media.toggle(index); }
+            seek(at) => { Media.seek(index, at); }
+        }
+        if m.video: VideoFrame {
+            media: m;
+            open => { Media.open(index); }
+        }
+    }
+}
+
+// A choice of the book's narration, or the voice from Settings, when the
+// book has one of its own.
+component Choice inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> detail;
+    callback clicked;
+    height: 56px;
+    border-radius: 16px;
+    background: touch.pressed ? Leaf.text.with-alpha(0.12) : touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
+    accessible-role: button;
+    accessible-label: title;
+    accessible-description: detail;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Image {
+            source: icon;
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            colorize: Leaf.text;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: title;
+                color: Leaf.text;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: detail;
+                color: Leaf.text-2;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AloudChoice inherits Rectangle {
+    width: 320px;
+    height: 164px;
+    border-radius: 24px;
+    background: Leaf.card;
+    border-width: 1px;
+    border-color: Leaf.line;
+    drop-shadow-color: #00000030;
+    drop-shadow-blur: 28px;
+    drop-shadow-offset-y: 10px;
+    TouchArea {}
+    VerticalLayout {
+        padding: 8px;
+        padding-top: 12px;
+        spacing: 2px;
+        HorizontalLayout {
+            padding-left: 12px;
+            Text {
+                text: @tr("Read aloud with");
+                color: Leaf.text-3;
+                font-size: 12px;
+                font-weight: 600;
+                height: 26px;
+                vertical-alignment: center;
+            }
+        }
+        Choice {
+            icon: @image-url("icons/listen.svg");
+            title: @tr("The book's narration");
+            detail: @tr("Recorded with the book");
+            clicked => { Aloud.narrate(); }
+        }
+        Choice {
+            icon: @image-url("icons/settings.svg");
+            title: Aloud.voice-label;
+            detail: @tr("The voice chosen in Settings");
+            clicked => { Aloud.speak(); }
+        }
+    }
+}

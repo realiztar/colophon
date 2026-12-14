@@ -28,7 +28,7 @@ use colophon_media::{Action, Labels, Playback};
 
 #[cfg(target_os = "android")]
 pub use platform::{
-    AndroidMedia, AndroidSpeech, init, keep_screen_on, opened_with, pick_books, save_document,
+    AndroidMedia, AndroidSpeech, init, keep_screen_on, open_media, opened_with, pick_books, save_document,
     set_brightness, set_immersive, set_orientation, share_text,
 };
 
@@ -361,6 +361,7 @@ mod platform {
                 pub fn opened_with() -> JString[],
                 pub fn save_document(request: jlong, name: JString, mime_type: JString, bytes: jbyte[]),
                 pub fn share_text(title: JString, text: JString),
+                pub fn open_media(name: JString, mime_type: JString, bytes: jbyte[]) -> jboolean,
                 pub fn set_brightness(level: jfloat),
                 pub fn set_orientation(orientation: jint),
                 pub fn keep_screen_on(on: jboolean),
@@ -545,6 +546,19 @@ mod platform {
             let text = JString::new(env, text)?;
             helper.share_text(env, &title, &text)
         });
+    }
+
+    /// Opens a book's video (or other media file), `bytes` named `name`,
+    /// in the app the user picks to play it. False if it could not be
+    /// handed over.
+    pub fn open_media(name: &str, mime: &str, bytes: &[u8]) -> bool {
+        with_helper("open_media", |env, helper| {
+            let name = JString::new(env, name)?;
+            let mime = JString::new(env, mime)?;
+            let bytes = env.byte_array_from_slice(bytes)?;
+            helper.open_media(env, &name, &mime, &bytes)
+        })
+        .unwrap_or(false)
     }
 
     /// The screen's brightness while the app shows, 0.01 to 1; `None`

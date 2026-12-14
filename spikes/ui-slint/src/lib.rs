@@ -22,6 +22,8 @@ mod listening;
 mod look;
 mod lookup;
 mod marks;
+mod media;
+mod narration;
 mod organize;
 mod pdf;
 mod pictures;
@@ -266,6 +268,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     guide::connect(&app);
     pictures::connect(&app);
     listen::connect(&app);
+    media::connect(&app);
     listening::connect(&app);
     tools::connect(&app);
     lookup::load(&app, &data);
@@ -387,6 +390,8 @@ fn connect(app: &App) {
         assistant::reset(&app);
         marks::closed(&app);
         listen::stop(&app);
+        narration::closed(&app);
+        media::closed(&app);
         tools::closed(&app);
         look::closed(&app);
         guide::closed(&app);
@@ -895,6 +900,7 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     tools::opened(app);
     let settings = reading_settings(app);
     let path_for_guide = path.clone();
+    narration::opened(app, path.clone());
     // Where the book was left, if it was; a group's reading has its own
     // place.
     let at = if group.is_some() { None } else { home::place(&key) };

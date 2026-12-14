@@ -548,6 +548,9 @@ pub fn tapped(app: &App, x: f32, y: f32, side: i32) {
             // The middle shows the tools; the sides turn pages, or with 2,
             // where the reader turned their taps off, do nothing.
             Tapped::Nothing => match side {
+                // While the book's narration reads, a tap on its text goes
+                // on from there.
+                0 if crate::narration::tapped(&app, x, y) => {}
                 0 => app.set_reader_chrome(!app.get_reader_chrome()),
                 -1 | 1 => {
                     app.set_reader_chrome(false);

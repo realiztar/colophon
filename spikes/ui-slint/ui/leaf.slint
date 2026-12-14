@@ -110,7 +110,25 @@ export global Aloud {
     in-out property <string> cloud-key;
     in property <bool> cloud-has-key;
     in property <string> kept-where;
+    // The book has a narration of its own (EPUB 3 media overlays): reading
+    // aloud offers it, beside the voice.
+    in property <bool> narration-possible;
+    // Reading with the book's narration rather than a voice.
+    in-out property <bool> narrating;
+    // The choice between the two is open.
+    in-out property <bool> choosing;
+    // The voice from Settings, for that choice.
+    in property <string> voice-label;
+    // Reading aloud: asks which way, when the book has its own narration.
     callback start();
+    // With the book's narration, or with the voice.
+    callback narrate();
+    callback speak();
+    // The sentence before or after (with the narration, its clip).
+    callback previous();
+    callback next();
+    // From the text selected.
+    callback from-selection();
     callback toggle();
     callback stop();
     callback rate-changed();

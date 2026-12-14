@@ -103,6 +103,7 @@ impl Chapter {
             ua_stylesheets: vec![
                 UserAgentStylesheet::default_sheet(),
                 UserAgentStylesheet::parse(&settings.reader_css()),
+                UserAgentStylesheet::parse(crate::media::MEDIA_CSS),
             ],
             net_provider: Some(Arc::new(EpubNetProvider { book: Arc::clone(book) })),
             font_ctx: Some(fonts.clone()),

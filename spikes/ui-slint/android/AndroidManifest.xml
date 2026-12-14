@@ -103,6 +103,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Hands a book's video to the app the reader picks to play it
+             (ui-common's java/dev/colophon/MediaFiles.java): the one file,
+             read only, to the app the intent grants it to. -->
+        <provider
+            android:name="dev.colophon.MediaFiles"
+            android:authorities="dev.colophon.app.media"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- Holds the app in the foreground while an audiobook plays
              (ui-common's java/dev/colophon/PlaybackService.java). -->
         <service
