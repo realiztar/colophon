@@ -1,0 +1,118 @@
+// Fonts the reader brings (fonts.rs): the list to choose from in the text
+// panel and in Settings, and adding or removing one.
+
+export struct OwnFont {
+    family: string,
+    // "2 files".
+    note: string,
+}
+
+export global Fonts {
+    in property <[OwnFont]> list;
+    // The family to read in when the reading font is 3.
+    in-out property <string> chosen;
+    // The file dialog is open, or the files are being read.
+    in property <bool> adding;
+    // What could not be added, or empty.
+    in property <string> problem;
+    callback add();
+    callback remove(string);
+}
+
+// One of the reader's fonts, to choose, in the colors of where it sits.
+export component OwnFontRow inherits Rectangle {
+    in property <string> family;
+    in property <string> note;
+    in property <bool> chosen;
+    in property <color> ink;
+    in property <color> faint;
+    in property <color> line;
+    in property <color> accent;
+    in property <color> raised;
+    callback clicked;
+
+    height: 52px;
+    border-radius: 14px;
+    background: chosen ? raised : touch.has-hover ? ink.with-alpha(0.05) : transparent;
+    border-width: chosen ? 2px : 1px;
+    border-color: chosen ? accent : line;
+    accessible-role: button;
+    accessible-label: family;
+    accessible-checked: chosen;
+    accessible-action-default => { clicked(); }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Text {
+            text: "Aa";
+            font-family: root.family;
+            font-size: 20px;
+            color: ink;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: family;
+            font-size: 14px;
+            font-weight: 600;
+            color: ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: note;
+            font-size: 12px;
+            color: faint;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// "Add a font…", in the colors of where it sits.
+export component AddFontButton inherits Rectangle {
+    in property <color> ink;
+    in property <color> line;
+    callback clicked;
+
+    height: 44px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: line;
+    background: touch.pressed ? ink.with-alpha(0.1) : touch.has-hover ? ink.with-alpha(0.05) : transparent;
+    opacity: Fonts.adding ? 0.5 : 1;
+    accessible-role: button;
+    accessible-label: @tr("Add a font…");
+    accessible-action-default => { if !Fonts.adding { clicked(); } }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 18px;
+                height: 18px;
+                source: @image-url("icons/plus.svg");
+                colorize: ink;
+            }
+        }
+        Text {
+            text: Fonts.adding ? @tr("Adding…") : @tr("Add a font…");
+            font-size: 14px;
+            font-weight: 600;
+            color: ink;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: !Fonts.adding;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

@@ -11,7 +11,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use colophon_spike_ui::strings::Lang;
 
-use crate::ui::{Aloud, App, Assistant, Connect, Theme, Tools, Viewer};
+use crate::ui::{Aloud, App, Assistant, Connect, Fonts, Theme, Tools, Viewer};
 
 thread_local! {
     static PREFS: RefCell<Prefs> = RefCell::new(Prefs::default());
@@ -47,6 +47,7 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("font-size", look.font_size.to_string()),
         ("line-spacing", look.line_spacing.to_string()),
         ("font", look.font.to_string()),
+        ("own-font", look.own_font.replace(['\n', '\r'], " ")),
         ("justify", look.justify.to_string()),
         ("two-pages", (app.get_page_layout() == 1).to_string()),
         ("page-turn", app.get_page_turn().to_string()),
@@ -81,6 +82,8 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("connect-friends", app.global::<Connect>().get_friends_on().to_string()),
         ("connect-activity", app.global::<Connect>().get_activity_on().to_string()),
         ("connect-together", app.global::<Connect>().get_together_on().to_string()),
+        // The keys set in Settings, where they differ from the defaults.
+        ("shortcuts", crate::shortcuts::text()),
     ])
 }
 
@@ -129,7 +132,10 @@ pub fn load(app: &App, dir: &Path) -> Lang {
             "reading-theme" => int().into_iter().for_each(|v| app.set_reading_theme(v.clamp(0, 4))),
             "font-size" => float().into_iter().for_each(|v| app.set_font_size(v.clamp(12.0, 32.0))),
             "line-spacing" => int().into_iter().for_each(|v| app.set_line_spacing(v.clamp(0, 2))),
-            "font" => int().into_iter().for_each(|v| app.set_reading_font(v.clamp(0, 2))),
+            // 3: one the reader brought, "own-font".
+            "font" => int().into_iter().for_each(|v| app.set_reading_font(v.clamp(0, 3))),
+            "own-font" => app.global::<Fonts>().set_chosen(value.into()),
+            "shortcuts" => crate::shortcuts::load(value),
             "justify" => bool().into_iter().for_each(|v| app.set_justify(v)),
             // "pages" once meant 0 automatic, 1 one, 2 two: one page is the
             // default now, and two pages a choice of their own.

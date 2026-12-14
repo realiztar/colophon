@@ -15,6 +15,9 @@ import { NavItem, SideItem, Ribbon, RibbonLoader } from "widgets.slint";
 import { Home, HomePage, ShelfCard } from "home.slint";
 import { Intro } from "intro.slint";
 import { Library } from "library.slint";
+import { Series, SeriesCard } from "series.slint";
+import { Fonts, OwnFont } from "fonts.slint";
+import { Keys, KeyAction, ShortcutRow } from "keys.slint";
 import { Detail, BookPage, Fact } from "detail.slint";
 import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom } from "reader.slint";
 import { Finder, Tools, Guide, GuideEntry, Aloud } from "leaf.slint";
@@ -33,6 +36,9 @@ import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberR
 
 export { Organize, ShelfRow, TagRow, WorkRow }
 export { BookPage, Fact }
+export { Series, SeriesCard }
+export { Fonts, OwnFont }
+export { Keys, KeyAction, ShortcutRow }
 export { Marking, SelRect, MarkEntry, LookupEntry, Finder, Tools, Guide, GuideEntry, Aloud, Zoom, Viewer, StripPage, PageHit, PageBox, PageMark, PageNote, Listening, AudioChapter, AudioMark }
 export { HomePage, ShelfCard }
 export { Media, MediaBox }
@@ -483,6 +489,10 @@ export component App inherits Window {
         if place == tab && selected >= 0 && !detail-in-pane {
             close-detail();
         }
+        // The library again, from a series' page.
+        if place == 0 && tab == 0 && Series.open {
+            Series.close();
+        }
         tab = place;
     }
 
@@ -618,6 +628,8 @@ export component App inherits Window {
             // Settings went back within itself.
         } else if tab == 3 && shelf-hero-open {
             shelf-close();
+        } else if tab == 0 && Series.open {
+            Series.close();
         } else if tab != 4 {
             tab = 4;
         } else {
@@ -645,66 +657,89 @@ export component App inherits Window {
 
     keys := FocusScope {
         key-pressed(event) => {
-            if event.text == Key.Back || event.text == Key.Escape {
+            if event.text == Key.Back {
                 return go-back() ? EventResult.accept : EventResult.reject;
             }
-            if reading && event.text == Key.F11 {
+            // What the key does, as Settings has it (shortcuts.rs).
+            let action = Keys.action(reading ? 0 : 3, event.text, event.modifiers.control, event.modifiers.alt,
+                event.modifiers.shift, event.modifiers.meta);
+            if action == KeyAction.back {
+                return go-back() ? EventResult.accept : EventResult.reject;
+            }
+            if reading && action == KeyAction.full-screen {
                 toggle-full-screen();
                 return accept;
             }
             // In a panel, the keys are the panel's: its field, its list.
             if reading && reader-panel == 0 {
-                if event.modifiers.control {
-                    if event.text == "f" || event.text == "F" {
-                        reader-panel = 2;
-                        return accept;
-                    }
-                    if event.text == "t" || event.text == "T" {
-                        reader-panel = 1;
-                        return accept;
-                    }
-                    if event.text == "d" || event.text == "D" {
-                        reader-toggle-bookmark();
-                        return accept;
-                    }
-                    if event.text == "+" || event.text == "=" {
-                        font-size = min(32, font-size + 1);
-                        reading-changed();
-                        return accept;
-                    }
-                    if event.text == "-" {
-                        font-size = max(12, font-size - 1);
-                        reading-changed();
-                        return accept;
-                    }
-                    if event.text == "0" {
-                        font-size = 18;
-                        reading-changed();
-                        return accept;
-                    }
-                    return reject;
+                if action == KeyAction.search {
+                    reader-panel = 2;
+                    return accept;
                 }
-                if event.modifiers.alt && event.text == Key.LeftArrow {
+                if action == KeyAction.contents {
+                    reader-contents-section = 0;
+                    reader-panel = 1;
+                    return accept;
+                }
+                if action == KeyAction.notes {
+                    reader-contents-section = 2;
+                    reader-panel = 1;
+                    return accept;
+                }
+                if action == KeyAction.text-panel {
+                    reader-panel = 3;
+                    return accept;
+                }
+                if action == KeyAction.bookmark {
+                    reader-toggle-bookmark();
+                    return accept;
+                }
+                if action == KeyAction.read-aloud {
+                    if Aloud.on {
+                        Aloud.stop();
+                    } else {
+                        Aloud.start();
+                    }
+                    return accept;
+                }
+                if action == KeyAction.larger-text {
+                    font-size = min(32, font-size + 1);
+                    reading-changed();
+                    return accept;
+                }
+                if action == KeyAction.smaller-text {
+                    font-size = max(12, font-size - 1);
+                    reading-changed();
+                    return accept;
+                }
+                if action == KeyAction.default-size {
+                    font-size = 18;
+                    reading-changed();
+                    return accept;
+                }
+                if action == KeyAction.jump-back {
                     reader-jump-back();
                     return accept;
                 }
-                if event.text == Key.RightArrow || event.text == Key.DownArrow || event.text == Key.PageDown
-                    || (event.text == " " && !event.modifiers.shift) {
+                if action == KeyAction.next-page {
                     reader-chrome = false;
                     turn-page(1);
                     return accept;
                 }
-                if event.text == Key.LeftArrow || event.text == Key.UpArrow || event.text == Key.PageUp
-                    || event.text == " " {
+                if action == KeyAction.previous-page {
                     reader-chrome = false;
                     turn-page(-1);
                     return accept;
                 }
-                if event.text == Key.Home {
+                if action == KeyAction.first-page {
                     reader-seek(0);
                     return accept;
                 }
-                if event.text == Key.Return {
+                if action == KeyAction.last-page {
+                    reader-seek(1);
+                    return accept;
+                }
+                if action == KeyAction.show-controls {
                     reader-chrome = !reader-chrome;
                     return accept;
                 }

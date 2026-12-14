@@ -20,30 +20,57 @@ pub mod report;
 pub mod strings;
 pub mod worker;
 
-pub use colophon_layout::Settings;
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+pub use colophon_layout::{AddedFonts, FontError, Settings};
 
 /// The fonts the reader offers besides the book's own: Literata, a serif
 /// made for reading on screens, and Atkinson Hyperlegible, a sans made to
 /// tell letters apart. Both under the SIL Open Font License.
 pub const READING_FONTS: [&str; 2] = ["Literata", "Atkinson Hyperlegible"];
 
-/// The system's fonts and the reader's own.
+/// The system's fonts, the app's reading fonts and the reader's own.
 pub fn font_context() -> blitz_dom::FontContext {
-    let mut fonts = colophon_layout::font_context();
-    colophon_layout::register_fonts(
-        &mut fonts,
-        &[
-            include_bytes!("../../../assets/fonts/reading/Literata-Regular.ttf"),
-            include_bytes!("../../../assets/fonts/reading/Literata-Italic.ttf"),
-            include_bytes!("../../../assets/fonts/reading/Literata-Bold.ttf"),
-            include_bytes!("../../../assets/fonts/reading/Literata-BoldItalic.ttf"),
-            include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Regular.ttf"),
-            include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Italic.ttf"),
-            include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Bold.ttf"),
-            include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-BoldItalic.ttf"),
-        ],
-    );
-    fonts
+    let base = base_fonts().lock().unwrap_or_else(PoisonError::into_inner);
+    blitz_dom::FontContext { collection: base.collection.clone(), source_cache: Default::default() }
+}
+
+/// The fonts every layout starts from. Its collection is shared: a font the
+/// reader adds later ([`add_font`]) shows in the layouts made before too,
+/// the page worker's included.
+fn base_fonts() -> &'static Mutex<blitz_dom::FontContext> {
+    static BASE: OnceLock<Mutex<blitz_dom::FontContext>> = OnceLock::new();
+    BASE.get_or_init(|| {
+        let mut fonts = colophon_layout::font_context();
+        colophon_layout::register_fonts(
+            &mut fonts,
+            &[
+                include_bytes!("../../../assets/fonts/reading/Literata-Regular.ttf"),
+                include_bytes!("../../../assets/fonts/reading/Literata-Italic.ttf"),
+                include_bytes!("../../../assets/fonts/reading/Literata-Bold.ttf"),
+                include_bytes!("../../../assets/fonts/reading/Literata-BoldItalic.ttf"),
+                include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Regular.ttf"),
+                include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Italic.ttf"),
+                include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-Bold.ttf"),
+                include_bytes!("../../../assets/fonts/reading/AtkinsonHyperlegible-BoldItalic.ttf"),
+            ],
+        );
+        Mutex::new(fonts)
+    })
+}
+
+/// Adds a font the reader brought (TrueType, OpenType, WOFF or WOFF2) to
+/// every layout, so that the reader can choose it and a book's CSS finds
+/// it by its family's name.
+pub fn add_font(data: Vec<u8>) -> Result<colophon_layout::AddedFonts, colophon_layout::FontError> {
+    let mut base = base_fonts().lock().unwrap_or_else(PoisonError::into_inner);
+    colophon_layout::add_font(&mut base, data)
+}
+
+/// Takes a font [`add_font`] added away from every layout.
+pub fn remove_fonts(added: &colophon_layout::AddedFonts) {
+    let mut base = base_fonts().lock().unwrap_or_else(PoisonError::into_inner);
+    colophon_layout::remove_fonts(&mut base, added);
 }
 
 pub use colophon_theme as theme;

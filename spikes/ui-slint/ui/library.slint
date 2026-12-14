@@ -2,8 +2,9 @@
 
 import { ListView } from "std-widgets.slint";
 import { Theme, Type, BookItem } from "theme.slint";
-import { Ribbon, RibbonLoader, FilledButton, QuietButton, Hardcover } from "widgets.slint";
+import { Ribbon, RibbonLoader, FilledButton, QuietButton, Hardcover, IconButton } from "widgets.slint";
 import { Organize, SearchBox, LibraryFilters } from "organize.slint";
+import { Series } from "series.slint";
 
 // No books yet: how to bring them in, and where free ones are.
 export component EmptyLibrary inherits Rectangle {
@@ -83,17 +84,49 @@ component BookCell inherits Rectangle {
     in property <bool> lifted;
     // Touch screens: the menu's button shows without a pointer over it.
     in property <bool> touch-screen;
+    // A series' card: the first issue's cover with the others behind it,
+    // how many there are, and `heading` and `note` under it.
+    in property <bool> stacked;
+    in property <int> count;
+    // In place of the title and the author, when not empty.
+    in property <string> heading;
+    in property <string> note;
     // Where the cover is in the window, to start the hero from it.
     callback open(length, length, length, length);
     // The book's menu, at a point of the window.
     callback menu(length, length);
 
+    property <string> first-line: heading != "" ? heading : book.title;
+    property <string> second-line: note != "" ? note : book.author;
+
     accessible-role: button;
-    accessible-label: book.author == "" ? book.title : book.title + ", " + book.author;
+    accessible-label: second-line == "" ? first-line : first-line + ", " + second-line;
     accessible-action-default => { open-it(); }
 
     function open-it() {
         open(frame.absolute-position.x, frame.absolute-position.y, frame.width, frame.height);
+    }
+
+    // The issues behind the first.
+    if stacked: Rectangle {
+        x: 10px;
+        y: frame.y - 11px;
+        width: frame.width - 20px;
+        height: 40px;
+        border-radius: 3px;
+        background: #57534d;
+        border-width: 1px;
+        border-color: #ffffff1a;
+    }
+    if stacked: Rectangle {
+        x: 5px;
+        y: frame.y - 6px;
+        width: frame.width - 10px;
+        height: 40px;
+        border-radius: 3px;
+        background: #6f6a62;
+        border-width: 1px;
+        border-color: #ffffff1a;
     }
 
     frame := Hardcover {
@@ -112,7 +145,7 @@ component BookCell inherits Rectangle {
     }
 
     // Started: the ribbon hangs longer the further along.
-    if book.progress > 0: Ribbon {
+    if book.progress > 0 && !stacked: Ribbon {
         x: frame.width - self.width - 8px;
         y: frame.y - 2px;
         width: 9px;
@@ -129,10 +162,26 @@ component BookCell inherits Rectangle {
         border-color: Theme.accent;
     }
 
+    // How many issues.
+    if stacked: Rectangle {
+        x: 8px;
+        y: frame.y + 8px;
+        width: count-text.preferred-width + 16px;
+        height: 24px;
+        border-radius: 12px;
+        background: #000000b8;
+        count-text := Text {
+            text: root.count;
+            font-size: 12px;
+            font-weight: 600;
+            color: #ffffff;
+        }
+    }
+
     Text {
         y: cover-height + 6px;
         width: parent.width;
-        text: book.title;
+        text: first-line;
         font-size: 13px;
         font-weight: 600;
         color: Theme.text;
@@ -142,7 +191,7 @@ component BookCell inherits Rectangle {
     Text {
         y: cover-height + 25px;
         width: parent.width;
-        text: book.author;
+        text: second-line;
         font-size: 12px;
         color: Theme.text-3;
         overflow: elide;
@@ -152,14 +201,14 @@ component BookCell inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { open-it(); }
         pointer-event(event) => {
-            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+            if !stacked && event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
                 menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
     }
 
     // The menu's button, on the cover's corner.
-    if !lifted: Rectangle {
+    if !lifted && !stacked: Rectangle {
         property <bool> shown: touch.has-hover || more-touch.has-hover || touch-screen;
         opacity: shown ? 1 : 0;
         animate opacity { duration: Theme.short; }
@@ -206,14 +255,23 @@ export component Library inherits Rectangle {
     callback open-link(string);
     callback new-collection();
 
+    // What the grid shows: the books, with a card for each series of
+    // comics (below 0, see Series.cards), or the issues of the series
+    // open.
+    property <[int]> grid: Series.open ? Series.issues : Organize.shown;
+
     // The grid's places on screen, for loading covers.
     out property <int> first-visible: max(0, floor(-list.content-y / pitch) * columns);
-    out property <int> last-visible: min(Organize.shown.length, ceil((-list.content-y + list.visible-height) / pitch) * columns) - 1;
+    out property <int> last-visible: min(grid.length, ceil((-list.content-y + list.visible-height) / pitch) * columns) - 1;
     out property <length> max-scroll: max(0, list.content-height - list.visible-height);
 
     // Opens the book in the grid's place `index` as a tap on its cover would.
     public function open-index(index: int) {
-        open(Organize.shown[index],
+        if grid[index] < 0 {
+            Series.open-card(-1 - grid[index]);
+            return;
+        }
+        open(grid[index],
             list.absolute-position.x + pad + mod(index, columns) * (cell-width + gap),
             list.absolute-position.y + floor(index / columns) * pitch + gap / 2 + list.content-y,
             cell-width, cover-height);
@@ -227,36 +285,68 @@ export component Library inherits Rectangle {
     property <length> cell-width: (root.width - 2 * pad - (columns - 1) * gap) / columns;
     property <length> cover-height: cell-width * 1.5;
     property <length> pitch: cover-height + 48px + gap;
-    property <bool> filtered: Organize.query != "" || Organize.status != 0 || Organize.collection >= 0 || Organize.shown.length != books.length;
+    property <bool> filtered: Organize.query != "" || Organize.status != 0 || Organize.collection >= 0
+        || Organize.shown.length + Series.folded != books.length;
+
+    // Where the grid was, kept while a series' page is open.
+    property <length> kept-scroll;
+    property <bool> series-open: Series.open;
+    changed series-open => {
+        if series-open {
+            kept-scroll = list.content-y;
+            list.content-y = 0;
+        } else {
+            list.content-y = kept-scroll;
+        }
+    }
 
     VerticalLayout {
         HorizontalLayout {
             padding-left: pad;
             padding-right: pad;
             padding-top: compact ? 16px : 28px;
-            padding-bottom: 12px;
+            padding-bottom: Series.open ? 20px : 12px;
             spacing: 16px;
+            if Series.open: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: @image-url("icons/back.svg");
+                    label: @tr("Back to the library");
+                    tint: Theme.text;
+                    clicked => { Series.close(); }
+                }
+            }
             VerticalLayout {
                 spacing: 2px;
                 horizontal-stretch: 1;
                 Text {
-                    text: @tr("Library");
+                    text: Series.open ? Series.name : @tr("Library");
                     font-family: Type.serif;
                     font-size: compact ? 30px : 38px;
                     color: Theme.text;
+                    overflow: elide;
                     accessible-role: text;
                 }
                 Text {
-                    text: filtered && books.length > 0 ? Organize.shown-text : subtitle;
+                    text: Series.open ? Series.note : filtered && books.length > 0 ? Organize.shown-text : subtitle;
                     font-size: 14px;
                     color: Theme.text-2;
+                }
+            }
+            if Series.open && Series.next-label != "": VerticalLayout {
+                alignment: center;
+                FilledButton {
+                    text: Series.next-label;
+                    container: Theme.accent;
+                    content: Theme.on-accent;
+                    clicked => { Series.read-next(); }
                 }
             }
             if loading: RibbonLoader {
                 y: 0;
                 label: subtitle;
             }
-            if !compact && books.length > 0: VerticalLayout {
+            if !compact && books.length > 0 && !Series.open: VerticalLayout {
                 alignment: center;
                 SearchBox {
                     width: min(320px, max(200px, root.width * 0.3));
@@ -265,7 +355,7 @@ export component Library inherits Rectangle {
                     edited => { Organize.view-changed(); }
                 }
             }
-            if can-import && books.length > 0: VerticalLayout {
+            if can-import && books.length > 0 && !Series.open: VerticalLayout {
                 alignment: center;
                 FilledButton {
                     text: importing ? @tr("Adding…") : @tr("Add books");
@@ -277,7 +367,7 @@ export component Library inherits Rectangle {
             }
         }
 
-        if compact && books.length > 0: HorizontalLayout {
+        if compact && books.length > 0 && !Series.open: HorizontalLayout {
             padding-left: pad;
             padding-right: pad;
             padding-bottom: 10px;
@@ -288,7 +378,7 @@ export component Library inherits Rectangle {
             }
         }
 
-        if books.length > 0: HorizontalLayout {
+        if books.length > 0 && !Series.open: HorizontalLayout {
             padding-left: pad;
             padding-right: pad;
             padding-bottom: 8px;
@@ -306,7 +396,7 @@ export component Library inherits Rectangle {
         }
 
         // Nothing matches the search and the filters.
-        if books.length > 0 && Organize.shown.length == 0: VerticalLayout {
+        if books.length > 0 && grid.length == 0: VerticalLayout {
             vertical-stretch: 1;
             alignment: center;
             padding: 32px;
@@ -338,23 +428,36 @@ export component Library inherits Rectangle {
         }
 
         list := ListView {
-            visible: Organize.shown.length > 0;
-            for row in ceil(Organize.shown.length / columns): Rectangle {
+            visible: grid.length > 0;
+            for row in ceil(grid.length / columns): Rectangle {
                 height: pitch;
                 for column in columns: BookCell {
                     property <int> index: row * columns + column;
-                    property <int> id: index < Organize.shown.length ? Organize.shown[index] : 0;
+                    property <int> entry: index < grid.length ? grid[index] : 0;
+                    // A series' card.
+                    property <bool> card: entry < 0;
+                    property <int> id: card ? Series.cards[-1 - entry].first : entry;
                     x: pad + column * (cell-width + gap);
                     y: gap / 2;
                     width: cell-width;
                     height: pitch - gap;
-                    visible: index < Organize.shown.length;
+                    visible: index < grid.length;
                     book: books[id];
                     cover-height: cover-height;
-                    selected: id == root.selected;
-                    lifted: id == root.lifted;
+                    selected: !card && id == root.selected;
+                    lifted: !card && id == root.lifted;
                     touch-screen: root.touch-screen;
-                    open(x, y, w, h) => { root.open(id, x, y, w, h); }
+                    stacked: card;
+                    count: card ? Series.cards[-1 - entry].count : 0;
+                    heading: card ? Series.cards[-1 - entry].name : "";
+                    note: card ? Series.cards[-1 - entry].note : Series.open ? Series.issue-notes[index] : "";
+                    open(x, y, w, h) => {
+                        if card {
+                            Series.open-card(-1 - entry);
+                        } else {
+                            root.open(id, x, y, w, h);
+                        }
+                    }
                     menu(x, y) => { root.menu(id, x, y); }
                 }
             }

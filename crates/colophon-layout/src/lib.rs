@@ -11,6 +11,7 @@ pub mod breaks;
 mod chapter;
 mod compat;
 mod dom;
+mod fonts;
 pub mod hyphenate;
 mod math;
 mod media;
@@ -20,6 +21,7 @@ mod selection;
 
 pub use chapter::{Chapter, Link, Timings};
 pub use dom::BlitzDom;
+pub use fonts::{AddedFonts, FontError, add_font, remove_fonts, unwrap_font};
 pub use media::{MEDIA_CSS, MediaBox, MediaKind};
 pub use selection::{Highlight, PageBlock, PageRect, TextPos};
 

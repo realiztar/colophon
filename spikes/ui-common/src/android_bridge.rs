@@ -28,9 +28,29 @@ use colophon_media::{Action, Labels, Playback};
 
 #[cfg(target_os = "android")]
 pub use platform::{
-    AndroidMedia, AndroidSpeech, init, keep_screen_on, open_media, opened_with, pick_books, save_document,
-    set_brightness, set_immersive, set_orientation, share_text,
+    AndroidMedia, AndroidSpeech, init, keep_screen_on, open_media, opened_with, pick_books, pick_fonts,
+    save_document, set_brightness, set_immersive, set_orientation, share_text,
 };
+
+/// The kinds of font file the picker offers: TrueType, OpenType, WOFF and
+/// WOFF2 under their names old and new, and `application/octet-stream`,
+/// which many providers give font files.
+pub const FONT_MIME_TYPES: &[&str] = &[
+    "font/ttf",
+    "font/otf",
+    "font/sfnt",
+    "font/collection",
+    "font/woff",
+    "font/woff2",
+    "application/x-font-ttf",
+    "application/x-font-otf",
+    "application/x-font-truetype",
+    "application/x-font-opentype",
+    "application/vnd.ms-opentype",
+    "application/font-sfnt",
+    "application/font-woff",
+    "application/octet-stream",
+];
 
 /// The kinds of file the picker offers and "Open with" accepts: EPUB, the
 /// formats Colophon converts, and `application/octet-stream`, which some
@@ -495,6 +515,20 @@ mod platform {
         let started = with_helper("pick_books", |env, helper| {
             let all: Vec<&str> = BOOK_MIME_TYPES.iter().chain(AUDIO_MIME_TYPES).copied().collect();
             let mime_types = string_array(env, &all)?;
+            helper.pick_books(env, request, &mime_types)
+        });
+        if started.is_none() {
+            PICKS.finish(request, Vec::new());
+        }
+    }
+
+    /// Opens the system's file picker for fonts, several at once, like
+    /// [`pick_books`]: `on_picked` gets the paths of their copies in the
+    /// app's cache, on another thread; none if the user cancels.
+    pub fn pick_fonts(on_picked: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
+        let request = PICKS.add(Box::new(on_picked));
+        let started = with_helper("pick_fonts", |env, helper| {
+            let mime_types = string_array(env, super::FONT_MIME_TYPES)?;
             helper.pick_books(env, request, &mime_types)
         });
         if started.is_none() {

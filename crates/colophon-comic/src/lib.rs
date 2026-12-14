@@ -22,4 +22,6 @@ pub use decode::decode_image;
 pub use error::{Error, Result};
 pub use image::RgbaImage;
 pub use info::{Direction, Info, Manga, PageInfo, PageKind};
+/// Natural order of names and numbers: "2" before "10", case ignored.
+pub use natural::compare as natural_order;
 pub use panels::panels;

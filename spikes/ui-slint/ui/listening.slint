@@ -3,6 +3,7 @@
 
 import { Theme, Type } from "theme.slint";
 import { IconButton, Slider } from "widgets.slint";
+import { Keys, KeyAction } from "keys.slint";
 
 // A chapter of the list: its title, where it starts and how long it is.
 export struct AudioChapter {
@@ -170,7 +171,10 @@ export component AudioPlayer inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
-            if event.text == Key.Escape || event.text == Key.Back {
+            // What the key does, as Settings has it (shortcuts.rs).
+            let action = Keys.action(2, event.text, event.modifiers.control, event.modifiers.alt,
+                event.modifiers.shift, event.modifiers.meta);
+            if action == KeyAction.back || event.text == Key.Back {
                 if Listening.sheet != 0 {
                     Listening.sheet = 0;
                 } else {
@@ -178,15 +182,15 @@ export component AudioPlayer inherits Rectangle {
                 }
                 return accept;
             }
-            if event.text == " " {
+            if action == KeyAction.play-pause {
                 Listening.toggle();
                 return accept;
             }
-            if event.text == Key.LeftArrow {
+            if action == KeyAction.skip-back {
                 Listening.skip(-30);
                 return accept;
             }
-            if event.text == Key.RightArrow {
+            if action == KeyAction.skip-forward {
                 Listening.skip(30);
                 return accept;
             }
