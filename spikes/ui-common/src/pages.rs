@@ -366,6 +366,12 @@ impl BookPages {
         self.fixed_book.is_some() && self.chapter.is_fixed()
     }
 
+    /// Whether the document on screen is written vertically and shown
+    /// horizontally, as Colophon cannot lay out vertical text yet.
+    pub fn shown_horizontally(&self) -> bool {
+        self.chapter.shown_horizontally()
+    }
+
     /// Whether fixed-layout pages are paired in spreads now.
     fn pairing(&self) -> bool {
         self.spread && !self.spreads.is_empty()

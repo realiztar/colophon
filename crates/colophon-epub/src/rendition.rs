@@ -1,9 +1,11 @@
 //! How the publisher wants the pages shown: fixed layout (`pre-paginated`)
-//! documents, their size (viewport), and which side of a spread each page
-//! goes on.
+//! documents, their size (viewport), which side of a spread each page goes
+//! on, vertical writing, and the stylesheets a document applies.
 
-use crate::book::{Book, decode_text, non_empty};
-use crate::features::start_tags;
+use std::ops::Range;
+
+use crate::book::{Book, decode_text, non_empty, resolve_href};
+use crate::features::{has_vertical_writing, start_tags};
 
 const APPLE_DISPLAY_OPTIONS: &str = "/META-INF/com.apple.ibooks.display-options.xml";
 
@@ -95,6 +97,89 @@ impl Book {
             meta.by_property("rendition:viewport").find_map(|m| parse_viewport(m.value()))
         })
     }
+}
+
+impl Book {
+    /// Whether a content document (its path and source) is set in vertical
+    /// writing: its own styles, or a stylesheet it applies, give a vertical
+    /// `writing-mode`. Alternate stylesheets do not count.
+    pub fn is_vertical(&self, path: &str, source: &str) -> bool {
+        has_vertical_writing(source)
+            || style_links(source).iter().filter(|link| !link.alternate).any(|link| {
+                let Some((css, _)) = link.href.and_then(|href| resolve_href(path, href)) else {
+                    return false;
+                };
+                self.resource(&css).is_ok_and(|bytes| has_vertical_writing(&decode_text(bytes)))
+            })
+    }
+}
+
+/// A document's source with only the stylesheets a reader applies on: its
+/// own and preferred ones, not its alternate ones (`rel="alternate
+/// stylesheet"`), which Blitz would load too. With `horizontal`, for a
+/// document in vertical writing shown horizontally, its horizontal
+/// alternate (EPUB Alternate Style Tags: `class="horizontal"`) replaces its
+/// vertical stylesheets (`class="vertical"`), when it has one.
+pub fn choose_stylesheets(source: &str, horizontal: bool) -> String {
+    let links = style_links(source);
+    let swap = horizontal && links.iter().any(|link| link.alternate && link.has_class("horizontal"));
+    let mut chosen = source.to_string();
+    // From the end, so that the ranges before stay where they are.
+    for link in links.iter().rev() {
+        let on = match link.alternate {
+            true => swap && link.has_class("horizontal"),
+            false => !(swap && link.has_class("vertical")),
+        };
+        if link.alternate || !on {
+            // Without the `stylesheet` token, a link loads nothing.
+            chosen.replace_range(link.rel.clone(), if on { "stylesheet" } else { "alternate" });
+        }
+    }
+    chosen
+}
+
+/// A `<link>` of a document to a stylesheet.
+struct StyleLink<'a> {
+    /// Where its `rel` value is in the document.
+    rel: Range<usize>,
+    /// An alternate stylesheet, which applies only when chosen.
+    alternate: bool,
+    href: Option<&'a str>,
+    class: &'a str,
+}
+
+impl StyleLink<'_> {
+    fn has_class(&self, class: &str) -> bool {
+        self.class.split_whitespace().any(|c| c.eq_ignore_ascii_case(class))
+    }
+}
+
+/// The stylesheet links of a document, leaving out those in comments.
+fn style_links(source: &str) -> Vec<StyleLink<'_>> {
+    start_tags(source)
+        .filter(|(at, name)| name.eq_ignore_ascii_case("link") && !in_comment(source, *at))
+        .filter_map(|(at, _)| {
+            let tag = &source[at..at + source[at..].find('>')?];
+            let rel = attribute(tag, "rel")?;
+            let tokens = || rel.split_whitespace();
+            if !tokens().any(|t| t.eq_ignore_ascii_case("stylesheet")) {
+                return None;
+            }
+            // `rel` is a slice of `source`: where it starts in it.
+            let start = rel.as_ptr() as usize - source.as_ptr() as usize;
+            Some(StyleLink {
+                rel: start..start + rel.len(),
+                alternate: tokens().any(|t| t.eq_ignore_ascii_case("alternate")),
+                href: attribute(tag, "href"),
+                class: attribute(tag, "class").unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Whether byte `at` of markup is inside a comment.
+fn in_comment(source: &str, at: usize) -> bool {
+    source[..at].rfind("<!--").is_some_and(|open| !source[open..at].contains("-->"))
 }
 
 /// The spreads of a fixed-layout book, in reading order: each with its two
@@ -356,5 +441,68 @@ mod tests {
         assert_eq!(book.page_spread(1), PageSpread::Center);
         assert_eq!(book.spreads(), Spreads::Landscape);
         assert_eq!(book.viewport(1), None);
+    }
+
+    #[test]
+    fn chooses_the_stylesheets_a_reader_applies() {
+        let head = r#"<link rel="alternate stylesheet" type="text/css" href="h.css"
+        class="horizontal" title="Yoko" />
+  <link rel="stylesheet" type="text/css" href="v.css" class="vertical" title="Tate" />
+  <!-- <link rel="alternate stylesheet" href="old.css"/> -->
+  <link rel="stylesheet" href="base.css"/>"#;
+        // As published: the alternate stylesheet is off.
+        let chosen = choose_stylesheets(head, false);
+        assert!(chosen.contains(r#"rel="alternate" type="text/css" href="h.css""#));
+        assert!(chosen.contains(r#"rel="stylesheet" type="text/css" href="v.css""#));
+        assert!(chosen.contains(r#"<link rel="alternate stylesheet" href="old.css"/>"#), "a comment");
+        // Shown horizontally: the horizontal alternate instead of the vertical one.
+        let chosen = choose_stylesheets(head, true);
+        assert!(chosen.contains(r#"rel="stylesheet" type="text/css" href="h.css""#));
+        assert!(chosen.contains(r#"rel="alternate" type="text/css" href="v.css""#));
+        assert!(chosen.contains(r#"<link rel="stylesheet" href="base.css"/>"#));
+        // Without a horizontal alternate, the vertical stylesheet stays.
+        let single =
+            r#"<link rel="stylesheet" href="v.css" class="vertical"/><link rel="icon" href="i.png"/>"#;
+        assert_eq!(choose_stylesheets(single, true), single);
+    }
+
+    #[test]
+    fn finds_vertical_writing_in_a_document_and_its_stylesheets() {
+        let manifest = r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="c1" href="text/c1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c2" href="text/c2.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c3" href="text/c3.xhtml" media-type="application/xhtml+xml"/>
+    <item id="v" href="css/vertical.css" media-type="text/css"/>
+    <item id="h" href="css/horizontal.css" media-type="text/css"/>"#;
+        let spine = r#"<spine page-progression-direction="rtl"><itemref idref="c1"/><itemref idref="c2"/>
+    <itemref idref="c3"/></spine>"#;
+        let opf = package("3.0", "", manifest, spine);
+        let nav = xhtml(r#"<nav epub:type="toc"><ol><li><a href="text/c1.xhtml">1</a></li></ol></nav>"#);
+        let with_head = |head: &str| xhtml("<p>x</p>").replace("<title>", &format!("{head}<title>"));
+        // Vertical by its stylesheet, with a horizontal alternate.
+        let c1 = with_head(
+            r#"<link rel="alternate stylesheet" href="../css/horizontal.css" class="horizontal"/>
+            <link rel="stylesheet" href="../css/vertical.css" class="vertical"/>"#,
+        );
+        // Vertical by its own style.
+        let c2 = with_head(r#"<style>html { writing-mode: vertical-rl }</style>"#);
+        // Horizontal, with a vertical alternate it does not apply.
+        let c3 = with_head(
+            r#"<link rel="stylesheet" href="../css/horizontal.css"/>
+            <link rel="alternate stylesheet" href="../css/vertical.css"/>"#,
+        );
+        let book = Book::from_bytes(epub(&[
+            ("OEBPS/content.opf", opf.as_bytes()),
+            ("OEBPS/nav.xhtml", nav.as_bytes()),
+            ("OEBPS/text/c1.xhtml", c1.as_bytes()),
+            ("OEBPS/text/c2.xhtml", c2.as_bytes()),
+            ("OEBPS/text/c3.xhtml", c3.as_bytes()),
+            ("OEBPS/css/vertical.css", b"html { -epub-writing-mode: vertical-rl; }"),
+            ("OEBPS/css/horizontal.css", b"html { max-width: 28em; }"),
+        ]))
+        .unwrap();
+        let vertical: Vec<bool> =
+            (0..3).map(|i| book.is_vertical(&book.spine()[i].path, &book.document(i).unwrap())).collect();
+        assert_eq!(vertical, [true, true, false]);
     }
 }

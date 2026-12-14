@@ -201,7 +201,7 @@ fn root_language(tag: &str) -> Option<String> {
 
 /// Whether CSS (a stylesheet, or a document with `style`) sets a vertical
 /// `writing-mode` (also `-epub-` and `-webkit-` prefixed, and the old `tb-rl`).
-fn has_vertical_writing(css: &str) -> bool {
+pub(crate) fn has_vertical_writing(css: &str) -> bool {
     css.match_indices("writing-mode").any(|(i, name)| {
         let Some(value) = css[i + name.len()..].trim_start().strip_prefix(':') else { return false };
         let value = value.trim_start().trim_start_matches(['"', '\'']);

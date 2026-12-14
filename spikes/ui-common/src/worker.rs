@@ -130,6 +130,9 @@ pub struct PageEvent {
     /// The page on screen is a page of a fixed-layout book, a document of
     /// its own: its location counts documents.
     pub fixed_page: bool,
+    /// The document on screen is written vertically and shown horizontally,
+    /// as Colophon cannot lay out vertical text yet.
+    pub horizontal: bool,
 }
 
 #[derive(Debug)]
@@ -373,6 +376,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                 rtl: pages.rtl(),
                 fixed: pages.fixed_layout(),
                 fixed_page: pages.fixed_page(),
+                horizontal: pages.shown_horizontally(),
             });
         }
     }
@@ -400,6 +404,7 @@ fn ahead_event(pages: &BookPages, image: PageImage, forward: bool) -> PageEvent 
         rtl: pages.rtl(),
         fixed: pages.fixed_layout(),
         fixed_page: pages.fixed_page(),
+        horizontal: false,
     }
 }
 

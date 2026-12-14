@@ -107,6 +107,9 @@ struct State {
     shown: usize,
     /// The page on screen is a fixed-layout one: its location counts documents.
     fixed_page: bool,
+    /// The reader was told the open book's vertical text is shown
+    /// horizontally.
+    told_horizontal: bool,
     /// Pages painted since the measurements asked for them.
     pages_painted: usize,
     measuring: bool,
@@ -253,6 +256,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
             location: None,
             shown: 1,
             fixed_page: false,
+            told_horizontal: false,
             pages_painted: 0,
             measuring: false,
             ahead: [None, None],
@@ -923,6 +927,7 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     with_state(|s| {
         s.reading = Some(index);
         s.location = None;
+        s.told_horizontal = false;
         // Without a saved place, the saved share of the book will do.
         let progress = match group {
             Some(progress) => Some(progress).filter(|p| *p > 0.0),
@@ -1043,22 +1048,34 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
         return;
     }
     // A page for a book closed since is of no use.
-    let Some((lang, reading, echo)) = with_state(|s| {
+    let Some((lang, reading, echo, tell_horizontal)) = with_state(|s| {
         s.location = Some(event.location);
         s.shown = event.shown;
         s.fixed_page = event.fixed_page;
+        let tell_horizontal = event.horizontal && !s.told_horizontal;
+        s.told_horizontal |= event.horizontal;
         s.pages_painted += 1;
         if s.measuring {
             s.report.page_latency.push(ms(event.latency));
         }
         // What was painted ahead was for the page before.
         s.ahead = [None, None];
-        (s.lang, s.reading.is_some(), s.echo.take())
+        (s.lang, s.reading.is_some(), s.echo.take(), tell_horizontal)
     }) else {
         return;
     };
     if !reading {
         return;
+    }
+    if tell_horizontal {
+        notify(
+            app,
+            match lang.is_spanish() {
+                true => "Este libro está escrito en vertical. Por ahora, Colophon lo muestra en horizontal.",
+                false => "This book is written vertically. Colophon shows it horizontally for now.",
+            }
+            .to_string(),
+        );
     }
     show_ahead(app, [None, None]);
     home::turned(event.place.clone());

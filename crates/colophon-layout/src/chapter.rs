@@ -12,6 +12,7 @@ use colophon_epub::Book;
 use colophon_epub::book::resolve_href;
 use colophon_epub::cfi::dom::DomPoint;
 use colophon_epub::cfi::roxml::xml_compatible;
+use colophon_epub::rendition::choose_stylesheets;
 use kurbo::{Affine, Rect};
 use parley::PositionedLayoutItem;
 use parley_web::Affinity;
@@ -119,6 +120,12 @@ fn svg_page(path: &str) -> String {
     )
 }
 
+/// Lays out a document written vertically as horizontal text: the sizes it
+/// gives the page for vertical lines (a height for the line length) do not
+/// fit horizontal ones.
+const HORIZONTAL_CSS: &str = "html, body, body * { writing-mode: horizontal-tb !important; }
+     html { max-height: none !important; max-width: none !important; }";
+
 /// A content document laid out in pages.
 pub struct Chapter {
     pub(crate) doc: HtmlDocument,
@@ -135,6 +142,8 @@ pub struct Chapter {
     pub(crate) settings: Settings,
     /// Set for a fixed-layout page.
     pub(crate) fixed: Option<Fixed>,
+    /// A document in vertical writing, laid out horizontally.
+    horizontal: bool,
     timings: Timings,
 }
 
@@ -166,12 +175,19 @@ impl Chapter {
             true => svg_page(&path),
             false => book.document(spine_index)?,
         };
+        // Blitz cannot lay out vertical text yet: such a document is shown
+        // horizontally, with its horizontal stylesheet if it has one.
+        let horizontal = book.is_vertical(&path, &source);
+        let source = choose_stylesheets(&source, horizontal);
 
         let start = Instant::now();
         let scale = settings.scale;
         let mut ua_stylesheets = vec![UserAgentStylesheet::default_sheet()];
         if fixed.is_none() {
             ua_stylesheets.push(UserAgentStylesheet::parse(&settings.reader_css()));
+        }
+        if horizontal {
+            ua_stylesheets.push(UserAgentStylesheet::parse(HORIZONTAL_CSS));
         }
         let config = DocumentConfig {
             viewport: Some(Viewport::new(
@@ -244,6 +260,7 @@ impl Chapter {
             hyphenation,
             settings: settings.clone(),
             fixed,
+            horizontal,
             timings: Timings { parse, hyphenate, layout, paginate },
         })
     }
@@ -251,6 +268,12 @@ impl Chapter {
     /// Whether this is a fixed-layout page, laid out by its publisher.
     pub fn is_fixed(&self) -> bool {
         self.fixed.is_some()
+    }
+
+    /// Whether this document is written vertically and shown horizontally,
+    /// as Colophon cannot lay out vertical text yet.
+    pub fn shown_horizontally(&self) -> bool {
+        self.horizontal
     }
 
     /// Places a fixed-layout page in the reader's page: `align` 0 against
