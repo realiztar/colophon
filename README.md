@@ -153,6 +153,7 @@ Colophon is written in **Rust**, with no browser hidden inside.
 - `crates/colophon-djvu`: renders DjVu pages and finds their hidden text, with [djvu-rs](https://github.com/matyushkin/djvu-rs).
 - `crates/colophon-dict`: reads StarDict dictionaries and asks Wiktionary and Wikipedia.
 - `crates/colophon-audio`: audiobooks and their chapters, the player, and reading aloud with the system's voices.
+- `crates/colophon-media`: the system's media controls for audiobooks: MPRIS on Linux, the media overlay on Windows, and on Android a media session with a notification that keeps books playing in the background.
 - `crates/colophon-theme`: Material 3 color schemes, reading themes and colors from covers.
 - `crates/colophon-connect-api`: what the app and the Connect server say to each other, and the app's client.
 - `server`: the Colophon Connect server (package `colophon-connect`): a small JSON API over SQLite. See [server/README.md](server/README.md).

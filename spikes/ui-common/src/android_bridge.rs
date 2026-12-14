@@ -1,13 +1,19 @@
 //! What the Android app asks of the system beyond Slint: books in through
 //! the system's file picker or "Open with", files out, sharing, the
 //! reader's screen (brightness, orientation, immersive mode, staying on),
-//! and reading aloud with the system's TextToSpeech ([`AndroidSpeech`], a
-//! colophon-audio speech backend that [`init`] installs as the system's).
+//! reading aloud with the system's TextToSpeech ([`AndroidSpeech`], a
+//! colophon-audio speech backend that [`init`] installs as the system's),
+//! and the audiobook's media controls ([`AndroidMedia`], colophon-media's
+//! backend, which [`init`] installs too).
 //!
-//! The Java half, `java/dev/colophon/ColophonAndroid.java`, is compiled to
-//! DEX by build.rs and loaded from memory, as Slint does with its own helper:
-//! the activity is a NativeActivity with no Java code of its own. Call
-//! [`init`] once at start. The rest may be called from any thread, Slint's
+//! The Java half, `java/dev/colophon/ColophonAndroid.java` and the classes
+//! beside it, is compiled to DEX by build.rs and loaded from memory, as
+//! Slint does with its own helper: the activity is a NativeActivity with no
+//! Java code of its own. An APK that plays audiobooks in the background
+//! carries the same classes as code too, since Android creates its
+//! `PlaybackService` by name: the loader in memory asks the activity's class
+//! loader first, so those are the ones used, and there is one copy of each.
+//! Call [`init`] once at start. The rest may be called from any thread, Slint's
 //! included; without `init` they do nothing, and requests end empty. Results
 //! come on another thread: hand them to Slint with `invoke_from_event_loop`.
 //!
@@ -16,11 +22,14 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use colophon_media::{Action, Labels, Playback};
 
 #[cfg(target_os = "android")]
 pub use platform::{
-    AndroidSpeech, init, keep_screen_on, opened_with, pick_books, save_document, set_brightness,
-    set_immersive, set_orientation, share_text,
+    AndroidMedia, AndroidSpeech, init, keep_screen_on, opened_with, pick_books, save_document,
+    set_brightness, set_immersive, set_orientation, share_text,
 };
 
 /// The kinds of file the picker offers and "Open with" accepts: EPUB, the
@@ -234,6 +243,49 @@ fn tts_error_message(code: i32) -> &'static str {
     }
 }
 
+/// What the user asked of the media controls, from the Java half's
+/// `MediaPlayback.ACTION_*` and its seconds.
+fn media_action(code: i32, seconds: f64) -> Option<Action> {
+    Some(match code {
+        0 => Action::Play,
+        1 => Action::Pause,
+        2 => Action::Toggle,
+        3 => Action::Next,
+        4 => Action::Previous,
+        5 if seconds.is_finite() => Action::SeekBy(seconds),
+        6 if seconds.is_finite() && seconds >= 0.0 => Action::SetPosition(Duration::from_secs_f64(seconds)),
+        7 => Action::Stop,
+        _ => return None,
+    })
+}
+
+/// The playback as the Java half takes it: a `MediaPlayback.STATE_*` and
+/// the position in milliseconds.
+fn media_state(playback: &Playback) -> (i32, i64) {
+    match *playback {
+        Playback::Stopped => (0, 0),
+        Playback::Paused { position } => (1, millis(position)),
+        Playback::Playing { position } => (2, millis(position)),
+    }
+}
+
+/// The media controls' texts, in the order of `MediaPlayback.LABEL_*`.
+fn media_labels(labels: &Labels) -> [&str; 7] {
+    [
+        &labels.channel,
+        &labels.play,
+        &labels.pause,
+        &labels.previous,
+        &labels.next,
+        &labels.back,
+        &labels.forward,
+    ]
+}
+
+fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
 /// What a request calls with its answer.
 type Callback<T> = Box<dyn FnOnce(T) + Send>;
 
@@ -271,6 +323,7 @@ impl<T> Waiting<T> {
 mod platform {
     use std::collections::BTreeMap;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Mutex, OnceLock, PoisonError};
 
     use android_activity::AndroidApp;
@@ -278,14 +331,15 @@ mod platform {
         BackendEvent, EventSink, SpeakRequest, SpeechBackend, SpeechError, Voice, install_system_backend,
         utf16_range_to_utf8,
     };
+    use colophon_media::{ActionSink, Backend, Config, Error as MediaError, Metadata, PlaybackUpdate};
     use jni::objects::{JClass, JClassLoader, JObject, JObjectArray, JString, JValue, LoaderContext};
     use jni::refs::Global;
-    use jni::sys::{jboolean, jint, jlong};
+    use jni::sys::{jboolean, jdouble, jint, jlong};
     use jni::{Env, JavaVM, jni_sig, jni_str};
 
     use super::{
-        AUDIO_MIME_TYPES, BOOK_MIME_TYPES, Orientation, Waiting, import_name, parse_voice_line,
-        tts_error_message, window_brightness,
+        AUDIO_MIME_TYPES, BOOK_MIME_TYPES, Orientation, Waiting, import_name, media_action, media_labels,
+        media_state, millis, parse_voice_line, tts_error_message, window_brightness,
     };
 
     /// The Java half, compiled by build.rs.
@@ -323,6 +377,11 @@ mod platform {
                 pub fn tts_voices() -> JString[],
                 pub fn tts_stop(),
                 pub fn tts_shutdown(),
+                pub fn media_open(labels: JString[], skip_ms: jlong),
+                pub fn media_metadata(title: JString, artist: JString, album: JString, duration_ms: jlong),
+                pub fn media_cover(cover: jbyte[]),
+                pub fn media_playback(state: jint, position_ms: jlong, speed: jfloat),
+                pub fn media_close(),
             },
             native_methods_export = false,
             native_methods {
@@ -354,6 +413,10 @@ mod platform {
                     sig = (id: jlong, start: jint, end: jint),
                     fn = super::on_tts_range,
                 },
+                static fn media_action {
+                    sig = (action: jint, seconds: jdouble),
+                    fn = super::on_media_action,
+                },
             },
         }
     }
@@ -364,7 +427,8 @@ mod platform {
     static SAVES: Waiting<bool> = Waiting::new();
 
     /// Loads the Java half and registers its native methods, and makes
-    /// [`AndroidSpeech`] colophon-audio's system speech; once, at start.
+    /// [`AndroidSpeech`] colophon-audio's system speech and [`AndroidMedia`]
+    /// colophon-media's system controls; once, at start.
     pub fn init(app: &AndroidApp) {
         if HELPER.get().is_some() {
             return;
@@ -374,6 +438,9 @@ mod platform {
                 let _ = HELPER.set(helper);
                 install_system_backend(|| {
                     AndroidSpeech::new().map(|s| Box::new(s) as Box<dyn SpeechBackend>)
+                });
+                colophon_media::install_system_backend(|config, actions| {
+                    AndroidMedia::new(config, actions).map(|m| Box::new(m) as Box<dyn Backend>)
                 });
             }
             Err(e) => log::error!("android_bridge: {e}"),
@@ -660,6 +727,119 @@ mod platform {
         Ok(())
     }
 
+    /// Who has the media controls, and where what the user asks goes.
+    struct Media {
+        /// The newest [`AndroidMedia`]'s number; 0 for none.
+        owner: u64,
+        actions: Option<ActionSink>,
+    }
+
+    static MEDIA: Mutex<Media> = Mutex::new(Media { owner: 0, actions: None });
+    static MEDIA_OWNERS: AtomicU64 = AtomicU64::new(1);
+
+    fn media() -> std::sync::MutexGuard<'static, Media> {
+        MEDIA.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Android's media controls, for colophon-media: a `MediaSession` (the
+    /// lock screen, quick settings, Bluetooth and headset buttons) with its
+    /// media notification, the audio focus, a pause when the headphones are
+    /// unplugged, and while the book plays a foreground service and a wake
+    /// lock, so that it plays on in the background (see the Java half's
+    /// `MediaPlayback` and `PlaybackService`; the service needs the APK to
+    /// carry the Java code and the manifest to declare it). One at a time: a
+    /// newer one takes over, and an older one then does nothing.
+    #[derive(Debug)]
+    pub struct AndroidMedia {
+        owner: u64,
+    }
+
+    impl AndroidMedia {
+        /// Fails without [`init`].
+        pub fn new(config: &Config, actions: ActionSink) -> Result<AndroidMedia, MediaError> {
+            if HELPER.get().is_none() {
+                return Err(MediaError::Unavailable("android_bridge::init has not run".into()));
+            }
+            let owner = MEDIA_OWNERS.fetch_add(1, Ordering::Relaxed);
+            *media() = Media { owner, actions: Some(actions) };
+            let opened = with_helper("media_open", |env, helper| {
+                let labels = string_array(env, &media_labels(&config.labels))?;
+                helper.media_open(env, &labels, millis(config.skip))
+            });
+            if opened.is_none() {
+                *media() = Media { owner: 0, actions: None };
+                return Err(MediaError::Unavailable("no media session".into()));
+            }
+            Ok(AndroidMedia { owner })
+        }
+
+        fn is_current(&self) -> bool {
+            media().owner == self.owner
+        }
+    }
+
+    impl Backend for AndroidMedia {
+        fn set_metadata(&mut self, metadata: &Metadata, cover_changed: bool) -> Result<(), MediaError> {
+            if !self.is_current() {
+                return Ok(());
+            }
+            with_helper("media_metadata", |env, helper| {
+                let title = JString::new(env, &metadata.title)?;
+                let artist = JString::new(env, metadata.author.as_deref().unwrap_or_default())?;
+                let album = JString::new(env, metadata.album.as_deref().unwrap_or_default())?;
+                let duration = metadata.duration.map_or(-1, millis);
+                helper.media_metadata(env, &title, &artist, &album, duration)?;
+                if cover_changed {
+                    let cover = env.byte_array_from_slice(metadata.cover.as_deref().unwrap_or_default())?;
+                    helper.media_cover(env, &cover)?;
+                }
+                Ok(())
+            })
+            .ok_or_else(|| MediaError::Failed("the media session did not take the metadata".into()))
+        }
+
+        fn set_playback(&mut self, update: &PlaybackUpdate) -> Result<(), MediaError> {
+            // Android moves a playing position on by itself.
+            if !update.is_news() || !self.is_current() {
+                return Ok(());
+            }
+            let (state, position) = media_state(&update.playback);
+            with_helper("media_playback", |env, helper| {
+                helper.media_playback(env, state, position, update.speed)
+            })
+            .ok_or_else(|| MediaError::Failed("the media session did not take the playback".into()))
+        }
+    }
+
+    impl Drop for AndroidMedia {
+        fn drop(&mut self) {
+            {
+                let mut media = media();
+                if media.owner != self.owner {
+                    return;
+                }
+                *media = Media { owner: 0, actions: None };
+            }
+            with_helper("media_close", |env, helper| helper.media_close(env));
+        }
+    }
+
+    fn on_media_action<'local>(
+        _env: &mut Env<'local>,
+        _class: JClass<'local>,
+        action: jint,
+        seconds: jdouble,
+    ) -> jni::errors::Result<()> {
+        // Not under the lock: the app may make or drop controls in return.
+        let actions = media().actions.clone();
+        match (media_action(action, seconds), actions) {
+            (Some(action), Some(actions)) => actions.send(action),
+            (None, _) => log::warn!("android_bridge: unknown media action {action} ({seconds})"),
+            (Some(_), None) => {}
+        }
+        Ok(())
+    }
+
     fn string_array<'local>(
         env: &mut Env<'local>,
         items: &[&str],
@@ -863,6 +1043,80 @@ mod tests {
     fn tts_errors_have_words() {
         assert_eq!(tts_error_message(-9), "the voice is still being downloaded");
         assert_eq!(tts_error_message(-1), "the speech engine failed");
+    }
+
+    /// The Java half's numbers for actions, states and texts are these.
+    #[test]
+    fn media_codes_are_the_java_halfs() {
+        let java = include_str!("../java/dev/colophon/MediaPlayback.java");
+        let constant = |name: &str| -> i32 {
+            let line = java.lines().find(|l| l.contains(&format!(" int {name} = "))).expect(name);
+            line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().unwrap()
+        };
+        let actions = [
+            ("ACTION_PLAY", Action::Play),
+            ("ACTION_PAUSE", Action::Pause),
+            ("ACTION_TOGGLE", Action::Toggle),
+            ("ACTION_NEXT", Action::Next),
+            ("ACTION_PREVIOUS", Action::Previous),
+            ("ACTION_SEEK_BY", Action::SeekBy(-30.0)),
+            ("ACTION_SET_POSITION", Action::SetPosition(Duration::from_millis(1500))),
+            ("ACTION_STOP", Action::Stop),
+        ];
+        for (name, action) in actions {
+            let seconds = match action {
+                Action::SeekBy(seconds) => seconds,
+                Action::SetPosition(at) => at.as_secs_f64(),
+                _ => 0.0,
+            };
+            assert_eq!(media_action(constant(name), seconds), Some(action), "{name}");
+        }
+
+        let at = Duration::from_millis(61_250);
+        assert_eq!(media_state(&Playback::Stopped), (constant("STATE_STOPPED"), 0));
+        assert_eq!(media_state(&Playback::Paused { position: at }), (constant("STATE_PAUSED"), 61_250));
+        assert_eq!(media_state(&Playback::Playing { position: at }), (constant("STATE_PLAYING"), 61_250));
+
+        let labels = Labels::for_language("es", Duration::from_secs(30));
+        let sent = media_labels(&labels);
+        let texts = [
+            ("LABEL_CHANNEL", &labels.channel),
+            ("LABEL_PLAY", &labels.play),
+            ("LABEL_PAUSE", &labels.pause),
+            ("LABEL_PREVIOUS", &labels.previous),
+            ("LABEL_NEXT", &labels.next),
+            ("LABEL_BACK", &labels.back),
+            ("LABEL_FORWARD", &labels.forward),
+        ];
+        for (name, text) in texts {
+            assert_eq!(sent[constant(name) as usize], text.as_str(), "{name}");
+        }
+    }
+
+    #[test]
+    fn media_actions_need_their_seconds() {
+        assert_eq!(media_action(5, f64::NAN), None);
+        assert_eq!(media_action(6, -1.0), None);
+        assert_eq!(media_action(8, 0.0), None);
+        assert_eq!(millis(Duration::MAX), i64::MAX);
+    }
+
+    /// The app's manifest declares the playback service, as a media one,
+    /// with its permissions, and has the code for it.
+    #[test]
+    fn manifest_declares_the_playback_service() {
+        let manifest = include_str!("../../ui-slint/android/AndroidManifest.xml");
+        let service = manifest.split("<service").nth(1).expect("no service").split("/>").next().unwrap();
+        assert!(service.contains("android:name=\"dev.colophon.PlaybackService\""), "{service}");
+        assert!(service.contains("android:foregroundServiceType=\"mediaPlayback\""), "{service}");
+        assert!(service.contains("android:exported=\"false\""), "{service}");
+        for permission in
+            ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "POST_NOTIFICATIONS", "WAKE_LOCK"]
+        {
+            let line = format!("<uses-permission android:name=\"android.permission.{permission}\" />");
+            assert!(manifest.contains(&line), "{permission}");
+        }
+        assert!(manifest.contains("android:hasCode=\"true\""));
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! On Android, compiles the Java half of src/android_bridge.rs
-//! (java/dev/colophon/ColophonAndroid.java) to DEX in OUT_DIR/classes.dex,
+//! On Android, compiles the Java half of src/android_bridge.rs (java/, with
+//! ColophonAndroid.java and what it uses) to DEX in OUT_DIR/classes.dex,
 //! which the library embeds and loads from memory, as Slint does with its own
 //! helper. Needs a JDK (JAVA_HOME, else `java` on the PATH) and the Android
 //! SDK: android.jar from ANDROID_JAR, else the platform ANDROID_PLATFORM
@@ -11,7 +11,12 @@ use std::path::{Path, PathBuf};
 
 use android_build::{Dexer, JavaBuild};
 
-const JAVA_SOURCE: &str = "java/dev/colophon/ColophonAndroid.java";
+const JAVA_SOURCES: [&str; 3] = [
+    "java/dev/colophon/ColophonAndroid.java",
+    // The media controls, and the service that keeps the book playing.
+    "java/dev/colophon/MediaPlayback.java",
+    "java/dev/colophon/PlaybackService.java",
+];
 /// The app's minimum Android version (the manifests' minSdkVersion).
 const MIN_API: u32 = 28;
 
@@ -35,7 +40,7 @@ fn main() {
         .expect("no android.jar: set ANDROID_JAR to one, or ANDROID_HOME to an Android SDK with a platform");
 
     let output = JavaBuild::new()
-        .file(JAVA_SOURCE)
+        .files(JAVA_SOURCES)
         .class_path(&android_jar)
         .classes_out_dir(&classes)
         .java_source_version(8)
@@ -51,7 +56,7 @@ fn main() {
         .output()
         .unwrap_or_else(|e| panic!("could not run javac: {e}"));
     if !output.status.success() {
-        panic!("javac failed on {JAVA_SOURCE}:\n{}", String::from_utf8_lossy(&output.stderr));
+        panic!("javac failed on {JAVA_SOURCES:?}:\n{}", String::from_utf8_lossy(&output.stderr));
     }
 
     let output = Dexer::new()
