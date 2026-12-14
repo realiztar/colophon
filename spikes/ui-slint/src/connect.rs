@@ -1800,7 +1800,7 @@ fn show_me(app: &App) {
     connect.set_tint(tint(&me.username));
     connect.set_public(me.public);
     connect.set_ranked(me.ranked);
-    connect.set_plus(me.plus);
+    connect.set_plus(colophon_connect_api::supporter(me.plus));
     connect.set_has_avatar(avatar.is_some());
     connect.set_avatar(avatar.unwrap_or_default());
     if me.has_avatar {
@@ -1825,7 +1825,7 @@ fn person_row(c: &Conn, person: &Person, line: String, progress: f32, state: i32
         tint: tint(&person.username),
         has_avatar: avatar.is_some(),
         avatar: avatar.unwrap_or_default(),
-        plus: person.plus,
+        plus: colophon_connect_api::supporter(person.plus),
         line: line.into(),
         progress,
         state,

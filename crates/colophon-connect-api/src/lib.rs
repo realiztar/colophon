@@ -386,9 +386,27 @@ pub const MAX_REVIEW: usize = 4000;
 pub const MAX_FAVORITES: usize = 12;
 pub const MAX_AVATAR: usize = 256 * 1024;
 
+/// Whether Connect+, the supporters' plan, is open. It stays closed until
+/// Colophon can take payments: the server then reports nobody as a
+/// supporter, whatever its database says, and the app shows every reader on
+/// the plain Connect plan.
+pub const PLUS_OPEN: bool = false;
+
+/// The plan a reader is shown on: Connect+ only while the plan is open.
+pub fn supporter(stored: bool) -> bool {
+    PLUS_OPEN && stored
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nobody_is_a_supporter_while_the_plan_is_closed() {
+        // Opening Connect+ means changing this test too, on purpose.
+        assert!(!supporter(true));
+        assert!(!supporter(false));
+    }
 
     #[test]
     fn usernames_are_short_and_plain() {

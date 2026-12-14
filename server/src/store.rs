@@ -227,7 +227,7 @@ impl Store {
                         has_avatar: r.get(3)?,
                         public: r.get(4)?,
                         ranked: r.get(5)?,
-                        plus: r.get(6)?,
+                        plus: supporter(r.get(6)?),
                     })
                 },
             )
@@ -752,7 +752,7 @@ impl Store {
                         username: r.get(0)?,
                         display_name: r.get(1)?,
                         has_avatar: r.get(2)?,
-                        plus: r.get(3)?,
+                        plus: supporter(r.get(3)?),
                     },
                     kind,
                     BookRef {
@@ -1056,7 +1056,12 @@ fn book_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<BookRef> {
 }
 
 fn person_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Person> {
-    Ok(Person { username: r.get(0)?, display_name: r.get(1)?, has_avatar: r.get(2)?, plus: r.get(3)? })
+    Ok(Person {
+        username: r.get(0)?,
+        display_name: r.get(1)?,
+        has_avatar: r.get(2)?,
+        plus: supporter(r.get(3)?),
+    })
 }
 
 /// The statistics from the days read and the books' progress, as of
