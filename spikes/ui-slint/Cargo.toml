@@ -17,6 +17,8 @@ crate-type = ["rlib", "cdylib"]
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-skia", "backend-android-activity-06", "log"] }
 colophon-spike-ui = { path = "../ui-common" }
 colophon-epub = { path = "../../crates/colophon-epub" }
+# Looking words up: StarDict dictionaries, Wiktionary and Wikipedia.
+colophon-dict = { path = "../../crates/colophon-dict" }
 # The library's keys: a hash of each imported file.
 sha2 = "0.10"
 log.workspace = true

@@ -1367,6 +1367,7 @@ dependencies = [
  "android_logger",
  "chrono",
  "colophon-connect-api",
+ "colophon-dict",
  "colophon-epub",
  "colophon-spike-books3d",
  "colophon-spike-ui",

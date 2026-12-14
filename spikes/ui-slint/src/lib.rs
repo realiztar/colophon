@@ -252,6 +252,8 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     connect(&app);
     reading::connect(&app);
     marks::connect(&app);
+    lookup::load(&app, &data);
+    lookup::connect(&app);
     assistant::connect(&app);
     discover::connect(&app, launch.cache.join("discover"));
     curate::connect(&app, launch.cache.join("discover"));

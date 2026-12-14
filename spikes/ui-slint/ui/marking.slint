@@ -65,6 +65,8 @@ export global Marking {
     in property <[LookupEntry]> lookup-results;
     in property <bool> lookup-busy;
     in property <string> lookup-empty;
+    // Dictionaries can be added from here (the desktop).
+    in property <bool> can-add-dictionary;
 
     callback select(float, float, float, float, bool);
     callback clear();
@@ -79,6 +81,7 @@ export global Marking {
     callback go-to(int);
     callback remove-at(int);
     callback export(int);
+    callback add-dictionary();
 }
 
 // Over the page: the selection, and the handles that move its ends.
@@ -702,6 +705,30 @@ export component LookupSheet inherits Rectangle {
                             font-size: 15px;
                             wrap: word-wrap;
                         }
+                    }
+                }
+            }
+            if Marking.lookup-tab == 0 && Marking.can-add-dictionary: HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-bottom: 14px;
+                alignment: start;
+                Rectangle {
+                    height: 36px;
+                    width: add-label.preferred-width + 28px;
+                    border-radius: 18px;
+                    border-width: 1px;
+                    border-color: Leaf.line;
+                    background: add-touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
+                    add-label := Text {
+                        text: @tr("Add a dictionary…");
+                        color: Leaf.text;
+                        font-size: 13px;
+                        font-weight: 600;
+                    }
+                    add-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Marking.add-dictionary(); }
                     }
                 }
             }
