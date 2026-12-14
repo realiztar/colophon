@@ -27,7 +27,7 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Reading timer | Done | Says when the time is up, and stops the voice. |
 | Tap zones | Done | Which side of the page turns forward, or no taps. |
 | Orientation lock | Done | On Android. |
-| Continuous vertical scrolling | Planned | Pages turn today; a scrolling mode is next. |
+| Continuous vertical scrolling | Done | A reading setting: chapters run on as one column, scrolled by wheel, keys or finger with momentum. The place kept is the line at the top; contents, search, bookmarks, highlights and reading aloud all work. Fixed-layout books keep their pages. |
 | Custom keyboard shortcuts | Done | Settings > Reading lists the keys of the reader, the page viewer and the audiobook player. Click an action and press a key to change it; a key two actions share is shown, and Reset brings the usual keys back. Not on Android. |
 | Importing your own fonts | Done | "Add a font…", in the text panel and in Settings, takes TrueType, OpenType, WOFF and WOFF2. Colophon keeps a copy in its data folder, offers it in the font list, and a book's CSS finds it by name. Fonts can be removed. Colophon ships none. |
 
@@ -41,9 +41,9 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Hyphenation in many languages | Done | Every language with hyphenation patterns, from the book's own language tags. |
 | Page lists and landmarks | Done | The printed edition's pages and the book's landmarks are listed, to jump to. |
 | Notes and references | Done | |
-| Right-to-left books | Partly | Detected; text direction follows the book's CSS, page order does not flip yet. |
-| Fixed layout (FXL) | Partly | Detected; laid out like other books for now. |
-| Vertical writing (CJK) | Planned | Detected and reported. |
+| Right-to-left books | Done | Page order, page turns, two-page spreads, the arrow keys and the scrubber all run right to left. |
+| Fixed layout (FXL) | Partly | Each document is one page at its own size, scaled to fit; spreads follow the book's `rendition:spread` and `page-spread` hints; text settings do not apply. No zoom yet. |
+| Vertical writing (CJK) | Partly | Shown horizontally, with the book's horizontal style when it has one, and the reader is told. True vertical layout needs work in the layout engine. |
 | Ruby | Partly | Detected; drawn by the layout engine where it can. |
 | MathML | Partly | Equations are drawn, in the theme's text color, with the Libertinus Math font; long ones do not break across lines yet. |
 | Audio and video | Done | Audio plays in a small player on the page; videos show their poster and open in the system's player (only known video types). Files on the web are never fetched. |
