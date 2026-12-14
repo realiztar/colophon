@@ -10,6 +10,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.util.Log;
 import android.view.View;
 import android.view.Window;
@@ -23,11 +26,16 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * What the app asks of Android beyond Slint: books in and out through the system's file picker,
- * books it was opened with, sharing, and the reader's screen controls. The app's activity is a
+ * books it was opened with, sharing, the reader's screen controls, and reading aloud with the
+ * system's TextToSpeech. The app's activity is a
  * NativeActivity with no Java code of its own, so src/android_bridge.rs loads this class from memory.
  *
  * Rust calls the public methods from its own thread; what needs the UI thread runs there. Results go
@@ -400,6 +408,244 @@ public final class ColophonAndroid implements Application.ActivityLifecycleCallb
             View decor = window.getDecorView();
             int flags = decor.getSystemUiVisibility();
             decor.setSystemUiVisibility(mImmersive ? flags | IMMERSIVE_FLAGS : flags & ~HIDING_FLAGS);
+        }
+    }
+
+    // --- Reading aloud ---------------------------------------------------------------------------
+
+    /** TextToSpeech began an utterance (the id ttsSpeak got). */
+    private static native void ttsStarted(long id);
+
+    /** An utterance was spoken to the end. */
+    private static native void ttsDone(long id);
+
+    /** An utterance failed: a TextToSpeech.ERROR_* code. */
+    private static native void ttsError(long id, int code);
+
+    /** The part of an utterance being spoken: UTF-16 offsets in its text, the end excluded. */
+    private static native void ttsRange(long id, int start, int end);
+
+    /** How long the first use waits for the engine to start. */
+    private static final long TTS_START_SECONDS = 5;
+
+    /** A TextToSpeech and how its start went. */
+    private static final class Speech {
+        final CountDownLatch started = new CountDownLatch(1);
+        volatile int status = TextToSpeech.ERROR;
+        TextToSpeech tts;
+        /** The voice or language set last, to set them only when they change. */
+        String voice = "";
+        String language = "";
+    }
+
+    private final Object mSpeechLock = new Object();
+    // Guarded by mSpeechLock.
+    private Speech mSpeech;
+
+    /** The engine, started on first use (this waits for it, a few seconds at most); null if it fails. */
+    private Speech speech() {
+        Speech speech;
+        synchronized (mSpeechLock) {
+            if (mSpeech == null) {
+                final Speech starting = new Speech();
+                // Its callbacks come on the main thread, which this does not block.
+                starting.tts = new TextToSpeech(mActivity.getApplicationContext(), status -> {
+                    starting.status = status;
+                    starting.started.countDown();
+                });
+                starting.tts.setOnUtteranceProgressListener(new SpeechProgress());
+                mSpeech = starting;
+            }
+            speech = mSpeech;
+        }
+        try {
+            if (!speech.started.await(TTS_START_SECONDS, TimeUnit.SECONDS)) {
+                Log.w(TAG, "TextToSpeech did not start");
+                return null;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+        if (speech.status != TextToSpeech.SUCCESS) {
+            Log.w(TAG, "TextToSpeech failed to start: " + speech.status);
+            // The next use tries again.
+            synchronized (mSpeechLock) {
+                if (mSpeech == speech) {
+                    mSpeech = null;
+                    speech.tts.shutdown();
+                }
+            }
+            return null;
+        }
+        return speech;
+    }
+
+    /**
+     * Queues `text` after what is being spoken, with `voice` (a Voice name) or else the language
+     * `language` (a BCP 47 tag; empty for the engine's own), at `rate` and `pitch` (1 is normal) and
+     * `volume` (0 to 1). Its progress goes to ttsStarted, ttsRange, ttsDone or ttsError under `id`.
+     */
+    public boolean ttsSpeak(long id, String text, String language, String voice, float rate, float pitch,
+            float volume) {
+        Speech speech = speech();
+        if (speech == null) {
+            return false;
+        }
+        try {
+            synchronized (mSpeechLock) {
+                chooseVoice(speech, language, voice);
+                speech.tts.setSpeechRate(rate);
+                speech.tts.setPitch(pitch);
+                Bundle params = new Bundle();
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
+                return speech.tts.speak(text, TextToSpeech.QUEUE_ADD, params, Long.toString(id))
+                        == TextToSpeech.SUCCESS;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "TextToSpeech.speak", e);
+            return false;
+        }
+    }
+
+    private static void chooseVoice(Speech speech, String language, String voice) {
+        if (!voice.isEmpty()) {
+            if (voice.equals(speech.voice)) {
+                return;
+            }
+            Set<Voice> voices = speech.tts.getVoices();
+            if (voices != null) {
+                for (Voice candidate : voices) {
+                    if (candidate.getName().equals(voice)) {
+                        if (speech.tts.setVoice(candidate) == TextToSpeech.SUCCESS) {
+                            speech.voice = voice;
+                            speech.language = "";
+                            return;
+                        }
+                        break;
+                    }
+                }
+            }
+            // Gone: by its language, then.
+        }
+        if (!language.isEmpty() && (!language.equals(speech.language) || !speech.voice.isEmpty())) {
+            speech.tts.setLanguage(Locale.forLanguageTag(language));
+            speech.language = language;
+            speech.voice = "";
+        }
+    }
+
+    /**
+     * The installed voices, one per line: name, BCP 47 language, 1 if it works offline (else 0), and
+     * the language's name, separated by tabs.
+     */
+    public String[] ttsVoices() {
+        Speech speech = speech();
+        if (speech == null) {
+            return new String[0];
+        }
+        List<String> lines = new ArrayList<>();
+        try {
+            Set<Voice> voices;
+            synchronized (mSpeechLock) {
+                voices = speech.tts.getVoices();
+            }
+            if (voices == null) {
+                return new String[0];
+            }
+            for (Voice voice : voices) {
+                Set<String> features = voice.getFeatures();
+                if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                    continue;
+                }
+                Locale locale = voice.getLocale();
+                String offline = voice.isNetworkConnectionRequired() ? "0" : "1";
+                lines.add(field(voice.getName()) + "\t" + locale.toLanguageTag() + "\t" + offline + "\t"
+                        + field(locale.getDisplayName()));
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "TextToSpeech.getVoices", e);
+        }
+        return lines.toArray(new String[0]);
+    }
+
+    private static String field(String text) {
+        return text == null ? "" : text.replace('\t', ' ').replace('\n', ' ');
+    }
+
+    /** Stops speaking and forgets what was queued; nothing if the engine never started. */
+    public void ttsStop() {
+        synchronized (mSpeechLock) {
+            if (mSpeech != null && mSpeech.status == TextToSpeech.SUCCESS) {
+                try {
+                    mSpeech.tts.stop();
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "TextToSpeech.stop", e);
+                }
+            }
+        }
+    }
+
+    /** Lets the engine go; the next use starts it again. */
+    public void ttsShutdown() {
+        synchronized (mSpeechLock) {
+            if (mSpeech != null) {
+                mSpeech.tts.shutdown();
+                mSpeech = null;
+            }
+        }
+    }
+
+    /** On TextToSpeech's own thread. */
+    private static final class SpeechProgress extends UtteranceProgressListener {
+        private static long id(String utteranceId) {
+            try {
+                return Long.parseLong(utteranceId);
+            } catch (NumberFormatException e) {
+                return 0;
+            }
+        }
+
+        @Override
+        public void onStart(String utteranceId) {
+            try {
+                ttsStarted(id(utteranceId));
+            } catch (RuntimeException e) {
+                Log.e(TAG, "ttsStarted", e);
+            }
+        }
+
+        @Override
+        public void onDone(String utteranceId) {
+            try {
+                ttsDone(id(utteranceId));
+            } catch (RuntimeException e) {
+                Log.e(TAG, "ttsDone", e);
+            }
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onError(String utteranceId) {
+            onError(utteranceId, TextToSpeech.ERROR);
+        }
+
+        @Override
+        public void onError(String utteranceId, int errorCode) {
+            try {
+                ttsError(id(utteranceId), errorCode);
+            } catch (RuntimeException e) {
+                Log.e(TAG, "ttsError", e);
+            }
+        }
+
+        @Override
+        public void onRangeStart(String utteranceId, int start, int end, int frame) {
+            try {
+                ttsRange(id(utteranceId), start, end);
+            } catch (RuntimeException e) {
+                Log.e(TAG, "ttsRange", e);
+            }
         }
     }
 

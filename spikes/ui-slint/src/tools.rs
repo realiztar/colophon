@@ -92,6 +92,7 @@ fn tick(app: &App) {
         TIMER.with(|t| t.borrow_mut().take());
         tools.set_timer(0);
         tools.set_timer_left("".into());
+        crate::listen::stop(app);
         let text = if spanish() { "Se terminó el tiempo de lectura." } else { "Your reading time is up." };
         crate::notify(app, text.into());
         return;

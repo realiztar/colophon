@@ -22,6 +22,7 @@ colophon-dict = { path = "../../crates/colophon-dict" }
 colophon-convert = { path = "../../crates/colophon-convert" }
 colophon-comic = { path = "../../crates/colophon-comic" }
 colophon-pdf = { path = "../../crates/colophon-pdf" }
+colophon-audio = { path = "../../crates/colophon-audio" }
 # The library's keys: a hash of each imported file.
 sha2 = "0.10"
 log.workspace = true

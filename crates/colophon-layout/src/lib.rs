@@ -18,7 +18,7 @@ mod selection;
 
 pub use chapter::{Chapter, Link, Timings};
 pub use dom::BlitzDom;
-pub use selection::{Highlight, PageRect, TextPos};
+pub use selection::{Highlight, PageBlock, PageRect, TextPos};
 
 /// Font context shared by every document of the app: system fonts are found
 /// once, and fonts embedded in a book are registered once for all its chapters.

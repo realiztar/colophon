@@ -1,6 +1,8 @@
 //! What the Android app asks of the system beyond Slint: books in through
-//! the system's file picker or "Open with", files out, sharing, and the
-//! reader's screen (brightness, orientation, immersive mode, staying on).
+//! the system's file picker or "Open with", files out, sharing, the
+//! reader's screen (brightness, orientation, immersive mode, staying on),
+//! and reading aloud with the system's TextToSpeech ([`AndroidSpeech`], a
+//! colophon-audio speech backend that [`init`] installs as the system's).
 //!
 //! The Java half, `java/dev/colophon/ColophonAndroid.java`, is compiled to
 //! DEX by build.rs and loaded from memory, as Slint does with its own helper:
@@ -17,8 +19,8 @@ use std::sync::{Mutex, PoisonError};
 
 #[cfg(target_os = "android")]
 pub use platform::{
-    init, keep_screen_on, opened_with, pick_books, save_document, set_brightness, set_immersive,
-    set_orientation, share_text,
+    AndroidSpeech, init, keep_screen_on, opened_with, pick_books, save_document, set_brightness,
+    set_immersive, set_orientation, share_text,
 };
 
 /// The kinds of file the picker offers and "Open with" accepts: EPUB, the
@@ -168,6 +170,43 @@ fn window_brightness(level: Option<f32>) -> f32 {
     }
 }
 
+/// A voice from the Java half's list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct VoiceLine {
+    id: String,
+    name: String,
+    language: String,
+    local: bool,
+}
+
+/// A line of `ttsVoices()`: the voice's name, its BCP 47 language, 1 if it
+/// works offline, and the language's name, separated by tabs.
+fn parse_voice_line(line: &str) -> Option<VoiceLine> {
+    let mut fields = line.split('\t').map(str::trim);
+    let id = fields.next().filter(|id| !id.is_empty())?;
+    let language = fields.next().unwrap_or_default();
+    let local = fields.next() != Some("0");
+    let name = match fields.next() {
+        Some(display) if !display.is_empty() => format!("{display} ({id})"),
+        _ => id.to_string(),
+    };
+    Some(VoiceLine { id: id.to_string(), name, language: language.to_string(), local })
+}
+
+/// TextToSpeech's `ERROR_*` codes, in words.
+fn tts_error_message(code: i32) -> &'static str {
+    match code {
+        -3 => "the voice could not say it",
+        -4 => "the speech service failed",
+        -5 => "the sound output failed",
+        -6 => "the voice needs the network, and could not reach it",
+        -7 => "the voice's network took too long",
+        -8 => "the speech request was refused",
+        -9 => "the voice is still being downloaded",
+        _ => "the speech engine failed",
+    }
+}
+
 /// What a request calls with its answer.
 type Callback<T> = Box<dyn FnOnce(T) + Send>;
 
@@ -203,22 +242,31 @@ impl<T> Waiting<T> {
 
 #[cfg(target_os = "android")]
 mod platform {
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock, PoisonError};
 
     use android_activity::AndroidApp;
+    use colophon_audio::speech::{
+        BackendEvent, EventSink, SpeakRequest, SpeechBackend, SpeechError, Voice, install_system_backend,
+        utf16_range_to_utf8,
+    };
     use jni::objects::{JClass, JClassLoader, JObject, JObjectArray, JString, JValue, LoaderContext};
     use jni::refs::Global;
-    use jni::sys::{jboolean, jlong};
+    use jni::sys::{jboolean, jint, jlong};
     use jni::{Env, JavaVM, jni_sig, jni_str};
 
-    use super::{BOOK_MIME_TYPES, Orientation, Waiting, import_name, window_brightness};
+    use super::{
+        BOOK_MIME_TYPES, Orientation, Waiting, import_name, parse_voice_line, tts_error_message,
+        window_brightness,
+    };
 
     /// The Java half, compiled by build.rs.
     const DEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/classes.dex"));
 
     // Only these bindings: jni's bind_java_type! calls AtomicBool::fetch_update.
     #[allow(deprecated, reason = "https://github.com/jni-rs/jni-rs/issues/846")]
+    #[allow(clippy::too_many_arguments, reason = "ttsSpeak's binding: the utterance and its settings")]
     mod java {
         use jni::bind_java_type;
 
@@ -236,6 +284,18 @@ mod platform {
                 pub fn set_orientation(orientation: jint),
                 pub fn keep_screen_on(on: jboolean),
                 pub fn set_immersive(on: jboolean),
+                pub fn tts_speak(
+                    id: jlong,
+                    text: JString,
+                    language: JString,
+                    voice: JString,
+                    rate: jfloat,
+                    pitch: jfloat,
+                    volume: jfloat,
+                ) -> jboolean,
+                pub fn tts_voices() -> JString[],
+                pub fn tts_stop(),
+                pub fn tts_shutdown(),
             },
             native_methods_export = false,
             native_methods {
@@ -251,6 +311,22 @@ mod platform {
                     sig = (display_name: JString, mime_type: JString, taken: JString[]) -> JString,
                     fn = super::on_import_name,
                 },
+                static fn tts_started {
+                    sig = (id: jlong),
+                    fn = super::on_tts_started,
+                },
+                static fn tts_done {
+                    sig = (id: jlong),
+                    fn = super::on_tts_done,
+                },
+                static fn tts_error {
+                    sig = (id: jlong, code: jint),
+                    fn = super::on_tts_error,
+                },
+                static fn tts_range {
+                    sig = (id: jlong, start: jint, end: jint),
+                    fn = super::on_tts_range,
+                },
             },
         }
     }
@@ -260,7 +336,8 @@ mod platform {
     static PICKS: Waiting<Vec<PathBuf>> = Waiting::new();
     static SAVES: Waiting<bool> = Waiting::new();
 
-    /// Loads the Java half and registers its native methods; once, at start.
+    /// Loads the Java half and registers its native methods, and makes
+    /// [`AndroidSpeech`] colophon-audio's system speech; once, at start.
     pub fn init(app: &AndroidApp) {
         if HELPER.get().is_some() {
             return;
@@ -268,6 +345,9 @@ mod platform {
         match JavaVM::singleton().and_then(|vm| vm.attach_current_thread(|env| load(env, app))) {
             Ok(helper) => {
                 let _ = HELPER.set(helper);
+                install_system_backend(|| {
+                    AndroidSpeech::new().map(|s| Box::new(s) as Box<dyn SpeechBackend>)
+                });
             }
             Err(e) => log::error!("android_bridge: {e}"),
         }
@@ -395,6 +475,161 @@ mod platform {
     /// Keeps the screen from turning off while the app shows.
     pub fn keep_screen_on(on: bool) {
         with_helper("keep_screen_on", |env, helper| helper.keep_screen_on(env, on));
+    }
+
+    /// What the speech callbacks need: where events go, and each utterance's
+    /// text, to turn Java's UTF-16 offsets into byte ranges.
+    struct Speaking {
+        sink: Option<EventSink>,
+        texts: BTreeMap<jlong, String>,
+    }
+
+    static SPEAKING: Mutex<Speaking> = Mutex::new(Speaking { sink: None, texts: BTreeMap::new() });
+
+    fn speaking() -> std::sync::MutexGuard<'static, Speaking> {
+        SPEAKING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Android's TextToSpeech, for colophon-audio's `Speaker`: the voices
+    /// the reader installed, words reported as they are spoken (Android 8
+    /// and newer, with engines that tell). The engine starts on first use
+    /// (the call waits for it, a few seconds at most) and stops when this is
+    /// dropped. One at a time.
+    #[derive(Debug)]
+    pub struct AndroidSpeech(());
+
+    impl AndroidSpeech {
+        /// Fails without [`init`].
+        pub fn new() -> Result<AndroidSpeech, SpeechError> {
+            if HELPER.get().is_none() {
+                return Err(SpeechError::Unavailable("android_bridge::init has not run".into()));
+            }
+            Ok(AndroidSpeech(()))
+        }
+    }
+
+    impl SpeechBackend for AndroidSpeech {
+        fn voices(&mut self) -> Result<Vec<Voice>, SpeechError> {
+            let lines = with_helper("tts_voices", |env, helper| {
+                let lines = helper.tts_voices(env)?;
+                strings(env, &lines)
+            })
+            .ok_or_else(|| SpeechError::Unavailable("TextToSpeech is not available".into()))?;
+            let voices = lines.iter().filter_map(|line| parse_voice_line(line));
+            Ok(voices
+                .map(|v| Voice { id: v.id, name: v.name, language: v.language, local: v.local })
+                .collect())
+        }
+
+        fn speak(&mut self, request: &SpeakRequest<'_>, events: &EventSink) -> Result<(), SpeechError> {
+            let id = jlong::try_from(request.id)
+                .map_err(|_| SpeechError::Failed("utterance id too large".into()))?;
+            {
+                let mut speaking = speaking();
+                speaking.sink = Some(events.clone());
+                speaking.texts.insert(id, request.text.to_string());
+            }
+            let queued = with_helper("tts_speak", |env, helper| {
+                let text = JString::new(env, request.text)?;
+                let language = JString::new(env, request.lang.unwrap_or_default().replace('_', "-"))?;
+                let voice = JString::new(env, request.voice.unwrap_or_default())?;
+                helper.tts_speak(
+                    env,
+                    id,
+                    &text,
+                    &language,
+                    &voice,
+                    request.rate,
+                    request.pitch,
+                    request.volume,
+                )
+            });
+            if queued == Some(true) {
+                return Ok(());
+            }
+            speaking().texts.remove(&id);
+            Err(match queued {
+                None => SpeechError::Unavailable("TextToSpeech is not available".into()),
+                Some(_) => SpeechError::Failed("TextToSpeech did not take the text".into()),
+            })
+        }
+
+        fn stop(&mut self) {
+            speaking().texts.clear();
+            with_helper("tts_stop", |env, helper| helper.tts_stop(env));
+        }
+
+        fn queue_depth(&self) -> usize {
+            // The next sentence waits in TextToSpeech's queue: no gap.
+            2
+        }
+    }
+
+    impl Drop for AndroidSpeech {
+        fn drop(&mut self) {
+            with_helper("tts_shutdown", |env, helper| helper.tts_shutdown(env));
+            let mut speaking = speaking();
+            speaking.sink = None;
+            speaking.texts.clear();
+        }
+    }
+
+    /// Sends the event `make` makes from utterance `id`'s text, if it is
+    /// still being spoken; `last` forgets it.
+    fn send_speech(id: jlong, last: bool, make: impl FnOnce(&str) -> Option<BackendEvent>) {
+        let mut speaking = speaking();
+        let Some(event) = speaking.texts.get(&id).map(|text| make(text)) else { return };
+        if last {
+            speaking.texts.remove(&id);
+        }
+        let sink = speaking.sink.clone();
+        // Not under the lock.
+        drop(speaking);
+        if let (Some(sink), Some(event), Ok(id)) = (sink, event, u64::try_from(id)) {
+            sink.send(id, event);
+        }
+    }
+
+    fn on_tts_started<'local>(
+        _env: &mut Env<'local>,
+        _class: JClass<'local>,
+        id: jlong,
+    ) -> jni::errors::Result<()> {
+        send_speech(id, false, |_| Some(BackendEvent::Started));
+        Ok(())
+    }
+
+    fn on_tts_done<'local>(
+        _env: &mut Env<'local>,
+        _class: JClass<'local>,
+        id: jlong,
+    ) -> jni::errors::Result<()> {
+        send_speech(id, true, |_| Some(BackendEvent::Finished));
+        Ok(())
+    }
+
+    fn on_tts_error<'local>(
+        _env: &mut Env<'local>,
+        _class: JClass<'local>,
+        id: jlong,
+        code: jint,
+    ) -> jni::errors::Result<()> {
+        send_speech(id, true, |_| Some(BackendEvent::Error(tts_error_message(code).into())));
+        Ok(())
+    }
+
+    fn on_tts_range<'local>(
+        _env: &mut Env<'local>,
+        _class: JClass<'local>,
+        id: jlong,
+        start: jint,
+        end: jint,
+    ) -> jni::errors::Result<()> {
+        send_speech(id, false, |text| {
+            let range = usize::try_from(start).ok()?..usize::try_from(end).ok()?;
+            utf16_range_to_utf8(text, range).map(BackendEvent::Word)
+        });
+        Ok(())
     }
 
     fn string_array<'local>(
@@ -572,6 +807,29 @@ mod tests {
         assert_eq!(Orientation::default(), Orientation::Auto);
         assert_eq!(Orientation::Auto.android_value(), -1);
         assert_eq!(Orientation::Locked.android_value(), 14);
+    }
+
+    #[test]
+    fn reads_voice_lines() {
+        assert_eq!(
+            parse_voice_line("es-es-x-eea-local\tes-ES\t1\tespañol (España)"),
+            Some(VoiceLine {
+                id: "es-es-x-eea-local".into(),
+                name: "español (España) (es-es-x-eea-local)".into(),
+                language: "es-ES".into(),
+                local: true,
+            })
+        );
+        let network = parse_voice_line("en-us-x-tpd-network\ten-US\t0\t").unwrap();
+        assert_eq!((network.name.as_str(), network.local), ("en-us-x-tpd-network", false));
+        assert_eq!(parse_voice_line(""), None);
+        assert_eq!(parse_voice_line("\tes\t1\tx"), None);
+    }
+
+    #[test]
+    fn tts_errors_have_words() {
+        assert_eq!(tts_error_message(-9), "the voice is still being downloaded");
+        assert_eq!(tts_error_message(-1), "the speech engine failed");
     }
 
     #[test]

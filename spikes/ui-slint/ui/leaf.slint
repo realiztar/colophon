@@ -79,3 +79,16 @@ export global Guide {
     // A list and the index of an entry in it.
     callback go-to(int, int);
 }
+
+// Reading aloud, with the system's voices: the sentence being read is
+// marked on the page, and the pages turn by themselves.
+export global Aloud {
+    in-out property <bool> on;
+    in-out property <bool> playing;
+    // 0.8×, 1×, 1.25×, 1.5×, 2×.
+    in-out property <int> rate: 1;
+    callback start();
+    callback toggle();
+    callback stop();
+    callback rate-changed();
+}

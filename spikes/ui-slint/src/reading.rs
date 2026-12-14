@@ -539,7 +539,11 @@ pub fn tapped(app: &App, x: f32, y: f32, side: i32) {
     with_state(|s| s.pages.send(PageCommand::Tap { x, y, reply }));
     let weak = app.as_weak();
     std::thread::spawn(move || {
-        let tapped = answer.recv().unwrap_or(Tapped::Nothing);
+        let tapped = match answer.recv().unwrap_or(Tapped::Nothing) {
+            // The sentence read aloud is marked, but is no highlight.
+            Tapped::Mark(crate::listen::MARK_ID) => Tapped::Nothing,
+            tapped => tapped,
+        };
         let _ = weak.upgrade_in_event_loop(move |app| match tapped {
             // The middle shows the tools; the sides turn pages, or with 2,
             // where the reader turned their taps off, do nothing.

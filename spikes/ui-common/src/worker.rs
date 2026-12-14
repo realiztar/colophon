@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use colophon_layout::Settings;
 
 use crate::pages::{
-    Amounts, BookPages, Contents, Hit, Mark, PageImage, Place, SearchOptions, Selected, Tapped,
+    Amounts, BookPages, Contents, Hit, Mark, PageImage, Place, SearchOptions, Selected, Spoken, Tapped,
 };
 
 #[derive(Debug)]
@@ -59,6 +59,10 @@ pub enum PageCommand {
         so_far: bool,
         limit: usize,
         reply: Sender<String>,
+    },
+    /// The sentences of the pages on screen, to read aloud: sent back.
+    Sentences {
+        reply: Sender<Vec<Spoken>>,
     },
     /// What is under a tap, at fractions of the page image: sent back.
     Tap {
@@ -211,6 +215,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
             paint |= !matches!(
                 command,
                 PageCommand::Text { .. }
+                    | PageCommand::Sentences { .. }
                     | PageCommand::Search { .. }
                     | PageCommand::Tap { .. }
                     | PageCommand::Select { .. }
@@ -299,6 +304,9 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                         None => String::new(),
                     };
                     let _ = reply.send(text);
+                }
+                PageCommand::Sentences { reply } => {
+                    let _ = reply.send(book.as_ref().map(BookPages::sentences).unwrap_or_default());
                 }
                 PageCommand::Tap { x, y, reply } => {
                     let tapped = book.as_ref().map_or(Tapped::Nothing, |pages| pages.tap(x, y));

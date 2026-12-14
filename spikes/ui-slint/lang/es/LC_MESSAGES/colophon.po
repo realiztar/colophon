@@ -1631,3 +1631,24 @@ msgstr "Apretá Enter para buscar."
 
 msgid "p. {}"
 msgstr "p. {}"
+
+msgid "Read aloud"
+msgstr "Leer en voz alta"
+
+msgid "Stop reading aloud"
+msgstr "Dejar de leer en voz alta"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Go on reading"
+msgstr "Seguir leyendo"
+
+msgid "Reading aloud"
+msgstr "Leyendo en voz alta"
+
+msgid "Paused"
+msgstr "En pausa"
+
+msgid "Reading pace"
+msgstr "Velocidad de lectura"

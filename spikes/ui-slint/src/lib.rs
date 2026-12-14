@@ -16,6 +16,7 @@ mod guide;
 mod home;
 mod import;
 mod library;
+mod listen;
 mod look;
 mod lookup;
 mod marks;
@@ -261,6 +262,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     look::connect(&app);
     guide::connect(&app);
     pictures::connect(&app);
+    listen::connect(&app);
     tools::connect(&app);
     lookup::load(&app, &data);
     lookup::connect(&app);
@@ -378,6 +380,7 @@ fn connect(app: &App) {
         let Some(app) = weak.upgrade() else { return };
         assistant::reset(&app);
         marks::closed(&app);
+        listen::stop(&app);
         tools::closed(&app);
         look::closed(&app);
         guide::closed(&app);
@@ -1028,6 +1031,7 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     home::turned(event.place.clone());
     reading::page_arrived(app, &event);
     marks::page_changed(app);
+    listen::page_shown(app, event.location);
     let image = Image::from_rgba8_premultiplied(buffer.clone());
     if event.forward.is_some() && event.forward == echo {
         // The turn showed this page already: no second turn. (Several

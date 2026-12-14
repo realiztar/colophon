@@ -14,7 +14,7 @@ import {
     ContentsEntry, BookmarkEntry, SearchHit, ContentsPanel, SearchPanel, TextPanel, AssistantPanel, Leaf
 } from "reader-panels.slint";
 import { Marking, SelRect, MarkEntry, LookupEntry, SelectionLayer, MarkBar, NoteEditor, LookupSheet, Zoom, ImageViewer } from "marking.slint";
-import { Tools, Guide } from "leaf.slint";
+import { Tools, Guide, Aloud } from "leaf.slint";
 
 export { ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom }
 
@@ -883,6 +883,18 @@ export component Reader inherits Rectangle {
                 clicked => { panel = panel == 4 ? 0 : 4; }
             }
             Tool {
+                icon: @image-url("icons/listen.svg");
+                label: Aloud.on ? @tr("Stop reading aloud") : @tr("Read aloud");
+                active: Aloud.on;
+                clicked => {
+                    if Aloud.on {
+                        Aloud.stop();
+                    } else {
+                        Aloud.start();
+                    }
+                }
+            }
+            Tool {
                 icon: @image-url("icons/text-size.svg");
                 label: @tr("Text");
                 active: panel == 3;
@@ -951,6 +963,65 @@ export component Reader inherits Rectangle {
                     horizontal-alignment: right;
                     horizontal-stretch: 0;
                 }
+            }
+        }
+    }
+
+    // Reading aloud: pause, the pace, and stop; above the bottom card.
+    if Aloud.on: Card {
+        width: 300px;
+        height: 52px;
+        border-radius: 26px;
+        x: bottom-card.x + (bottom-card.width - self.width) / 2;
+        y: chrome-in > 0.01 && bottom-card.visible
+            ? bottom-card.y - self.height - 10px
+            : root.height - inset-bottom - 12px - self.height;
+        animate y { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        TouchArea {}
+        HorizontalLayout {
+            padding: 4px;
+            padding-left: 6px;
+            spacing: 4px;
+            alignment: space-between;
+            Tool {
+                icon: Aloud.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                label: Aloud.playing ? @tr("Pause") : @tr("Go on reading");
+                clicked => { Aloud.toggle(); }
+            }
+            Text {
+                text: Aloud.playing ? @tr("Reading aloud") : @tr("Paused");
+                color: Leaf.text-2;
+                font-size: 13px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                width: 52px;
+                height: 32px;
+                y: 6px;
+                border-radius: 16px;
+                background: pace-touch.has-hover ? Leaf.text.with-alpha(0.1) : Leaf.text.with-alpha(0.06);
+                Text {
+                    text: ["0.8×", "1×", "1.25×", "1.5×", "2×"][Aloud.rate];
+                    color: Leaf.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                pace-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        Aloud.rate = Math.mod(Aloud.rate + 1, 5);
+                        Aloud.rate-changed();
+                    }
+                }
+                accessible-role: button;
+                accessible-label: @tr("Reading pace");
+                accessible-action-default => { Aloud.rate = Math.mod(Aloud.rate + 1, 5); Aloud.rate-changed(); }
+            }
+            Tool {
+                icon: @image-url("icons/close.svg");
+                label: @tr("Stop reading aloud");
+                clicked => { Aloud.stop(); }
             }
         }
     }

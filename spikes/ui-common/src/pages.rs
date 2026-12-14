@@ -67,6 +67,16 @@ pub struct Mark {
     pub underline: bool,
 }
 
+/// A sentence of the pages on screen, to read aloud: its text, and where it
+/// is as CFIs inside its document, to mark it while it is read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spoken {
+    pub text: String,
+    pub document: usize,
+    pub start: String,
+    pub end: String,
+}
+
 /// Text selected on the pages on screen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Selected {
@@ -940,6 +950,39 @@ impl BookPages {
             text,
             rects,
         })
+    }
+
+    /// The sentences that start on the pages on screen, in reading order,
+    /// each whole: one that runs on onto the next page ends where it ends.
+    pub fn sentences(&self) -> Vec<Spoken> {
+        let chapter = &self.chapter;
+        let cfi = |pos: TextPos, end: bool| -> Option<String> {
+            let (steps, offset) = generate(&chapter.cfi_dom(), chapter.dom_point(pos, end)?).ok()?;
+            Some(Cfi::position(CfiPath::new(vec![steps], offset)).to_string())
+        };
+        let mut seen = Vec::new();
+        let mut spoken = Vec::new();
+        for side in 0..self.shown() {
+            for block in chapter.page_blocks(self.page + side) {
+                for (range, text) in colophon_audio::speech::sentences(&block.text) {
+                    if !block.on_page.contains(&range.start) || seen.contains(&(block.root, range.start)) {
+                        continue;
+                    }
+                    seen.push((block.root, range.start));
+                    let text: String = text.chars().filter(|&c| c != '\u{AD}' && c != '\u{FFFC}').collect();
+                    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !text.chars().any(char::is_alphanumeric) {
+                        continue;
+                    }
+                    let start = TextPos { root: block.root, offset: range.start };
+                    let end = TextPos { root: block.root, offset: range.end };
+                    if let (Some(start), Some(end)) = (cfi(start, false), cfi(end, true)) {
+                        spoken.push(Spoken { text, document: self.document, start, end });
+                    }
+                }
+            }
+        }
+        spoken
     }
 
     /// A resource of the book (a picture, say) by its path in the book.

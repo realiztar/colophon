@@ -93,6 +93,10 @@ struct Marks {
     /// The list on screen, the open book's highlights in the book's order.
     shown: Vec<u64>,
     model: Option<Rc<VecModel<MarkEntry>>>,
+    /// The open book's highlights, as last sent to the pages.
+    sent: Vec<Mark>,
+    /// The sentence being read aloud, marked beside them.
+    speaking: Option<Mark>,
 }
 
 thread_local! {
@@ -142,6 +146,8 @@ pub fn closed(app: &App) {
         m.key = None;
         m.selected = None;
         m.editing = None;
+        m.sent.clear();
+        m.speaking = None;
     });
     hide(app);
     let marking = app.global::<Marking>();
@@ -197,6 +203,11 @@ fn refresh(app: &App) {
             .collect();
         m.shown = mine.iter().map(|s| s.id).collect();
         (marks, entries)
+    });
+    let marks = MARKS.with(|m| {
+        let mut m = m.borrow_mut();
+        m.sent = marks;
+        m.sent.iter().cloned().chain(m.speaking.clone()).collect()
     });
     with_state(|s| s.pages.send(PageCommand::Highlights(marks)));
     let model =
@@ -279,6 +290,21 @@ fn selected_arrived(app: &App, selected: Option<Selected>) {
 
 /// A tap found highlight `id` at `x`, `y` (fractions of the page image):
 /// the bar shows, to change it.
+/// Marks the sentence being read aloud on the pages, or none.
+pub fn speaking(mark: Option<Mark>) {
+    let marks = MARKS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.speaking == mark {
+            return None;
+        }
+        m.speaking = mark;
+        Some(m.sent.iter().cloned().chain(m.speaking.clone()).collect())
+    });
+    if let Some(marks) = marks {
+        with_state(|s| s.pages.send(PageCommand::Highlights(marks)));
+    }
+}
+
 pub fn tapped(app: &App, id: u64, x: f32, y: f32, _side: i32) {
     let Some(saved) = MARKS.with(|m| m.borrow().all.iter().find(|s| s.id == id).cloned()) else { return };
     let marking = app.global::<Marking>();

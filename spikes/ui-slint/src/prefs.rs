@@ -11,7 +11,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use colophon_spike_ui::strings::Lang;
 
-use crate::ui::{App, Assistant, Connect, Theme, Tools, Viewer};
+use crate::ui::{Aloud, App, Assistant, Connect, Theme, Tools, Viewer};
 
 thread_local! {
     static PREFS: RefCell<Prefs> = RefCell::new(Prefs::default());
@@ -59,6 +59,7 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("brightness", format!("{:.2}", tools.get_brightness())),
         ("warmth", format!("{:.2}", tools.get_warmth())),
         ("tap-zones", tools.get_tap_zones().to_string()),
+        ("aloud-rate", app.global::<Aloud>().get_rate().to_string()),
         ("orientation", tools.get_orientation().to_string()),
         ("full-screen", tools.get_immersive().to_string()),
         ("pages-fit", app.global::<Viewer>().get_fit().to_string()),
@@ -135,6 +136,7 @@ pub fn load(app: &App, dir: &Path) -> Lang {
             "brightness" => float().into_iter().for_each(|v| tools.set_brightness(v.clamp(0.2, 1.0))),
             "warmth" => float().into_iter().for_each(|v| tools.set_warmth(v.clamp(0.0, 1.0))),
             "tap-zones" => int().into_iter().for_each(|v| tools.set_tap_zones(v.clamp(0, 2))),
+            "aloud-rate" => int().into_iter().for_each(|v| app.global::<Aloud>().set_rate(v.clamp(0, 4))),
             "orientation" => int().into_iter().for_each(|v| tools.set_orientation(v.clamp(0, 2))),
             "full-screen" => bool().into_iter().for_each(|v| tools.set_immersive(v)),
             "pages-fit" => int().into_iter().for_each(|v| app.global::<Viewer>().set_fit(v.clamp(0, 2))),

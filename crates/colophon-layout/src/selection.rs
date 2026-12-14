@@ -45,7 +45,42 @@ pub struct Highlight {
     pub underline: bool,
 }
 
+/// A block of text (a paragraph, say) that shows on a page: all its laid-out
+/// text, soft hyphens included, and the byte range of it on the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageBlock {
+    pub root: NodeId,
+    pub text: String,
+    pub on_page: std::ops::Range<usize>,
+}
+
 impl Chapter {
+    /// The blocks of text on page `index`, in reading order: to read the
+    /// page aloud a sentence at a time, whole sentences even where a block
+    /// runs on from the page before or onto the next.
+    pub fn page_blocks(&self, index: usize) -> Vec<PageBlock> {
+        let Some(page) = self.pages.get(index) else { return Vec::new() };
+        let mut blocks: Vec<PageBlock> = Vec::new();
+        for (atom, source) in self.atoms.iter().zip(&self.sources) {
+            if atom.top < page.top - 0.5 || atom.top >= page.bottom {
+                continue;
+            }
+            let Some(line) = source.line else { continue };
+            let Some(inline) = self.inline(source.node) else { continue };
+            let Some(range) = inline.layout.get(line).map(|l| l.text_range()) else { continue };
+            match blocks.iter_mut().find(|b| b.root == source.node) {
+                Some(block) => {
+                    block.on_page.start = block.on_page.start.min(range.start);
+                    block.on_page.end = block.on_page.end.max(range.end);
+                }
+                None => {
+                    blocks.push(PageBlock { root: source.node, text: inline.text.clone(), on_page: range })
+                }
+            }
+        }
+        blocks
+    }
+
     /// The place in the text nearest a point of page `index`, given in CSS px
     /// from the page's top left corner, margins included. A point between
     /// lines or in a margin finds the nearest line of the page. `None` when

@@ -1,0 +1,54 @@
+[package]
+name = "colophon-audio"
+description = "Audio for Colophon: audiobooks (M4B, MP3, Ogg, FLAC) and their chapters, a player with speed and a sleep timer, and reading aloud with the system's voices"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["cpal", "opus", "cloud"]
+# Sound out through cpal: ALSA on Linux (libasound2-dev to build), WASAPI on
+# Windows, AAudio on Android. Without it the player needs an output from the app.
+cpal = ["dep:cpal"]
+# Ogg Opus audiobooks, through a pure-Rust decoder.
+opus = ["dep:opus-decoder"]
+# Voices from an OpenAI-compatible service, with the reader's own key.
+cloud = ["dep:ureq"]
+
+[dependencies]
+symphonia = { version = "0.6.1", default-features = false, features = [
+  "aac",
+  "alac",
+  "flac",
+  "isomp4",
+  "mp3",
+  "ogg",
+  "pcm",
+  "vorbis",
+  "wav",
+] }
+opus-decoder = { version = "0.1.1", optional = true }
+cpal = { version = "0.18.2", optional = true }
+ureq = { version = "3", optional = true }
+serde_json = "1"
+whatlang.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Media_Core",
+  "Media_SpeechSynthesis",
+  "Storage_Streams",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
