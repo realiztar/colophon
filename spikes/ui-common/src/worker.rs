@@ -121,6 +121,8 @@ pub struct PageEvent {
     /// Where each top-level part starts, 0 to 1, when the book was just
     /// opened.
     pub parts: Option<Vec<(f32, String)>>,
+    /// The book's pages run right to left: the next page is to the left.
+    pub rtl: bool,
 }
 
 #[derive(Debug)]
@@ -357,6 +359,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                 amounts: pages.amounts(),
                 links: pages.has_links(),
                 parts: opened.then(|| pages.parts()),
+                rtl: pages.rtl(),
             });
         }
     }
@@ -381,6 +384,7 @@ fn ahead_event(pages: &BookPages, image: PageImage, forward: bool) -> PageEvent 
         amounts: Amounts::default(),
         links: false,
         parts: None,
+        rtl: pages.rtl(),
     }
 }
 

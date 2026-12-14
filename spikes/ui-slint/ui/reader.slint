@@ -82,12 +82,17 @@ component Card inherits Rectangle {
 component Scrubber inherits Rectangle {
     in property <float> progress;
     in property <[float]> parts;
+    // A right-to-left book fills the line from the right.
+    in property <bool> rtl;
     pure callback part-at(float) -> string;
     callback seek(float);
 
     property <float> dragged: progress;
     property <bool> dragging: touch.pressed;
     property <float> shown: dragging ? dragged : progress;
+    // Where a share of the book is along the line.
+    function at(share: float) -> length { return self.width * (rtl ? 1 - share : share); }
+    function share(x: length) -> float { return clamp(rtl ? 1 - x / self.width : x / self.width, 0, 1); }
 
     height: 36px;
     accessible-role: slider;
@@ -105,7 +110,7 @@ component Scrubber inherits Rectangle {
         background: Leaf.text.with-alpha(0.12);
     }
     Rectangle {
-        x: 0;
+        x: rtl ? parent.width * (1 - shown) : 0;
         y: (parent.height - self.height) / 2;
         width: parent.width * shown;
         height: 4px;
@@ -114,7 +119,7 @@ component Scrubber inherits Rectangle {
     }
     // Where each part of the book starts.
     for part in parts: Rectangle {
-        x: parent.width * part - 1px;
+        x: root.at(part) - 1px;
         y: (parent.height - self.height) / 2;
         width: 2px;
         height: 10px;
@@ -123,7 +128,7 @@ component Scrubber inherits Rectangle {
     }
     Rectangle {
         property <length> size: dragging ? 24px : touch.has-hover ? 20px : 16px;
-        x: parent.width * shown - self.width / 2;
+        x: root.at(shown) - self.width / 2;
         y: (parent.height - self.height) / 2;
         width: size;
         height: size;
@@ -140,7 +145,7 @@ component Scrubber inherits Rectangle {
         property <string> part: root.part-at(dragged);
         width: clamp(name.preferred-width + 32px, 96px, 300px);
         height: part == "" ? 36px : 54px;
-        x: clamp(parent.width * shown - self.width / 2, 0, parent.width - self.width);
+        x: clamp(root.at(dragged) - self.width / 2, 0, parent.width - self.width);
         y: -self.height - 10px;
         border-radius: 16px;
         background: Leaf.text;
@@ -175,14 +180,14 @@ component Scrubber inherits Rectangle {
         mouse-cursor: MouseCursor.pointer;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
-                dragged = clamp(self.mouse-x / self.width, 0, 1);
+                dragged = root.share(self.mouse-x);
             } else if event.kind == PointerEventKind.up {
                 seek(dragged);
             }
         }
         moved => {
             if self.pressed {
-                dragged = clamp(self.mouse-x / self.width, 0, 1);
+                dragged = root.share(self.mouse-x);
             }
         }
     }
@@ -243,6 +248,9 @@ export component Reader inherits Rectangle {
     in property <float> progress;
     // Where each part of the book starts, 0 to 1.
     in property <[float]> parts;
+    // The book's pages run right to left: the next page is to the left, a
+    // drag to the right brings it, and the turns go the other way.
+    in property <bool> rtl;
     in property <color> paper;
     in property <color> ink;
     in property <length> inset-top;
@@ -357,28 +365,41 @@ export component Reader inherits Rectangle {
     function on-page(x: length, y: length) -> bool {
         return x >= book-x && x < book-x + book-width && y >= room-top && y < room-top + room-height;
     }
-    // How far a page travels to leave the window at the left.
-    property <length> travel: book-x + book-width;
-    property <bool> pulling-next: drag-x < 0 && has-next-page;
-    property <bool> pulling-back: drag-x > 0 && has-previous-page;
+    // How far a page travels to leave the window: at the left, or right to
+    // left at the right.
+    property <length> travel: rtl ? root.width - book-x : book-x + book-width;
+    // The drag as it would be left to right: towards the next page is
+    // negative.
+    property <length> pull-x: rtl ? -drag-x : drag-x;
+    property <bool> pulling-next: pull-x < 0 && has-next-page;
+    property <bool> pulling-back: pull-x > 0 && has-previous-page;
     // How far along a drag is, 0 to 1, as a turn would be.
-    property <float> pulled: pulling-next ? -drag-x / travel : pulling-back ? drag-x / travel : 0;
+    property <float> pulled: pulling-next ? -pull-x / travel : pulling-back ? pull-x / travel : 0;
     // Without the page beside it painted yet, the page gives a little.
     property <length> give: !pulling-next && !pulling-back ? drag-x * 0.2 : 0;
 
     property <bool> turning: turn < 1;
     property <bool> forward: direction > 0;
-    property <bool> sliding: turning && page-turn == 0;
+    // The curl lifts a right edge: a right-to-left book slides instead.
+    property <bool> sliding: turning && (page-turn == 0 || (rtl && page-turn == 2));
     // A turn over the spine of two pages.
     property <bool> flipping: spread && turning && page-turn == 3;
+    // A sheet turns over the spine from right to left going forward in a
+    // book read left to right, and the other way round: back in one is
+    // forward in the other.
+    property <bool> flip-forward: forward != rtl;
     property <float> rise: min(turn * 2, 1);
     property <float> land: max(turn * 2 - 1, 0);
     // One page turning on its left edge, as a leaf of a book held open.
     property <bool> leafing: !spread && turning && page-turn == 3;
     property <float> cover: forward ? 1 - turn : turn;
-    // The leaf of a slide: where the page on top is, and the one under it.
-    property <length> slide-x: sliding ? -travel * (forward ? turn : 1 - turn) : pulling-back ? -travel + drag-x : drag-x;
+    // The leaf of a slide: where the page on top is, and the one under it,
+    // as they would be left to right; `slide-at` and `under-at` mirror them
+    // for a right-to-left book.
+    property <length> slide-x: sliding ? -travel * (forward ? turn : 1 - turn) : pulling-back ? -travel + pull-x : pull-x;
     property <length> under-x: book-width * 0.3 * (sliding ? (forward ? 1 - turn : turn) : pulling-back ? pulled : 1 - pulled);
+    property <length> slide-at: rtl ? -slide-x : slide-x;
+    property <length> under-at: rtl ? -under-x : under-x;
     property <float> moved: sliding ? (forward ? turn : 1 - turn) : pulled;
 
     background: paper;
@@ -409,9 +430,9 @@ export component Reader inherits Rectangle {
                 hold.running = false;
                 dragging = false;
                 let threshold = max(40px, book-width * 0.12);
-                if drag-x < -threshold || drag-x > threshold {
+                if pull-x < -threshold || pull-x > threshold {
                     let ahead = pulling-next || pulling-back;
-                    let step = drag-x < 0 ? 1 : -1;
+                    let step = pull-x < 0 ? 1 : -1;
                     turn-from = ahead ? pulled : 0;
                     drag-ended = ahead;
                     if ahead {
@@ -487,8 +508,9 @@ export component Reader inherits Rectangle {
             }
             // The sides turn pages as the reader chose: back and forward,
             // both forward (for one hand), or not at all.
+            // Right to left, the left side goes forward.
             let edge = self.mouse-x < self.width * 0.3 ? -1 : self.mouse-x > self.width * 0.7 ? 1 : 0;
-            let side = edge == 0 ? 0 : Tools.tap-zones == 1 ? 1 : Tools.tap-zones == 2 ? 2 : edge;
+            let side = edge == 0 ? 0 : Tools.tap-zones == 1 ? 1 : Tools.tap-zones == 2 ? 2 : rtl ? -edge : edge;
             if side == 2 && !links {
                 return;
             }
@@ -509,7 +531,8 @@ export component Reader inherits Rectangle {
             if wheel-rest.running {
                 return accept;
             }
-            let delta = abs(event.delta-y) > abs(event.delta-x) ? event.delta-y : event.delta-x;
+            // A swipe across goes the other way in a right-to-left book.
+            let delta = abs(event.delta-y) > abs(event.delta-x) ? event.delta-y : rtl ? -event.delta-x : event.delta-x;
             if delta < -24px || delta > 24px {
                 wheel-rest.running = true;
                 turn-page(delta < 0 ? 1 : -1);
@@ -588,21 +611,24 @@ export component Reader inherits Rectangle {
         if sliding || pulling-next || pulling-back: Rectangle {
             clip: true;
             Image {
-                x: under-x;
+                x: under-at;
                 width: parent.width;
                 height: parent.height;
                 source: sliding ? (forward ? page : old-page) : pulling-back ? page : next-page;
                 image-fit: fill;
             }
         }
+        // The shadow the page on top casts at its edge over the one under.
         if sliding || pulling-next || pulling-back: Rectangle {
-            x: slide-x + parent.width;
+            x: rtl ? slide-at - self.width : slide-at + parent.width;
             width: 22px;
             opacity: min(1, moved * 8) * (1 - moved * 0.6);
-            background: @linear-gradient(90deg, #0000001f 0%, #00000000 100%);
+            background: rtl
+                ? @linear-gradient(90deg, #00000000 0%, #0000001f 100%)
+                : @linear-gradient(90deg, #0000001f 0%, #00000000 100%);
         }
         if sliding || pulling-next || pulling-back: Image {
-            x: slide-x;
+            x: slide-at;
             width: parent.width;
             height: parent.height;
             source: sliding ? (forward ? old-page : page) : pulling-back ? previous-page : page;
@@ -610,18 +636,22 @@ export component Reader inherits Rectangle {
         }
 
         // One page turning as a leaf: its shadow on the page under it,
-        // longest while it stands up.
+        // longest while it stands up. The binding is on the left, or right
+        // to left on the right.
         if leafing: Rectangle {
-            x: parent.width * cover;
-            width: min(parent.width - self.x, 24px + 140px * sin(180deg * cover));
-            background: @linear-gradient(90deg, #00000070 0%, #00000024 35%, #00000000 100%);
+            property <length> long: 24px + 140px * sin(180deg * cover);
+            x: rtl ? max(0, parent.width * (1 - cover) - long) : parent.width * cover;
+            width: rtl ? min(parent.width * (1 - cover), long) : min(parent.width - self.x, long);
+            background: rtl
+                ? @linear-gradient(90deg, #00000000 0%, #00000024 65%, #00000070 100%)
+                : @linear-gradient(90deg, #00000070 0%, #00000024 35%, #00000000 100%);
             opacity: 0.35 + 0.65 * sin(180deg * cover);
         }
         // The leaf, foreshortened as it turns on the binding, and a little
         // nearer the eye at its free edge.
         if leafing: Rectangle {
             property <float> near: 1 + 0.05 * sin(180deg * cover);
-            x: 0;
+            x: rtl ? parent.width * (1 - cover) : 0;
             y: -parent.height * (near - 1) / 2;
             width: parent.width * cover;
             height: parent.height * near;
@@ -633,13 +663,17 @@ export component Reader inherits Rectangle {
                 image-fit: fill;
             }
             Rectangle {
-                background: @linear-gradient(90deg, #ffffff00 0%, #ffffff00 55%, #00000038 88%, #00000070 100%);
+                background: rtl
+                    ? @linear-gradient(90deg, #00000070 0%, #00000038 12%, #ffffff00 45%, #ffffff00 100%)
+                    : @linear-gradient(90deg, #ffffff00 0%, #ffffff00 55%, #00000038 88%, #00000070 100%);
                 opacity: 1 - cover;
             }
             Rectangle {
-                x: 0;
                 width: max(2px, parent.width * 0.06);
-                background: @linear-gradient(90deg, #00000030 0%, #ffffff1a 60%, #ffffff00 100%);
+                x: rtl ? parent.width - self.width : 0;
+                background: rtl
+                    ? @linear-gradient(90deg, #ffffff00 0%, #ffffff1a 40%, #00000030 100%)
+                    : @linear-gradient(90deg, #00000030 0%, #ffffff1a 60%, #ffffff00 100%);
             }
         }
 
@@ -649,7 +683,7 @@ export component Reader inherits Rectangle {
             x: 0;
             width: parent.width / 2;
             height: parent.height;
-            source: forward ? old-page : page;
+            source: flip-forward ? old-page : page;
             source-clip-x: 0;
             source-clip-width: self.source.width / 2;
             image-fit: fill;
@@ -658,14 +692,14 @@ export component Reader inherits Rectangle {
             x: parent.width / 2;
             width: parent.width / 2;
             height: parent.height;
-            source: forward ? page : old-page;
+            source: flip-forward ? page : old-page;
             source-clip-x: self.source.width / 2;
             source-clip-width: self.source.width - self.source.width / 2;
             image-fit: fill;
         }
         if flipping: Rectangle {
             property <float> lift: turn < 0.5 ? rise : 1 - land;
-            property <bool> on-right: forward == (turn < 0.5);
+            property <bool> on-right: flip-forward == (turn < 0.5);
             property <length> sheet: parent.width / 2 * (turn < 0.5 ? 1 - rise : land);
             x: on-right ? parent.width / 2 + sheet : parent.width / 2 - sheet - self.width;
             width: min(parent.width / 2 - sheet, 60px + 60px * lift);
@@ -676,7 +710,7 @@ export component Reader inherits Rectangle {
                 : @linear-gradient(90deg, #00000000 0%, #00000070 100%);
         }
         if flipping: Rectangle {
-            property <bool> on-right: forward == (turn < 0.5);
+            property <bool> on-right: flip-forward == (turn < 0.5);
             property <float> open: turn < 0.5 ? 1 - rise : land;
             property <float> near: 1 + 0.035 * sin(180deg * turn);
             x: on-right ? parent.width / 2 : parent.width / 2 - self.width;
@@ -945,6 +979,7 @@ export component Reader inherits Rectangle {
             Scrubber {
                 progress: root.progress;
                 parts: root.parts;
+                rtl: root.rtl;
                 part-at(at) => { return root.part-at(at); }
                 seek(at) => { root.seek(at); }
             }

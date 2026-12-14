@@ -135,6 +135,8 @@ export component App inherits Window {
     callback toggle-full-screen();
     in property <string> reader-location;
     in property <float> reader-progress;
+    // The book's pages run right to left: the next page is to the left.
+    in property <bool> reader-rtl;
     in property <color> paper: #ffffff;
     in property <color> ink: #1a1a1a;
     // A page turning with a curl (experiment D, desktop only): Rust draws
@@ -542,9 +544,10 @@ export component App inherits Window {
         turn = turn-from;
         turn-from = 0;
         // A slide is quick, and quicker still from a drag let go; a leaf
-        // takes its time. The curl draws itself.
-        turn-duration = Theme.reduce-motion || page-turn == 1 || page-turn == 2 ? 0ms
-            : page-turn == 0 ? max(140ms, (reader.desk ? 280ms : 320ms) * (1 - turn))
+        // takes its time. The curl draws itself, but slides in a
+        // right-to-left book.
+        turn-duration = Theme.reduce-motion || page-turn == 1 || (page-turn == 2 && !reader-rtl) ? 0ms
+            : page-turn == 0 || page-turn == 2 ? max(140ms, (reader.desk ? 280ms : 320ms) * (1 - turn))
             : reader.spread ? 560ms
             : 460ms;
         turn = 1;
@@ -686,14 +689,16 @@ export component App inherits Window {
                     reader-jump-back();
                     return accept;
                 }
-                if event.text == Key.RightArrow || event.text == Key.DownArrow || event.text == Key.PageDown
-                    || (event.text == " " && !event.modifiers.shift) {
+                // The arrow towards the next page turns forward: the left
+                // one in a right-to-left book.
+                if event.text == (reader-rtl ? Key.LeftArrow : Key.RightArrow) || event.text == Key.DownArrow
+                    || event.text == Key.PageDown || (event.text == " " && !event.modifiers.shift) {
                     reader-chrome = false;
                     turn-page(1);
                     return accept;
                 }
-                if event.text == Key.LeftArrow || event.text == Key.UpArrow || event.text == Key.PageUp
-                    || event.text == " " {
+                if event.text == (reader-rtl ? Key.RightArrow : Key.LeftArrow) || event.text == Key.UpArrow
+                    || event.text == Key.PageUp || event.text == " " {
                     reader-chrome = false;
                     turn-page(-1);
                     return accept;
@@ -1372,6 +1377,7 @@ export component App inherits Window {
             chapter: root.reader-chapter;
             location: root.reader-location;
             progress: root.reader-progress;
+            rtl: root.reader-rtl;
             paper: root.paper;
             ink: root.ink;
             inset-top: inset-top;

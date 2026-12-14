@@ -37,6 +37,9 @@ pub struct BookPages {
     page: usize,
     /// Two pages side by side, as an open book.
     spread: bool,
+    /// The book's pages run right to left (`page-progression-direction`):
+    /// in a spread, the first page is the right one.
+    rtl: bool,
     renderer: SkiaImageRenderer,
     /// Time the last layout took.
     pub last_layout: Duration,
@@ -277,6 +280,7 @@ impl BookPages {
         let last_layout = start.elapsed();
         let (width, height) = chapter.page_size_px();
         let title = book.metadata().title.clone().unwrap_or_default();
+        let rtl = book.metadata().rtl;
         let documents = book.spine().len();
         let sizes = (0..documents)
             .map(|d| book.document(d).map(|text| text.len() as u64).unwrap_or(0).max(1))
@@ -289,6 +293,7 @@ impl BookPages {
             chapter,
             page: 0,
             spread: false,
+            rtl,
             renderer: <SkiaImageRenderer as anyrender::ImageRenderer>::new(width, height),
             last_layout,
             prepared: Vec::new(),
@@ -328,6 +333,12 @@ impl BookPages {
 
     pub fn spread(&self) -> bool {
         self.spread
+    }
+
+    /// Whether the book's pages run right to left: the next page is to the
+    /// left, and a spread shows its first page on the right.
+    pub fn rtl(&self) -> bool {
+        self.rtl
     }
 
     /// Pages a turn moves.
@@ -835,11 +846,9 @@ impl BookPages {
     fn on_page(&self, x: f32, y: f32) -> (usize, f32, f32) {
         let (mut page, mut x) = (self.page, x);
         if self.shown() > 1 || self.spread {
-            if x >= 0.5 {
-                page += 1;
-                x -= 0.5;
-            }
-            x *= 2.0;
+            let side = spread_side(x, self.rtl);
+            page += side;
+            x = (x - spread_offset(side, self.rtl)) * 2.0;
         }
         let (width, height) = self.page_css();
         (page, x.clamp(0.0, 1.0) * width, y.clamp(0.0, 1.0) * height)
@@ -939,7 +948,8 @@ impl BookPages {
         for side in 0..self.shown() {
             for r in chapter.range_rects(self.page + side, start, end) {
                 let (x, w) = (r.x / width, r.width / width);
-                let (x, w) = if pages > 1 { (x / 2.0 + side as f32 * 0.5, w / 2.0) } else { (x, w) };
+                let (x, w) =
+                    if pages > 1 { (x / 2.0 + spread_offset(side, self.rtl), w / 2.0) } else { (x, w) };
                 rects.push([x, r.y / height, w, r.height / height]);
             }
         }
@@ -1034,8 +1044,9 @@ impl BookPages {
     }
 
     /// Paints the view starting at `page` of `document`, which must be laid
-    /// out: in a spread, both pages side by side in one image, the right
-    /// one blank when the document ends on the left.
+    /// out: in a spread, both pages side by side in one image, the second
+    /// one blank when the document ends on the first (the second is the
+    /// left one in a right-to-left book).
     fn paint(&mut self, document: usize, page: usize) -> PageImage {
         let start = Instant::now();
         let spread = self.spread;
@@ -1068,6 +1079,8 @@ impl BookPages {
             let [r, g, b] = background;
             right = [r, g, b, 255].repeat(width as usize * height as usize);
         }
+        // Right to left, the first page of the spread is the right one.
+        let (rgba, right) = if self.rtl { (right, rgba) } else { (rgba, right) };
         let row = width as usize * 4;
         let mut both = Vec::with_capacity(rgba.len() * 2);
         for (left, right) in rgba.chunks_exact(row).zip(right.chunks_exact(row)) {
@@ -1118,9 +1131,44 @@ impl BookPages {
     }
 }
 
+/// Which page of a spread a point at `x` (a fraction of the spread's width)
+/// is on: 0 for the first page in reading order, 1 for the second. Right
+/// to left, the first page is the right one.
+fn spread_side(x: f32, rtl: bool) -> usize {
+    usize::from((x >= 0.5) != rtl)
+}
+
+/// Where page `side` (0 the first in reading order) of a spread starts,
+/// as a fraction of the spread's width.
+fn spread_offset(side: usize, rtl: bool) -> f32 {
+    if (side == 1) != rtl { 0.5 } else { 0.0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spreads_put_the_first_page_where_the_book_reads_from() {
+        // Left to right: the first page on the left.
+        assert_eq!(spread_side(0.2, false), 0);
+        assert_eq!(spread_side(0.7, false), 1);
+        assert_eq!(spread_offset(0, false), 0.0);
+        assert_eq!(spread_offset(1, false), 0.5);
+        // Right to left: the first page on the right.
+        assert_eq!(spread_side(0.7, true), 0);
+        assert_eq!(spread_side(0.2, true), 1);
+        assert_eq!(spread_offset(0, true), 0.5);
+        assert_eq!(spread_offset(1, true), 0.0);
+        // A point maps back into its page.
+        for rtl in [false, true] {
+            for x in [0.1f32, 0.4, 0.6, 0.9] {
+                let side = spread_side(x, rtl);
+                let within = (x - spread_offset(side, rtl)) * 2.0;
+                assert!((0.0..=1.0).contains(&within), "{x} {rtl} {within}");
+            }
+        }
+    }
 
     /// A book of the corpus, when it was fetched (`tools/corpus`).
     fn corpus_book() -> Option<std::path::PathBuf> {

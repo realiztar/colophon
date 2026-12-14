@@ -890,6 +890,7 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     app.set_reader_title(title.into());
     app.set_reader_location("".into());
     app.set_reader_progress(0.0);
+    app.set_reader_rtl(false);
     // The book's own look, if it has one, before the first layout.
     look::opened(app, &key);
     tools::opened(app);
@@ -1060,6 +1061,7 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     app.set_reader_title(connect::reader_title(event.title).into());
     app.set_reader_location(location_text(lang, event.location, event.shown).into());
     app.set_reader_progress(event.progress);
+    app.set_reader_rtl(event.rtl);
 }
 
 /// The pages painted ahead, for the reader to drag in: forward, then back.
