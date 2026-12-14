@@ -2,21 +2,31 @@
 <!-- Phase 0, experiment B: the test app in Slint. A NativeActivity with no
      Java code of its own: Slint compiles its small Java helper (keyboard,
      text selection, system bars) into the library and loads it from memory,
-     and so does ui-common for its own (files in and out, sharing, screen).
+     and so does ui-common for its own (files in and out, sharing, screen,
+     media controls). The APK carries ui-common's helper as code too
+     (hasCode), for its playback service, which Android creates by name.
      tools/android/build-apk.sh builds the APK and sets its version. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.colophon.app">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
-    <!-- No permissions: the books travel inside the APK or come through
-         the system's file picker, which needs none, and nothing goes to the
-         network. -->
+    <!-- The books travel inside the APK or come through the system's file
+         picker, which needs no permission. An audiobook plays on with the
+         screen off or another app in front: in a foreground service of the
+         media playback kind, holding the processor awake (WAKE_LOCK) while
+         it plays, and with a notification with its controls, which Android
+         13 and newer ask the user to allow (POST_NOTIFICATIONS: asked for
+         when a book first plays). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:label="Colophon"
         android:icon="@mipmap/ic_launcher"
-        android:hasCode="false"
+        android:hasCode="true"
         android:extractNativeLibs="false"
         android:allowBackup="false"
         android:theme="@style/App">
@@ -88,5 +98,12 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
+
+        <!-- Holds the app in the foreground while an audiobook plays
+             (ui-common's java/dev/colophon/PlaybackService.java). -->
+        <service
+            android:name="dev.colophon.PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>

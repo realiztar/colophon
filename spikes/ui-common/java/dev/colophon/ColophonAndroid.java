@@ -6,9 +6,12 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -34,9 +37,10 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * What the app asks of Android beyond Slint: books in and out through the system's file picker,
- * books it was opened with, sharing, the reader's screen controls, and reading aloud with the
- * system's TextToSpeech. The app's activity is a
- * NativeActivity with no Java code of its own, so src/android_bridge.rs loads this class from memory.
+ * books it was opened with, sharing, the reader's screen controls, reading aloud with the system's
+ * TextToSpeech, and the media controls of the audiobook playing (MediaPlayback). The app's activity is
+ * a NativeActivity with no Java code of its own, so src/android_bridge.rs loads this class from memory;
+ * an APK that carries these classes as code, for PlaybackService, has its own copy used instead.
  *
  * Rust calls the public methods from its own thread; what needs the UI thread runs there. Results go
  * back through the native methods, from any thread.
@@ -649,6 +653,73 @@ public final class ColophonAndroid implements Application.ActivityLifecycleCallb
         }
     }
 
+    // --- Media controls --------------------------------------------------------------------------
+
+    /**
+     * What the user asked of the media controls: a MediaPlayback.ACTION_*, with seconds for
+     * ACTION_SEEK_BY and ACTION_SET_POSITION.
+     */
+    static native void mediaAction(int action, double seconds);
+
+    private final Handler mMain = new Handler(Looper.getMainLooper());
+    // Main thread only.
+    private MediaPlayback mMedia;
+
+    // Rust calls these from its own threads: they go to the main thread, in order, and never run there
+    // and then, even when called from it, so that MediaPlayback is not reentered.
+
+    /**
+     * Shows the media controls, in place of any shown: their texts as MediaPlayback.LABEL_* orders
+     * them, the back and forward buttons skipping `skipMs`.
+     */
+    public void mediaOpen(final String[] labels, final long skipMs) {
+        mMain.post(() -> {
+            if (mMedia != null) {
+                mMedia.close();
+            }
+            mMedia = new MediaPlayback(mActivity, labels, skipMs);
+        });
+    }
+
+    /** What plays: the chapter's title, the book's author and title, the chapter's length (-1 unknown). */
+    public void mediaMetadata(final String title, final String artist, final String album,
+            final long durationMs) {
+        mMain.post(() -> {
+            if (mMedia != null) {
+                mMedia.setMetadata(title, artist, album, durationMs);
+            }
+        });
+    }
+
+    /** The cover, a JPEG or PNG file's bytes, empty for none; decoded on the calling thread. */
+    public void mediaCover(byte[] bytes) {
+        final Bitmap cover = MediaPlayback.decodeCover(bytes);
+        mMain.post(() -> {
+            if (mMedia != null) {
+                mMedia.setCover(cover);
+            }
+        });
+    }
+
+    /** A MediaPlayback.STATE_*, the position in what the metadata names, and the speed. */
+    public void mediaPlayback(final int state, final long positionMs, final float speed) {
+        mMain.post(() -> {
+            if (mMedia != null) {
+                mMedia.setPlayback(state, positionMs, speed);
+            }
+        });
+    }
+
+    /** Takes the media controls away. */
+    public void mediaClose() {
+        mMain.post(() -> {
+            if (mMedia != null) {
+                mMedia.close();
+                mMedia = null;
+            }
+        });
+    }
+
     // --- Activity results ------------------------------------------------------------------------
 
     private interface ResultHandler {
@@ -716,8 +787,8 @@ public final class ColophonAndroid implements Application.ActivityLifecycleCallb
     @Override
     public void onActivitySaveInstanceState(Activity activity, Bundle outState) {
         // The system could only bring a ResultFragment back with the app's class loader, which
-        // does not have this class: after the process ends behind the file picker, it would fail
-        // to start. Its request ends with the process anyway.
+        // does not have this class unless the APK carries it: after the process ends behind the
+        // file picker, the app would fail to start. Its request ends with the process anyway.
         if (activity == mActivity) {
             outState.remove(FRAGMENTS_STATE);
         }

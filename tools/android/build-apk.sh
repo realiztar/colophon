@@ -2,7 +2,10 @@
 # Builds a Phase 0 spike as an Android APK, without Gradle: each app is a
 # NativeActivity with no Java code of its own, so the APK holds only the
 # manifest, the icon, the Rust library and the bundled public-domain books
-# (spikes/NAME/books.txt, downloaded by tools/corpus/fetch.sh).
+# (spikes/NAME/books.txt, downloaded by tools/corpus/fetch.sh). A spike whose
+# manifest has code (android:hasCode="true": ui-slint, for its playback
+# service, which Android creates by name) also gets ui-common's Java helper
+# as the APK's classes.dex.
 #
 # Usage: tools/android/build-apk.sh [OUT_DIR]        (default: out/android)
 #
@@ -89,6 +92,12 @@ export ANDROID_JAR="$platform/android.jar"
 llvm="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
 command -v cargo-ndk > /dev/null || die "cargo-ndk is missing: cargo install cargo-ndk"
 command -v keytool > /dev/null || die "keytool is missing: install a JDK"
+javac="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
+has_code=false
+if grep -q 'android:hasCode="true"' "$spike/android/AndroidManifest.xml"; then
+  has_code=true
+  command -v "$javac" > /dev/null || die "javac is missing: install a JDK or set JAVA_HOME"
+fi
 echo "SDK $sdk"
 echo "    $(basename "$build_tools") build-tools, $(basename "$platform"), NDK $(basename "$ndk")"
 
@@ -119,6 +128,22 @@ for abi in "${abis[@]}"; do
     ((align >= 16384)) || die "$abi/$lib has a segment aligned to $align bytes, not 16 KB"
   done < <("$llvm/llvm-readelf" -lW "$stage/lib/$abi/$lib" | awk '$1 == "LOAD" { print $NF }')
 done
+
+# --- Java ----------------------------------------------------------------------
+
+# The same classes ui-common's build.rs compiles into the library, which loads
+# them from memory; with them in the APK too, the activity's class loader has
+# them first, so the library uses these.
+if [[ "$has_code" == true ]]; then
+  echo "== java"
+  mkdir -p "$stage/classes"
+  mapfile -t sources < <(find spikes/ui-common/java -name '*.java' | sort)
+  "$javac" -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
+    -classpath "$platform/android.jar" -d "$stage/classes" "${sources[@]}"
+  mapfile -t classes < <(find "$stage/classes" -name '*.class' | sort)
+  "$build_tools/d8" --release --min-api "$min_sdk" --lib "$platform/android.jar" \
+    --output "$stage" "${classes[@]}"
+fi
 
 # --- Books -------------------------------------------------------------------
 
@@ -153,8 +178,12 @@ version_code="$(git rev-list --count HEAD 2> /dev/null || echo 1)"
   --version-name "0.0.$version_code ($COLOPHON_BUILD)" \
   "$stage/res.zip"
 # Stored, not compressed: Android maps the library straight from the APK
-# (extractNativeLibs="false"), once zipalign aligns it to 16 KB.
+# (extractNativeLibs="false"), once zipalign aligns it to 16 KB. The Java
+# code too, which Android can then read in place.
 (cd "$stage" && zip -q -0 -X -r unaligned.apk lib)
+if [[ -f "$stage/classes.dex" ]]; then
+  (cd "$stage" && zip -q -0 -X unaligned.apk classes.dex)
+fi
 "$build_tools/zipalign" -f -P 16 4 "$stage/unaligned.apk" "$stage/aligned.apk"
 
 # --- Signature ---------------------------------------------------------------
