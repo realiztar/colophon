@@ -482,6 +482,8 @@ fn connect(app: &App) {
             refresh_texts(&app);
             fonts::show(&app);
             shortcuts::show(&app);
+            // The series' cards and page say how many issues in words.
+            curate::refresh(&app);
             discover::language_changed(&app);
             connect::language_changed(&app);
         }
