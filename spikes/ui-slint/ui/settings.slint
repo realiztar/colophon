@@ -407,6 +407,8 @@ export component Settings inherits Rectangle {
     in-out property <int> reading-font;
     in-out property <bool> justify;
     in-out property <int> page-layout;
+    // Continuous scrolling instead of pages.
+    in-out property <bool> reading-scroll;
     // Discover, the tab with Open Library's catalog: off, it never asks it.
     in-out property <bool> discover-enabled;
     // The app installed with Setup.exe updates itself when asked (Windows).
@@ -813,6 +815,16 @@ export component Settings inherits Rectangle {
                     }
                     Section {
                         title: @tr("Turning pages");
+                        Row {
+                            title: @tr("Continuous scrolling");
+                            hint: @tr("Chapters run on as one long column you scroll, instead of pages that turn. Fixed-layout books keep their pages.");
+                            also: "scroll desplazamiento continuo";
+                            Switch {
+                                label: @tr("Continuous scrolling");
+                                checked <=> root.reading-scroll;
+                                toggled => { reading-changed(); }
+                            }
+                        }
                         Row {
                             title: @tr("Pages");
                             hint: @tr("One at a time, like an ebook, or two side by side, like an open book, when the window is wide enough.");

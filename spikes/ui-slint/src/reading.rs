@@ -302,6 +302,17 @@ pub fn closed() {
     });
 }
 
+/// Scrolling came to rest at `place`, with bookmark `marked` in view:
+/// where a bookmark added now goes, and the ribbon.
+pub fn placed(app: &App, place: Place, marked: Option<usize>) {
+    READING.with(|r| {
+        let mut r = r.borrow_mut();
+        r.place = Some(place);
+        r.marked = marked;
+    });
+    app.set_reader_bookmarked(marked.is_some());
+}
+
 /// A page arrived: where it is, and what the panels say about it.
 pub fn page_arrived(app: &App, event: &PageEvent) {
     let lang = with_state(|s| s.lang).unwrap_or(Lang::En);

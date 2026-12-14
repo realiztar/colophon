@@ -1793,3 +1793,12 @@ msgstr "Sonando: {}"
 
 msgid "The publisher laid out this book's pages: they keep their own size, font and spacing, and these settings don't apply."
 msgstr "La editorial armó las páginas de este libro: conservan su tamaño, su letra y su espaciado, y estos ajustes no se aplican."
+
+msgid "Continuous scrolling"
+msgstr "Desplazamiento continuo"
+
+msgid "Chapters run on as one long column you scroll, instead of pages that turn. Fixed-layout books keep their pages."
+msgstr "Los capítulos siguen uno tras otro en una sola columna larga que desplazás, en vez de páginas que se pasan. Los libros de diseño fijo conservan sus páginas."
+
+msgid "Scrolling"
+msgstr "Desplazamiento"

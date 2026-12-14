@@ -60,9 +60,17 @@ impl Chapter {
     /// runs on from the page before or onto the next.
     pub fn page_blocks(&self, index: usize) -> Vec<PageBlock> {
         let Some(page) = self.pages.get(index) else { return Vec::new() };
+        self.blocks_between(page.top, page.bottom)
+    }
+
+    /// The blocks of text of the lines that start between `top` and
+    /// `bottom`, in CSS px down the document, as
+    /// [`page_blocks`](Self::page_blocks) gives them: of a view of
+    /// continuous scrolling.
+    pub fn blocks_between(&self, top: f32, bottom: f32) -> Vec<PageBlock> {
         let mut blocks: Vec<PageBlock> = Vec::new();
         for (atom, source) in self.atoms.iter().zip(&self.sources) {
-            if atom.top < page.top - 0.5 || atom.top >= page.bottom {
+            if atom.top < top - 0.5 || atom.top >= bottom {
                 continue;
             }
             let Some(line) = source.line else { continue };
@@ -161,8 +169,7 @@ impl Chapter {
                 let on_page = self
                     .line_atoms
                     .get(&(root, line))
-                    .map(|&atom| self.atoms[atom].top)
-                    .is_some_and(|atom_top| atom_top >= page.top - 0.5 && atom_top < page.bottom);
+                    .is_some_and(|&atom| self.shows(page, &self.atoms[atom]));
                 if !on_page {
                     continue;
                 }

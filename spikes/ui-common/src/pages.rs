@@ -12,6 +12,7 @@ use blitz_dom::FontContext;
 use colophon_epub::cfi::dom::{generate, resolve};
 use colophon_epub::cfi::{Cfi, CfiPath, Offset, Step};
 use colophon_epub::rendition::{PageSpread, Spreads, pair_pages};
+use colophon_layout::paginate::{band_at, band_step};
 use colophon_layout::{Chapter, Error, Highlight, Settings, TextPos, Theme};
 use colophon_theme::ReadingTheme;
 
@@ -34,8 +35,12 @@ pub struct BookPages {
     document: usize,
     chapter: Chapter,
     /// The first page on screen: in a spread, the left one, always even
-    /// so that a document starts on the left.
+    /// so that a document starts on the left. In continuous scrolling, the
+    /// band at the top of the view.
     page: usize,
+    /// In continuous scrolling, how far down that band the view starts, in
+    /// CSS px.
+    offset: f32,
     /// Two pages side by side, as an open book.
     spread: bool,
     /// The book's pages run right to left (`page-progression-direction`):
@@ -283,6 +288,8 @@ impl BookPages {
     /// Opens the EPUB at `path` at its first page.
     pub fn open(path: &Path, settings: Settings, fonts: &FontContext) -> Result<Self, Error> {
         let book = Arc::new(colophon_epub::Book::open(path)?);
+        let fixed_book = book.fixed_layout().then(|| book.spreads());
+        let settings = for_book(settings, fixed_book.is_some());
         let start = Instant::now();
         let chapter = Chapter::layout(&book, 0, &settings, fonts)?;
         let last_layout = start.elapsed();
@@ -291,7 +298,6 @@ impl BookPages {
         let rtl = book.metadata().rtl;
         let documents = book.spine().len();
         let fixed: Vec<bool> = (0..documents).map(|d| book.is_fixed(d)).collect();
-        let fixed_book = book.fixed_layout().then(|| book.spreads());
         let spreads = if fixed_book.is_some() {
             let sides: Vec<Option<PageSpread>> =
                 (0..documents).map(|d| fixed[d].then(|| book.page_spread(d))).collect();
@@ -309,6 +315,7 @@ impl BookPages {
             document: 0,
             chapter,
             page: 0,
+            offset: 0.0,
             spread: false,
             rtl,
             fixed,
@@ -340,14 +347,16 @@ impl BookPages {
         if let Ok(cfi) = place.cfi.parse::<Cfi>()
             && let Some(steps) = cfi.path.segments.first()
         {
-            pages.page = pages.page_of(steps, cfi.path.offset.as_ref()).unwrap_or(0);
+            let at = pages.locate(steps, cfi.path.offset.as_ref()).unwrap_or_default();
+            pages.show(at);
         }
         Ok(pages)
     }
 
     /// Shows two pages side by side, or one, keeping the position.
     pub fn set_spread(&mut self, spread: bool, fonts: &FontContext) -> Result<(), Error> {
-        self.spread = spread;
+        // A scrolling column is one.
+        self.spread = spread && !self.scrolling();
         self.page = self.aligned(self.page);
         self.lay_out_pair(fonts)?;
         self.settle();
@@ -452,6 +461,107 @@ impl BookPages {
         self.spread
     }
 
+    /// Whether the book scrolls as one long column: when the reader asks,
+    /// unless it is a fixed-layout book, whose pages turn.
+    pub fn scrolling(&self) -> bool {
+        self.settings.scroll
+    }
+
+    /// In continuous scrolling, how far down the band on screen the view
+    /// starts, in CSS px; `None` when pages turn.
+    pub fn scroll(&self) -> Option<f32> {
+        self.scrolling().then_some(self.offset)
+    }
+
+    /// In continuous scrolling, the view starts `offset` CSS px down the
+    /// band on screen (the reader scrolled there).
+    pub fn set_offset(&mut self, offset: f32) {
+        if self.scrolling() {
+            self.offset = offset.clamp(0.0, self.whole());
+        }
+    }
+
+    /// In continuous scrolling, how far down from the top of band `page` of
+    /// `document` the next band starts, in the reader's CSS px: a whole
+    /// band, less before the last one of a document (see
+    /// [`band_step`]). `None` if it is not laid out.
+    fn step_after(&self, document: usize, page: usize) -> Option<f32> {
+        let chapter = self.chapter_of(document)?;
+        chapter.pages().get(page)?;
+        Some(if chapter.is_fixed() { self.whole() } else { band_step(chapter.pages(), page) })
+    }
+
+    /// How far up from the top of band `page` of `document` the band
+    /// before it starts: the last band of a document is a whole band.
+    fn step_before(&self, document: usize, page: usize) -> f32 {
+        match self.chapter_of(document) {
+            Some(chapter) if page > 0 && !chapter.is_fixed() => band_step(chapter.pages(), page - 1),
+            _ => self.whole(),
+        }
+    }
+
+    /// In continuous scrolling, where the bands beside a view start, up
+    /// from its top and down from it, in CSS px: 0 on a side where the
+    /// book starts or ends. `None` when pages turn.
+    pub fn steps(&self, (document, page): (usize, usize)) -> Option<(f32, f32)> {
+        if !self.scrolling() {
+            return None;
+        }
+        let first = document == 0 && page == 0;
+        let last = document + 1 >= self.book.spine().len()
+            && self.chapter_of(document).is_some_and(|c| page + 1 >= c.pages().len());
+        let before = if first { 0.0 } else { self.step_before(document, page) };
+        let after = if last { 0.0 } else { self.step_after(document, page).unwrap_or_else(|| self.whole()) };
+        Some((before, after))
+    }
+
+    /// The height of the page area, in CSS px: of a band of the scrolling
+    /// column.
+    fn whole(&self) -> f32 {
+        let s = &self.settings;
+        s.page_height + s.margin_top + s.margin_bottom
+    }
+
+    /// In continuous scrolling, a point of the view given in fractions of
+    /// the page area (down from the top of the band on screen, so beyond 1
+    /// on the bands below it) as [`on_page`](Self::on_page) gives it.
+    fn on_band(&self, x: f32, y: f32) -> Option<(usize, usize, f32, f32)> {
+        let whole = self.whole();
+        let (mut document, mut page, mut y) = (self.document, self.page, y.max(0.0) * whole);
+        // A view shows at most the band on screen and the next ones.
+        for _ in 0..4 {
+            let chapter = self.chapter_of(document)?;
+            let extent = self.step_after(document, page)?;
+            if y < extent {
+                let (width, height) = chapter.page_size_css();
+                // A fixed-layout page fills the page area at its own size.
+                let y = if chapter.is_fixed() { y / whole * height } else { y };
+                return Some((document, page, x.clamp(0.0, 1.0) * width, y));
+            }
+            y -= extent;
+            (document, page) = self.view_after(document, page).ok().flatten()?;
+        }
+        None
+    }
+
+    /// Shows the view `at` gives: a page, and in continuous scrolling, how
+    /// far down it.
+    fn show(&mut self, (page, offset): (usize, f32)) {
+        self.page = self.aligned(page);
+        self.offset = if self.scrolling() { offset } else { 0.0 };
+    }
+
+    /// In continuous scrolling through a flowing document, where the view
+    /// starts and where the band at the top of it ends, in CSS px down the
+    /// document.
+    fn view_span(&self) -> Option<(f32, f32)> {
+        if !self.scrolling() || self.chapter.is_fixed() {
+            return None;
+        }
+        let band = self.chapter.pages().get(self.page)?;
+        Some((band.top + self.offset, band.bottom))
+    }
+
     /// Whether the book's pages run right to left: the next page is to the
     /// left, and a spread shows its first page on the right.
     pub fn rtl(&self) -> bool {
@@ -482,8 +592,13 @@ impl BookPages {
         if document != self.document {
             self.load(document, fonts)?;
         }
-        let page = fragment.and_then(|id| self.chapter.page_of_id(id)).unwrap_or(0);
-        self.page = self.aligned(page);
+        let at = if self.scrolling() {
+            // The view starts at the element.
+            fragment.and_then(|id| self.chapter.top_of_id(id)).map(|y| band_at(self.chapter.pages(), y))
+        } else {
+            fragment.and_then(|id| self.chapter.page_of_id(id)).map(|page| (page, 0.0))
+        };
+        self.show(at.unwrap_or_default());
         Ok(())
     }
 
@@ -507,7 +622,7 @@ impl BookPages {
         }
         let pages = self.chapter.pages().len();
         let page = (within * pages as f64).floor() as usize;
-        self.page = self.aligned(page.min(pages.saturating_sub(1)));
+        self.show((page.min(pages.saturating_sub(1)), 0.0));
         Ok(())
     }
 
@@ -517,7 +632,8 @@ impl BookPages {
         if let Ok(cfi) = place.cfi.parse::<Cfi>()
             && let Some(steps) = cfi.path.segments.first()
         {
-            self.page = self.aligned(self.page_of(steps, cfi.path.offset.as_ref()).unwrap_or(0));
+            let at = self.locate(steps, cfi.path.offset.as_ref()).unwrap_or_default();
+            self.show(at);
         }
         Ok(())
     }
@@ -624,7 +740,7 @@ impl BookPages {
             let (chars, _) = folded_as(&self.chapter.page_text(page), options.exact);
             seen += find_matches(&chars, &query, options.whole_word).len();
             if seen > occurrence {
-                self.page = self.aligned(page);
+                self.show((page, 0.0));
                 return Ok(());
             }
         }
@@ -633,24 +749,50 @@ impl BookPages {
 
     /// Which of `places` show on screen now: a bookmark of these pages.
     pub fn showing(&self, places: &[Place]) -> Option<usize> {
+        let point = |chapter: &Chapter, place: &Place| {
+            let cfi = place.cfi.parse::<Cfi>().ok()?;
+            let steps = cfi.path.segments.first()?;
+            resolve(&chapter.cfi_dom(), steps, cfi.path.offset.as_ref()).ok()
+        };
+        // Scrolling: a place on a line the view shows, even in part.
+        if let Some((top, _)) = self.view_span() {
+            let bottom = top + self.whole();
+            return places.iter().position(|place| {
+                place.document == self.document
+                    && point(&self.chapter, place)
+                        .and_then(|p| self.chapter.extent_of(p))
+                        .is_some_and(|(above, below)| below > top + 0.5 && above < bottom)
+            });
+        }
         let slots = self.slots();
         places.iter().position(|place| {
             let Some(chapter) = self.chapter_of(place.document) else { return false };
-            place
-                .cfi
-                .parse::<Cfi>()
-                .ok()
-                .and_then(|cfi| {
-                    let steps = cfi.path.segments.first()?;
-                    let point = resolve(&chapter.cfi_dom(), steps, cfi.path.offset.as_ref()).ok()?;
-                    chapter.page_of(point)
-                })
+            point(chapter, place)
+                .and_then(|p| chapter.page_of(p))
                 .is_some_and(|page| slots.contains(&Some((place.document, page))))
         })
     }
 
     /// The text of the pages on screen.
     pub fn text(&self) -> String {
+        // Scrolling: the lines in the view, on into the next part if the
+        // view reaches it.
+        if let Some((top, _)) = self.view_span() {
+            let bottom = top + self.whole();
+            let mut text = self.chapter.text_between(top, bottom);
+            let end = self.chapter.pages().last().map_or(bottom, |band| band.bottom);
+            if bottom > end
+                && let Some(next) = self.chapter_of(self.document + 1)
+                && !next.is_fixed()
+            {
+                let more = next.text_between(0.0, bottom - end);
+                if !text.is_empty() && !more.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&more);
+            }
+            return text;
+        }
         let mut text = String::new();
         for (document, page) in self.slots().into_iter().flatten() {
             let Some(chapter) = self.chapter_of(document) else { continue };
@@ -697,7 +839,8 @@ impl BookPages {
         all[start..].to_string()
     }
 
-    /// Where the page on screen starts, to open the book there again.
+    /// Where the page on screen starts, to open the book there again; in
+    /// continuous scrolling, the top of the view.
     pub fn place(&self) -> Option<Place> {
         let (steps, offset) = self.position()?;
         let cfi = Cfi::position(CfiPath::new(vec![steps], offset)).to_string();
@@ -714,6 +857,7 @@ impl BookPages {
             Some(pair) => pair.into_iter().flatten().max().unwrap_or(self.document),
             None if self.page + self.step() < self.chapter.pages().len() => {
                 self.page += self.step();
+                self.offset = 0.0;
                 return Ok(true);
             }
             None => self.document,
@@ -723,6 +867,7 @@ impl BookPages {
         }
         self.load(last + 1, fonts)?;
         self.page = 0;
+        self.offset = 0.0;
         Ok(true)
     }
 
@@ -732,6 +877,7 @@ impl BookPages {
             Some(pair) => pair.into_iter().flatten().next().unwrap_or(self.document),
             None if self.page > 0 => {
                 self.page = self.aligned(self.page.saturating_sub(self.step()));
+                self.offset = 0.0;
                 return Ok(true);
             }
             None => self.document,
@@ -741,35 +887,54 @@ impl BookPages {
         }
         self.load(first - 1, fonts)?;
         self.page = self.aligned(self.chapter.pages().len().saturating_sub(1));
+        self.offset = 0.0;
         Ok(true)
     }
 
     /// Lays the book out again with new settings, at the same position.
     pub fn set_settings(&mut self, settings: Settings, fonts: &FontContext) -> Result<(), Error> {
+        let settings = for_book(settings, self.fixed_book.is_some());
         if settings == self.settings {
             return Ok(());
         }
         let position = self.position();
         self.settings = settings;
+        if self.scrolling() {
+            self.spread = false;
+        }
         // What was laid out and painted ahead has the old look.
         self.prepared.clear();
         self.painted.clear();
         self.load(self.document, fonts)?;
-        self.page = self
-            .aligned(position.and_then(|(steps, offset)| self.page_of(&steps, offset.as_ref())).unwrap_or(0));
+        let at = position.and_then(|(steps, offset)| self.locate(&steps, offset.as_ref()));
+        self.show(at.unwrap_or_default());
         let (width, height) = self.chapter.page_size_px();
         self.renderer = <SkiaImageRenderer as anyrender::ImageRenderer>::new(width, height);
         Ok(())
     }
 
+    /// Where the view starts: the start of the page, or in continuous
+    /// scrolling, the first line at the top of the view.
     fn position(&self) -> Option<(Vec<Step>, Option<Offset>)> {
-        let point = self.chapter.page_start(self.page)?;
+        let point = match self.chapter.pages().get(self.page) {
+            Some(band) if self.scrolling() && self.offset > 0.0 && !self.chapter.is_fixed() => {
+                self.chapter.point_at(band.top + self.offset)?
+            }
+            _ => self.chapter.page_start(self.page)?,
+        };
         generate(&self.chapter.cfi_dom(), point).ok()
     }
 
-    fn page_of(&self, steps: &[Step], offset: Option<&Offset>) -> Option<usize> {
+    /// The view that starts at a position of the document on screen: the
+    /// page showing it, or in continuous scrolling, the band and how far
+    /// down it the position is.
+    fn locate(&self, steps: &[Step], offset: Option<&Offset>) -> Option<(usize, f32)> {
         let point = resolve(&self.chapter.cfi_dom(), steps, offset).ok()?;
-        self.chapter.page_of(point)
+        if self.scrolling() && !self.chapter.is_fixed() {
+            let (top, _) = self.chapter.extent_of(point)?;
+            return Some(band_at(self.chapter.pages(), top));
+        }
+        Some((self.chapter.page_of(point)?, 0.0))
     }
 
     fn load(&mut self, document: usize, fonts: &FontContext) -> Result<(), Error> {
@@ -948,6 +1113,10 @@ impl BookPages {
     /// Whether the page on screen may have links, so that a tap there asks
     /// [`tap`](Self::tap) before turning.
     pub fn has_links(&self) -> bool {
+        // The view shows more than the band on screen: ask on every tap.
+        if self.scrolling() {
+            return true;
+        }
         self.slots().into_iter().flatten().any(|(document, page)| {
             self.chapter_of(document).is_some_and(|chapter| {
                 chapter.has_links(page)
@@ -1003,6 +1172,9 @@ impl BookPages {
     /// page it is on, and CSS px on that page, margins included. `None` on
     /// the empty side of a spread.
     fn on_page(&self, x: f32, y: f32) -> Option<(usize, usize, f32, f32)> {
+        if self.scrolling() {
+            return self.on_band(x, y);
+        }
         let (mut side, mut x) = (0, x);
         if self.spread {
             side = spread_side(x, self.rtl);
@@ -1104,7 +1276,30 @@ impl BookPages {
         };
         let (width, height) = chapter.page_size_css();
         let mut rects = Vec::new();
-        for (side, slot) in self.slots().into_iter().enumerate() {
+        if self.scrolling() {
+            // Down the view from the band on screen; a line cut by the edge
+            // of a band is on both.
+            let (mut d, mut p, mut top) = (self.document, self.page, 0.0);
+            while top < self.whole() {
+                if d == document && !chapter.is_fixed() {
+                    for r in chapter.range_rects(p, start, end) {
+                        let rect = [r.x / width, (r.y + top) / height, r.width / width, r.height / height];
+                        let seen = rects.iter().any(|q: &[f32; 4]| {
+                            (q[0] - rect[0]).abs() * width < 0.5 && (q[1] - rect[1]).abs() * height < 0.5
+                        });
+                        if !seen {
+                            rects.push(rect);
+                        }
+                    }
+                }
+                top += self.step_after(d, p).unwrap_or(height);
+                match self.view_after(d, p) {
+                    Ok(Some(next)) => (d, p) = next,
+                    _ => break,
+                }
+            }
+        }
+        for (side, slot) in self.slots().into_iter().enumerate().filter(|_| !self.scrolling()) {
             let Some((_, page)) = slot.filter(|(d, _)| *d == document) else { continue };
             for r in chapter.range_rects(page, start, end) {
                 let (x, w) = (r.x / width, r.width / width);
@@ -1127,7 +1322,12 @@ impl BookPages {
                 let (steps, offset) = generate(&chapter.cfi_dom(), chapter.dom_point(pos, end)?).ok()?;
                 Some(Cfi::position(CfiPath::new(vec![steps], offset)).to_string())
             };
-            for block in chapter.page_blocks(page) {
+            // Scrolling, from the top of the view to the end of its band.
+            let blocks = match self.view_span() {
+                Some((top, bottom)) if document == self.document => chapter.blocks_between(top, bottom),
+                _ => chapter.page_blocks(page),
+            };
+            for block in blocks {
                 for (range, text) in colophon_audio::speech::sentences(&block.text) {
                     let key = (document, block.root, range.start);
                     if !block.on_page.contains(&range.start) || seen.contains(&key) {
@@ -1168,6 +1368,17 @@ impl BookPages {
             .iter()
             .find(|(key, _)| *key == (document, page, self.spread))
             .map(|(_, image)| image.clone())
+    }
+
+    /// The view a turn would show: forward, or back. `None` at either end
+    /// of the book, or if it is not laid out yet.
+    pub fn view_ahead(&self, forward: bool) -> Option<(usize, usize)> {
+        let view = if forward {
+            self.view_after(self.document, self.page)
+        } else {
+            self.view_before(self.document, self.page)
+        };
+        view.ok().flatten()
     }
 
     /// The view on screen, to tell whether a page sent ahead is still the
@@ -1270,7 +1481,13 @@ impl BookPages {
         let pages = self.chapter.pages().len().max(1) as f64;
         let total: u64 = self.sizes.iter().sum();
         let before: u64 = self.sizes[..self.document.min(self.sizes.len())].iter().sum();
-        let here = self.sizes.get(self.document).copied().unwrap_or(0) as f64 * self.page as f64 / pages;
+        // In continuous scrolling, how far down its band the view is.
+        let within = match self.step_after(self.document, self.page) {
+            Some(extent) if extent > 0.0 => f64::from((self.offset / extent).min(1.0)),
+            _ => 0.0,
+        };
+        let here =
+            self.sizes.get(self.document).copied().unwrap_or(0) as f64 * (self.page as f64 + within) / pages;
         ((before as f64 + here) / total.max(1) as f64) as f32
     }
 
@@ -1288,6 +1505,15 @@ impl BookPages {
         self.keep((document, page), image.clone());
         image
     }
+}
+
+/// The settings a book is laid out with: fixed-layout books turn pages,
+/// even when the reader chose to scroll.
+fn for_book(mut settings: Settings, fixed_book: bool) -> Settings {
+    if fixed_book {
+        settings.scroll = false;
+    }
+    settings
 }
 
 /// Which page of a spread a point at `x` (a fraction of the spread's width)
@@ -1457,6 +1683,28 @@ mod tests {
     /// An unzipped fixed-layout EPUB of `pages` pages in a new folder, its
     /// pages right to left with `rtl`.
     fn fixed_book(name: &str, pages: usize, rtl: bool) -> std::path::PathBuf {
+        let bodies: Vec<String> = (1..=pages).map(|page| format!("<p>Page {page}</p>")).collect();
+        let head = r#"<meta name="viewport" content="width=600, height=800"/>"#;
+        let metadata = r#"<meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">landscape</meta>"#;
+        test_book(name, &bodies, head, metadata, rtl)
+    }
+
+    /// A book of `chapters` documents of 40 paragraphs, each with an id.
+    fn flowing_book(name: &str, chapters: usize) -> std::path::PathBuf {
+        let bodies: Vec<String> = (1..=chapters)
+            .map(|c| {
+                let paragraphs: String = (1..=40)
+                    .map(|p| format!(r#"<p id="c{c}p{p}">Chapter {c}, paragraph {p}: words enough to fill a line or two.</p>"#))
+                    .collect();
+                format!("<h1>Chapter {c}</h1>{paragraphs}")
+            })
+            .collect();
+        test_book(name, &bodies, "", "", false)
+    }
+
+    /// An unzipped EPUB in a temporary folder: a document for each of
+    /// `bodies`, with `head` in each, and `metadata` in the package.
+    fn test_book(name: &str, bodies: &[String], head: &str, metadata: &str, rtl: bool) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("colophon-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("META-INF")).unwrap();
@@ -1471,7 +1719,8 @@ mod tests {
             r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#,
         );
         let mut spine = String::new();
-        for page in 1..=pages {
+        for (index, body) in bodies.iter().enumerate() {
+            let page = index + 1;
             manifest.push_str(&format!(
                 r#"<item id="p{page}" href="p{page}.xhtml" media-type="application/xhtml+xml"/>"#
             ));
@@ -1479,7 +1728,7 @@ mod tests {
             write(
                 &format!("OEBPS/p{page}.xhtml"),
                 &format!(
-                    r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>{page}</title><meta name="viewport" content="width=600, height=800"/></head><body><p>Page {page}</p></body></html>"#
+                    r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>{page}</title>{head}</head><body>{body}</body></html>"#
                 ),
             );
         }
@@ -1487,7 +1736,7 @@ mod tests {
         write(
             "OEBPS/book.opf",
             &format!(
-                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">fxl</dc:identifier><dc:title>Pages</dc:title><dc:language>en</dc:language><meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">landscape</meta></metadata><manifest>{manifest}</manifest><spine page-progression-direction="{direction}">{spine}</spine></package>"#
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{name}</dc:identifier><dc:title>Pages</dc:title><dc:language>en</dc:language>{metadata}</metadata><manifest>{manifest}</manifest><spine page-progression-direction="{direction}">{spine}</spine></package>"#
             ),
         );
         write(
@@ -1540,6 +1789,90 @@ mod tests {
             assert_eq!(pages.view(), (3, 0, true));
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[test]
+    fn a_scrolling_view_starts_where_it_was_left() {
+        let fonts = colophon_layout::font_context();
+        let dir = flowing_book("scroll", 2);
+        let mut settings = settings_for(400.0, 600.0, 1.0, 18.0, ReadingTheme::Sepia);
+        settings.hyphenate = false;
+        settings.scroll = true;
+        let mut pages = BookPages::open(&dir, settings.clone(), &fonts).unwrap();
+        assert_eq!(pages.scroll(), Some(0.0));
+        pages.set_spread(true, &fonts).unwrap();
+        assert!(!pages.spread(), "a scrolling column is one");
+        // A band is the whole page area tall.
+        let whole = settings.page_height + settings.margin_top + settings.margin_bottom;
+        assert_eq!(pages.render().height, whole as u32);
+
+        // The view at rest a way down the second band: its place is the
+        // line at the top, and the book opens there again.
+        assert!(pages.next(&fonts).unwrap());
+        pages.set_offset(250.0);
+        let place = pages.place().unwrap();
+        let again = BookPages::open_at(&dir, settings.clone(), &fonts, &place).unwrap();
+        assert_eq!(again.location().2, 2, "the second band");
+        let offset = again.scroll().unwrap();
+        assert!(offset > 250.0 - 30.0 && offset <= 250.0 + 30.0, "{offset}");
+        assert!(again.progress() > pages.progress() - 0.01 && again.progress() > 0.0);
+
+        // A link to a paragraph: the view starts with it.
+        let mut pages = again;
+        pages.go_to(0, Some("c1p30"), &fonts).unwrap();
+        let (band, offset) = (pages.page, pages.scroll().unwrap());
+        let top = pages.chapter.top_of_id("c1p30").unwrap();
+        assert!((pages.chapter.pages()[band].top + offset - top).abs() < 0.01);
+        // What the view shows starts there: its text, the sentences read
+        // aloud, and a bookmark made now shows.
+        assert!(pages.text().starts_with("Chapter 1, paragraph 30:"), "{}", pages.text());
+        assert!(pages.sentences()[0].text.starts_with("Chapter 1, paragraph 30:"));
+        let here = pages.place().unwrap();
+        assert_eq!(pages.showing(std::slice::from_ref(&here)), Some(0));
+        pages.go_to(0, Some("c1p1"), &fonts).unwrap();
+        assert_eq!(pages.showing(std::slice::from_ref(&here)), None);
+        // A match shows in the view.
+        pages.go_to_hit(0, 0, "paragraph 40:", &fonts).unwrap();
+        assert!(pages.text().contains("paragraph 40:"));
+
+        // The last band of a document ends with its text, and takes in the
+        // end of the one before it: the step down to it is shorter.
+        pages.go_to(0, Some("c1p30"), &fonts).unwrap();
+        let last = pages.chapter.pages().len() - 1;
+        let (_, step) = pages.steps((0, last - 1)).unwrap();
+        assert!(step < whole && step > 0.0, "{step}");
+        assert_eq!(pages.steps((0, last)), Some((step, whole)));
+        // Nothing above the start of the book.
+        assert_eq!(pages.steps((0, 0)).map(|(before, _)| before), Some(0.0));
+        // Below the band before it, the point is on the last band; below
+        // that, on the first band of the next document.
+        pages.page = last - 1;
+        assert_eq!(pages.on_page(0.5, (step + 10.0) / whole).map(|(d, p, _, _)| (d, p)), Some((0, last)));
+        pages.page = last;
+        while pages.prepare(&fonts) {}
+        let below = (whole + 30.0) / whole;
+        assert_eq!(pages.on_page(0.5, below).map(|(d, p, _, _)| (d, p)), Some((1, 0)));
+        // Nothing below the end of it.
+        let end = pages.chapter_of(1).unwrap().pages().len() - 1;
+        assert_eq!(pages.steps((1, end)).map(|(_, after)| after), Some(0.0));
+        assert_eq!(pages.steps((1, 0)).map(|(before, _)| before), Some(whole));
+
+        // Back to pages, at the same place.
+        pages.go_to(0, Some("c1p30"), &fonts).unwrap();
+        let place = pages.place().unwrap();
+        pages.set_settings(Settings { scroll: false, ..settings.clone() }, &fonts).unwrap();
+        assert_eq!(pages.scroll(), None);
+        assert_eq!(pages.place().map(|p| p.document), Some(place.document));
+        let point = |pages: &BookPages, place: &Place| {
+            let cfi = place.cfi.parse::<Cfi>().unwrap();
+            let steps = cfi.path.segments.first().unwrap();
+            resolve(&pages.chapter.cfi_dom(), steps, cfi.path.offset.as_ref()).unwrap()
+        };
+        assert_eq!(pages.chapter.page_of(point(&pages, &place)), Some(pages.page));
+
+        // A fixed-layout book turns pages, whatever the reader chose.
+        let fixed = BookPages::open(&fixed_book("fxl-scroll", 3, false), settings, &fonts).unwrap();
+        assert_eq!(fixed.scroll(), None);
     }
 
     #[test]

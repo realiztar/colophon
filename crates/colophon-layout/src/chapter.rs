@@ -169,6 +169,13 @@ impl Chapter {
         let reader = settings;
         let settings = &match fixed {
             Some(fixed) => fixed.settings(reader, 0.5),
+            // Bands of a scrolling column meet: no margins above and below.
+            None if reader.scroll => Settings {
+                page_height: reader.page_height + reader.margin_top + reader.margin_bottom,
+                margin_top: 0.0,
+                margin_bottom: 0.0,
+                ..reader.clone()
+            },
             None => reader.clone(),
         };
         let source = match fixed.is_some() && item.media_type.contains("svg") {
@@ -239,6 +246,11 @@ impl Chapter {
             // One page, whatever overflows it.
             let first_atom = (!atoms.is_empty()).then_some(0);
             vec![Page { top: 0.0, bottom: settings.page_height, first_atom }]
+        } else if settings.scroll {
+            // Some room after the end, before the next document.
+            let content = atoms.iter().map(|a| a.trail).fold(0.0, f32::max);
+            let height = doc.root_element().final_layout().size.height.max(content);
+            paginate::bands(&atoms, height + 2.0 * settings.font_size, settings.page_height)
         } else {
             let forced = forced_break_positions(&doc, book, &path);
             let rules = Rules { page_height: settings.page_height, orphans: 2, widows: 2 };
@@ -361,7 +373,7 @@ impl Chapter {
             .atoms
             .iter()
             .zip(&self.sources)
-            .filter(|(a, _)| a.top >= page.top - 0.5 && a.top < page.bottom)
+            .filter(|(a, _)| self.shows(&page, a))
             .filter_map(|(_, s)| Some((s.node, s.line?)))
             .filter(|&(node, line)| ends_with_soft_hyphen(&self.doc, node, line))
             .collect();
@@ -424,6 +436,17 @@ impl Chapter {
         );
     }
 
+    /// Whether `page` shows atom `atom`: one that starts on it, or in
+    /// continuous scrolling, where lines cut by the edge of a band show on
+    /// both bands, one that reaches into it.
+    pub(crate) fn shows(&self, page: &Page, atom: &Atom) -> bool {
+        if self.settings.scroll && self.fixed.is_none() {
+            atom.bottom > page.top && atom.top < page.bottom
+        } else {
+            atom.top >= page.top - 0.5 && atom.top < page.bottom
+        }
+    }
+
     /// The DOM position where page `index` starts: the first character of the
     /// first line starting on it, or the first image. `None` when nothing starts
     /// on the page (the middle of an image taller than a page).
@@ -434,7 +457,23 @@ impl Chapter {
             // has a position: its body.
             return (index == 0).then(|| DomPoint::Element(self.body()));
         };
-        let AtomSource { node, line } = self.sources[atom];
+        self.atom_start(atom)
+    }
+
+    /// The DOM position at the top of a view that starts `y` CSS px down
+    /// the document: the first line (or image) at least half below `y`.
+    /// What continuous scrolling saves as the place of the view.
+    pub fn point_at(&self, y: f32) -> Option<DomPoint<NodeId>> {
+        match self.atoms.iter().position(|a| (a.top + a.bottom) / 2.0 >= y) {
+            Some(atom) => self.atom_start(atom),
+            None => self.page_start(self.pages.len().saturating_sub(1)),
+        }
+    }
+
+    /// The DOM position where atom `atom` starts: its first visible
+    /// character, or its element.
+    fn atom_start(&self, atom: usize) -> Option<DomPoint<NodeId>> {
+        let AtomSource { node, line } = *self.sources.get(atom)?;
         let Some(line) = line else { return Some(DomPoint::Element(node)) };
         let inline = self.doc.get_node(node)?.element_data()?.inline_layout_data.as_ref()?;
         let start = inline.layout.get(line)?.text_range().start;
@@ -511,11 +550,20 @@ impl Chapter {
     /// The page where the element with this `id` starts: the target of a
     /// link such as a table of contents entry's `#fragment`.
     pub fn page_of_id(&self, id: &str) -> Option<usize> {
+        self.page_of(DomPoint::Element(self.node_of_id(id)?))
+    }
+
+    /// Where the element with this `id` starts, in document CSS px.
+    pub fn top_of_id(&self, id: &str) -> Option<f32> {
+        Some(self.extent_of(DomPoint::Element(self.node_of_id(id)?))?.0)
+    }
+
+    fn node_of_id(&self, id: &str) -> Option<NodeId> {
         let mut stack = vec![self.doc.root_element().id];
         while let Some(current) = stack.pop() {
             let node = self.doc.get_node(current)?;
             if node.element_data().and_then(|e| e.attr(blitz_dom::local_name!("id"))) == Some(id) {
-                return self.page_of(DomPoint::Element(current));
+                return Some(current);
             }
             stack.extend(node.children.iter().rev().copied());
         }
@@ -581,11 +629,18 @@ impl Chapter {
     /// assistant when the reader asks.
     pub fn page_text(&self, index: usize) -> String {
         let Some(page) = self.pages.get(index) else { return String::new() };
+        self.text_between(page.top, page.bottom)
+    }
+
+    /// The text of the lines that start between `top` and `bottom`, in CSS
+    /// px down the document, as [`page_text`](Self::page_text) gives it: of
+    /// a view of continuous scrolling.
+    pub fn text_between(&self, top: f32, bottom: f32) -> String {
         let mut text = String::new();
         // The last line broke a word at a soft hyphen: the next goes on.
         let mut joined = true;
         for (atom, source) in self.atoms.iter().zip(&self.sources) {
-            if atom.top < page.top - 0.5 || atom.top >= page.bottom {
+            if atom.top < top - 0.5 || atom.top >= bottom {
                 continue;
             }
             let Some(line) = source.line else { continue };
@@ -1065,5 +1120,55 @@ mod fixed_layout {
         let s = &chapter.settings;
         assert_eq!((s.page_width, s.page_height), (412.0, 915.0));
         assert_eq!(s.scale, reader.scale);
+    }
+}
+
+#[cfg(test)]
+mod scrolling {
+    use crate::selection::tests::book_with;
+    use crate::{Chapter, Settings};
+
+    #[test]
+    fn a_scrolling_column_is_cut_in_bands_that_meet() {
+        let body = "<p>A line of text, and another one after it, long enough to wrap twice.</p>".repeat(40);
+        let reader = Settings { scroll: true, hyphenate: false, ..Settings::default() };
+        let chapter =
+            Chapter::layout(&book_with("", "", &body), 0, &reader, &crate::font_context()).expect("layout");
+        // A band is the whole page, margins included, and none are left.
+        let whole = reader.page_height + reader.margin_top + reader.margin_bottom;
+        assert_eq!(chapter.page_size_css().1, whole);
+        assert_eq!(
+            chapter.page_size_px(),
+            Chapter::layout(
+                &book_with("", "", "<p>x</p>"),
+                0,
+                &Settings { scroll: false, ..reader.clone() },
+                &crate::font_context(),
+            )
+            .expect("layout")
+            .page_size_px()
+        );
+        let pages = chapter.pages();
+        assert!(pages.len() > 2, "{} bands", pages.len());
+        assert!(pages.iter().all(|b| b.bottom - b.top == whole));
+        for pair in pages[..pages.len() - 1].windows(2) {
+            assert_eq!(pair[0].bottom, pair[1].top, "bands meet");
+        }
+        let last = chapter.atoms().iter().map(|a| a.bottom).fold(0.0, f32::max);
+        assert!(pages.last().unwrap().bottom > last, "the last band ends after the text");
+
+        // The top of a view in the middle of a band is the first line at
+        // least half below it.
+        let y = pages[1].top + 100.0;
+        let point = chapter.point_at(y).expect("a line");
+        let (top, bottom) = chapter.extent_of(point).expect("its line");
+        assert!((top + bottom) / 2.0 >= y && top < y + (bottom - top), "{top}..{bottom} for {y}");
+        assert_eq!(chapter.page_of(point), Some(1));
+
+        // The text of a view: the lines starting in it.
+        assert_eq!(chapter.text_between(pages[0].top, pages[0].bottom), chapter.page_text(0));
+        assert_eq!(chapter.text_between(0.0, f32::MAX).matches("A line of text").count(), 40);
+        let lines = |top: f32, bottom: f32| chapter.text_between(top, bottom).lines().count();
+        assert_eq!(lines(y, y + whole), lines(y, pages[1].bottom) + lines(pages[1].bottom, y + whole));
     }
 }

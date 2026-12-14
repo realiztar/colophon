@@ -49,6 +49,7 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("font", look.font.to_string()),
         ("justify", look.justify.to_string()),
         ("two-pages", (app.get_page_layout() == 1).to_string()),
+        ("scroll", look.scroll.to_string()),
         ("page-turn", app.get_page_turn().to_string()),
         ("line-length", look.line_length.to_string()),
         ("shelf-style", app.get_shelf_style().to_string()),
@@ -134,6 +135,7 @@ pub fn load(app: &App, dir: &Path) -> Lang {
             // "pages" once meant 0 automatic, 1 one, 2 two: one page is the
             // default now, and two pages a choice of their own.
             "two-pages" => bool().into_iter().for_each(|v| app.set_page_layout(i32::from(v))),
+            "scroll" => bool().into_iter().for_each(|v| app.set_reading_scroll(v)),
             "page-turn" => int().into_iter().for_each(|v| app.set_page_turn(v.clamp(0, 3))),
             "line-length" => int().into_iter().for_each(|v| app.set_line_length(v.clamp(0, 2))),
             "shelf-style" => int().into_iter().for_each(|v| app.set_shelf_style(v.clamp(0, 2))),

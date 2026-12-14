@@ -214,6 +214,11 @@ pub fn started(key: &str, personal: bool) {
     });
 }
 
+/// Scrolling came to rest at `place`: the book opens there again.
+pub fn placed(place: Place) {
+    JOURNAL.with(|j| j.borrow_mut().place = Some(place));
+}
+
 /// A page is on screen: the reading goes on, from there.
 pub fn turned(place: Option<Place>) {
     JOURNAL.with(|j| {

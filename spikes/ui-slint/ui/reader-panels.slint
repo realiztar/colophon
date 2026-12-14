@@ -560,6 +560,8 @@ export component TextPanel inherits Panel {
     in property <bool> desk;
     // A fixed-layout book: the text settings don't apply.
     in property <bool> fixed;
+    // Continuous scrolling instead of pages.
+    in-out property <bool> scroll;
     in-out property <float> font-size;
     in-out property <int> reading-theme;
     in-out property <int> line-spacing;
@@ -819,7 +821,21 @@ export component TextPanel inherits Panel {
                     }
                 }
 
-                if desk: Choice {
+                Choice {
+                    label: @tr("Reading");
+                    Segmented {
+                        options: [@tr("Pages"), @tr("Scrolling")];
+                        current: scroll ? 1 : 0;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected(index) => {
+                            scroll = index == 1;
+                            changed-look();
+                        }
+                    }
+                }
+
+                if desk && !scroll: Choice {
                     label: @tr("Pages");
                     Segmented {
                         options: [@tr("One"), @tr("Two side by side")];
@@ -831,7 +847,7 @@ export component TextPanel inherits Panel {
                 }
             }
 
-            Choice {
+            if fixed || !scroll: Choice {
                 label: @tr("Turning pages");
                 Segmented {
                     options: curl-available
@@ -917,7 +933,8 @@ export component TextPanel inherits Panel {
                 }
             }
 
-            Choice {
+            // Scrolling, taps on the sides do not turn pages.
+            if fixed || !scroll: Choice {
                 label: @tr("Taps on the sides");
                 Segmented {
                     options: [@tr("Back · next"), @tr("Both next"), @tr("Nothing")];

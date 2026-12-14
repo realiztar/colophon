@@ -141,6 +141,19 @@ export component App inherits Window {
     // never, 1 in landscape, 2 whenever there is room).
     in property <bool> reader-fixed;
     in property <int> reader-fixed-spreads;
+    // The open book scrolls as one long column (the reader chose it, and
+    // it is no fixed-layout book), and where the band on screen starts.
+    in property <bool> reader-scrolling;
+    in-out property <length> reader-scroll-y;
+    // Device pixels per px, for the size of the bands Rust paints.
+    in property <float> reader-pixel-ratio: 1;
+    // Where the bands before and after the one at the top start.
+    in property <length> reader-previous-at;
+    in property <length> reader-next-at;
+    // The band at the top of the view changed: 1 to the next, -1 back.
+    callback reader-scrolled(int);
+    // The view came to rest, so far down the band at its top.
+    callback reader-scroll-settled(length);
     in property <color> paper: #ffffff;
     in property <color> ink: #1a1a1a;
     // A page turning with a curl (experiment D, desktop only): Rust draws
@@ -191,6 +204,8 @@ export component App inherits Window {
     in-out property <bool> justify: true;
     // 0 automatic, 1 one page, 2 two pages.
     in-out property <int> page-layout;
+    // Continuous scrolling instead of pages.
+    in-out property <bool> reading-scroll;
     in property <[Swatch]> swatches;
     in property <[string]> swatch-names;
     // For Settings: the version, and where the library is kept.
@@ -557,6 +572,17 @@ export component App inherits Window {
         turn = 1;
     }
 
+    // In continuous scrolling, a screen down (1) or up (-1): what turns a
+    // page otherwise.
+    public function scroll-screen(step: int) {
+        reader.scroll-screen(step);
+    }
+    // In continuous scrolling, read aloud: on to the text below the part
+    // read.
+    public function read-on() {
+        reader.read-on();
+    }
+
     public function scroll-library(y: length) {
         library.scroll = -min(y, library.max-scroll);
     }
@@ -691,6 +717,12 @@ export component App inherits Window {
                 }
                 if event.modifiers.alt && event.text == Key.LeftArrow {
                     reader-jump-back();
+                    return accept;
+                }
+                // A scrolling book: the up and down arrows move it a little.
+                if reader-scrolling && (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                    reader-chrome = false;
+                    reader.scroll-lines(event.text == Key.DownArrow ? 1 : -1);
                     return accept;
                 }
                 // The arrow towards the next page turns forward: the left
@@ -1148,6 +1180,7 @@ export component App inherits Window {
                 reading-font <=> root.reading-font;
                 justify <=> root.justify;
                 page-layout <=> root.page-layout;
+                reading-scroll <=> root.reading-scroll;
                 discover-enabled <=> root.discover-enabled;
                 version: root.version;
                 data-folder: root.data-folder;
@@ -1384,6 +1417,14 @@ export component App inherits Window {
             rtl: root.reader-rtl;
             fixed: root.reader-fixed;
             fixed-spreads: root.reader-fixed-spreads;
+            scroll <=> root.reading-scroll;
+            scrolling: root.reader-scrolling;
+            scroll-y <=> root.reader-scroll-y;
+            pixel-ratio: root.reader-pixel-ratio;
+            previous-at: root.reader-previous-at;
+            next-at: root.reader-next-at;
+            scrolled(step) => { root.reader-scrolled(step); }
+            scroll-settled(y) => { root.reader-scroll-settled(y); }
             paper: root.paper;
             ink: root.ink;
             inset-top: inset-top;

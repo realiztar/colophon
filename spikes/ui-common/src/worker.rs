@@ -73,6 +73,13 @@ pub enum PageCommand {
     },
     /// New typography or page size, keeping the position.
     Settings(Settings),
+    /// In continuous scrolling, the view came to rest `offset` CSS px down
+    /// the band on screen: the place there is sent back, with the bookmark
+    /// that shows now (see [`PageEvent::marked`]), without painting.
+    Offset {
+        offset: f32,
+        reply: Sender<(Option<Place>, Option<usize>)>,
+    },
     Close,
 }
 
@@ -133,6 +140,20 @@ pub struct PageEvent {
     /// The document on screen is written vertically and shown horizontally,
     /// as Colophon cannot lay out vertical text yet.
     pub horizontal: bool,
+    /// In continuous scrolling, how far down the band on screen the view
+    /// starts, in CSS px; `None` when pages turn.
+    pub scroll: Option<f32>,
+    /// What the image shows: (document, page) of the view, from 0. For a
+    /// page painted ahead, the view beside the one on screen.
+    pub band: (usize, usize),
+    /// The view on screen, (document, page) from 0.
+    pub view: (usize, usize),
+    /// In continuous scrolling, where the bands beside the image's start,
+    /// up from its top and down from it, in CSS px.
+    pub steps: Option<(f32, f32)>,
+    /// How many `Turn` commands the worker had received: an app that sent
+    /// more knows the worker has yet to catch up.
+    pub turns: u64,
 }
 
 #[derive(Debug)]
@@ -177,6 +198,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
     let mut marks: Vec<Place> = Vec::new();
     // The view the pages ahead were sent for, and which were sent.
     let mut sent = (None, [false, false]);
+    let mut turns = 0;
     loop {
         // While nothing is asked, paint and lay out what the next turns
         // need, a piece at a time, so that a turn only shows a page; the
@@ -201,7 +223,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                             && let Some(image) = pages.ahead(forward)
                         {
                             sent.1[side] = true;
-                            on_page(ahead_event(pages, image, forward));
+                            on_page(ahead_event(pages, image, forward, turns));
                         }
                     }
                     if !pages.prepare(&fonts) {
@@ -232,6 +254,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                     | PageCommand::Tap { .. }
                     | PageCommand::Select { .. }
                     | PageCommand::Resource { .. }
+                    | PageCommand::Offset { .. }
             );
             match command {
                 PageCommand::Open { path, settings, at, spread } => match match &at {
@@ -253,6 +276,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                     }
                 },
                 PageCommand::Turn(ahead) => {
+                    turns += 1;
                     if let Some(pages) = &mut book {
                         let moved = if ahead { pages.next(&fonts) } else { pages.previous(&fonts) };
                         match moved {
@@ -339,6 +363,13 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                         laid_out = Some(started.elapsed());
                     }
                 }
+                PageCommand::Offset { offset, reply } => {
+                    let rest = book.as_mut().map_or((None, None), |pages| {
+                        pages.set_offset(offset);
+                        (pages.place(), pages.showing(&marks))
+                    });
+                    let _ = reply.send(rest);
+                }
                 PageCommand::Close => {
                     book = None;
                     marks.clear();
@@ -377,13 +408,29 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                 fixed: pages.fixed_layout(),
                 fixed_page: pages.fixed_page(),
                 horizontal: pages.shown_horizontally(),
+                scroll: pages.scroll(),
+                band: view_of(pages),
+                view: view_of(pages),
+                steps: pages.steps(view_of(pages)),
+                turns,
             });
+            // Scrolling, an app drops the bands beside when the band at the
+            // top comes again, unless it only had a mark move: they go again.
+            if pages.scrolling() {
+                sent = (None, [false, false]);
+            }
         }
     }
 }
 
+/// The view on screen, as (document, page).
+fn view_of(pages: &BookPages) -> (usize, usize) {
+    let (document, page, _) = pages.view();
+    (document, page)
+}
+
 /// A page painted ahead, beside the one on screen.
-fn ahead_event(pages: &BookPages, image: PageImage, forward: bool) -> PageEvent {
+fn ahead_event(pages: &BookPages, image: PageImage, forward: bool, turns: u64) -> PageEvent {
     PageEvent {
         image,
         title: pages.title.clone(),
@@ -405,6 +452,11 @@ fn ahead_event(pages: &BookPages, image: PageImage, forward: bool) -> PageEvent 
         fixed: pages.fixed_layout(),
         fixed_page: pages.fixed_page(),
         horizontal: false,
+        scroll: pages.scroll(),
+        band: pages.view_ahead(forward).unwrap_or_default(),
+        view: view_of(pages),
+        steps: pages.view_ahead(forward).and_then(|band| pages.steps(band)),
+        turns,
     }
 }
 

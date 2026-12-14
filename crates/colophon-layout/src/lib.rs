@@ -97,6 +97,10 @@ pub struct Settings {
     /// book's.
     pub letter_spacing: f32,
     pub word_spacing: f32,
+    /// Continuous scrolling: a document is cut in bands as tall as the
+    /// whole page, margins included, that follow one another with nothing
+    /// between them (see [`paginate::bands`]), instead of in pages.
+    pub scroll: bool,
 }
 
 impl Default for Settings {
@@ -120,6 +124,7 @@ impl Default for Settings {
             paragraph_spacing: None,
             letter_spacing: 0.0,
             word_spacing: 0.0,
+            scroll: false,
         }
     }
 }
