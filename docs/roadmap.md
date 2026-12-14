@@ -28,8 +28,8 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Tap zones | Done | Which side of the page turns forward, or no taps. |
 | Orientation lock | Done | On Android. |
 | Continuous vertical scrolling | Planned | Pages turn today; a scrolling mode is next. |
-| Custom keyboard shortcuts | Planned | The usual keys work; changing them is planned. |
-| Importing your own fonts | Planned | |
+| Custom keyboard shortcuts | Done | Settings > Reading lists the keys of the reader, the page viewer and the audiobook player. Click an action and press a key to change it; a key two actions share is shown, and Reset brings the usual keys back. Not on Android. |
+| Importing your own fonts | Done | "Add a font…", in the text panel and in Settings, takes TrueType, OpenType, WOFF and WOFF2. Colophon keeps a copy in its data folder, offers it in the font list, and a book's CSS finds it by name. Fonts can be removed. Colophon ships none. |
 
 ## EPUB
 
@@ -46,8 +46,8 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Vertical writing (CJK) | Planned | Detected and reported. |
 | Ruby | Partly | Detected; drawn by the layout engine where it can. |
 | MathML | Partly | Equations are drawn, in the theme's text color, with the Libertinus Math font; long ones do not break across lines yet. |
-| Audio and video | Planned | Detected; listed in the book's media. |
-| Media overlays (SMIL) | Planned | Read by the EPUB library; playing them with the text is next. |
+| Audio and video | Done | Audio plays in a small player on the page; videos show their poster and open in the system's player (only known video types). Files on the web are never fetched. |
+| Media overlays (SMIL) | Done | Read along with the book's narration: the text is marked as it is heard, pages turn, a tap starts from that sentence. |
 | Scripts, isolated | Not planned yet | Scripts never run. |
 
 ## Formats
@@ -67,7 +67,7 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Books with DRM | Detected | Colophon says which lock a book has (Adobe, Readium LCP, Apple, Kindle, and locked PDFs) and which authorized app opens it. It never removes a lock. |
-| Social DRM (watermarks) | Done | Watermarked books are ordinary DRM-free files and open as any other. Showing the watermark's details is planned. |
+| Social DRM (watermarks) | Done | Watermarked books are ordinary DRM-free files and open as any other. A book's page shows what its watermark says under "Watermarked copy": the service, buyer, email, date, order and the files that carry it. Colophon never removes a watermark. |
 | Readium LCP | Planned, long term | Opening LCP books needs a license and certificate from EDRLab, the body that runs LCP. Until then they are detected and explained. |
 
 ## PDF
@@ -78,7 +78,7 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Search and text selection | Done | In PDFs and DjVu books that have text. |
 | Trimming margins | Done | |
 | Highlights and notes on PDFs | Done | Five colors and a note, listed by page and exported with the others. DjVu books with text too. |
-| OCR for scanned PDFs | Planned | |
+| OCR for scanned PDFs and DjVu | Done | Pages without text can be recognized when you ask (this page or all pages, and it can be stopped). The reading models (11.6 MB, from the ocrs project) download once, after you agree, and stay on the device. Recognized pages have search, selection, copy, highlights and notes. Latin letters only, and accented letters often come out as "?"; search allows for it. |
 | Password-protected PDFs | Done | Colophon asks for it and can keep it in the system's safe for that book. |
 
 ## Comics and manga
@@ -90,7 +90,7 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Long strip (webtoons) | Done | |
 | Panel by panel | Done | |
 | Zoom, trimming margins, pages ahead of time | Done | |
-| Organizing by volume, series and chapter | Partly | The series and number come from ComicInfo; a series view is planned. |
+| Organizing by volume, series and chapter | Done | Comics of a series stack into one card with its issue count and how many are read. The series page lists issues by volume and number, with progress and Continue, and the end of an issue offers the next one. |
 
 ## Audio and reading aloud
 
@@ -105,4 +105,4 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Audiobooks: M4B, MP3, M4A, Ogg | Done | A file, or a folder of tracks. |
 | Chapters, bookmarks, speed, sleep timer | Done | Speed 0.75x to 3x, kept between books. |
 | Playing in the background, media controls | Done | A mini player while you browse; the system's media controls (MPRIS on Linux, the media overlay on Windows, the notification on Android) with a foreground service on Android. Tested on Linux; Windows and Android are built but not yet tried on a device. |
-| EPUBs with synchronized audio | Planned | See media overlays. |
+| EPUBs with synchronized audio | Done | Offered beside the voice when reading aloud; pace, previous and next sentence, and the place is kept. |
