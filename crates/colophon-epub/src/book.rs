@@ -6,7 +6,7 @@
 
 use std::fmt;
 use std::io::{Cursor, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use rbook::Epub;
@@ -99,6 +99,8 @@ pub struct Book {
     cover: Option<String>,
     /// CFI step of `<spine>` inside `<package>` (`/6` in most books).
     spine_step: u32,
+    /// Where the container is, to list its files.
+    source: Option<Source>,
     // Read on first use: each needs a pass over the book's documents.
     pub(crate) page_list: OnceLock<Vec<PageTarget>>,
     pub(crate) figures: OnceLock<Vec<Figure>>,
@@ -130,12 +132,22 @@ impl AsRef<[u8]> for SharedBytes {
     }
 }
 
+/// Where an opened book's container is.
+#[derive(Clone)]
+enum Source {
+    /// A `.epub` file, or a directory with an unzipped EPUB.
+    Path(PathBuf),
+    Bytes(SharedBytes),
+}
+
 impl Book {
     /// Opens an `.epub` file (or a directory with an unzipped EPUB).
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         match Epub::options().open(path) {
-            Ok(epub) => Self::build(epub, None),
+            Ok(epub) => {
+                Self::build(epub, None).map(|book| book.with_source(Source::Path(path.to_path_buf())))
+            }
             Err(e) => Err(encrypted_or_invalid(Epub::options().skip_toc(true).open(path), e)),
         }
     }
@@ -147,8 +159,35 @@ impl Book {
 
     pub(crate) fn from_shared_bytes(bytes: SharedBytes) -> Result<Self> {
         match Epub::options().read(Cursor::new(bytes.clone())) {
-            Ok(epub) => Self::build(epub, None),
+            Ok(epub) => Self::build(epub, None).map(|book| book.with_source(Source::Bytes(bytes))),
             Err(e) => Err(encrypted_or_invalid(Epub::options().skip_toc(true).read(Cursor::new(bytes)), e)),
+        }
+    }
+
+    fn with_source(mut self, source: Source) -> Self {
+        self.source = Some(source);
+        self
+    }
+
+    /// The names of every file in the container, as the ZIP lists them
+    /// (`META-INF/container.xml`, `OEBPS/content.opf`…). Empty when the
+    /// container can't be listed again.
+    pub(crate) fn container_names(&self) -> Vec<String> {
+        match &self.source {
+            Some(Source::Path(path)) if path.is_dir() => {
+                let mut names = Vec::new();
+                list_dir(path, path, &mut names);
+                names
+            }
+            Some(Source::Path(path)) => match std::fs::File::open(path) {
+                Ok(file) => zip_names(file),
+                Err(e) => {
+                    log::warn!("{}: {e}", path.display());
+                    Vec::new()
+                }
+            },
+            Some(Source::Bytes(bytes)) => zip_names(Cursor::new(bytes.clone())),
+            None => Vec::new(),
         }
     }
 
@@ -202,6 +241,7 @@ impl Book {
             encryption,
             cover,
             spine_step,
+            source: None,
             page_list: OnceLock::new(),
             figures: OnceLock::new(),
             features: OnceLock::new(),
@@ -288,6 +328,30 @@ impl Book {
         }
         let index = (itemref.index / 2).checked_sub(1)? as usize;
         (itemref.is_element() && index < self.spine.len()).then_some(index)
+    }
+}
+
+fn zip_names(reader: impl std::io::Read + std::io::Seek) -> Vec<String> {
+    match zip::ZipArchive::new(reader) {
+        Ok(archive) => archive.file_names().filter_map(Result::ok).map(String::from).collect(),
+        Err(e) => {
+            log::warn!("unreadable container: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// The files under `dir`, by their path from `root` with `/` between parts.
+fn list_dir(root: &Path, dir: &Path, names: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            list_dir(root, &path, names);
+        } else if let Ok(relative) = path.strip_prefix(root) {
+            let parts: Vec<String> = relative.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            names.push(parts.join("/"));
+        }
     }
 }
 

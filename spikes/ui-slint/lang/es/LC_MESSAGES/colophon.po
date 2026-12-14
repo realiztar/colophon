@@ -1790,3 +1790,9 @@ msgstr "Según el idioma del libro"
 
 msgid "Now playing: {}"
 msgstr "Sonando: {}"
+
+msgid "Watermarked copy"
+msgstr "Copia con marca de agua"
+
+msgid "The shop that sold this book marked it with details of the sale, so a copy shared around can be traced back; it locks nothing, and the book reads like any other."
+msgstr "La tienda que vendió este libro le puso datos de la venta, para poder rastrear una copia que circule; no bloquea nada, y el libro se lee como cualquier otro."

@@ -1,7 +1,8 @@
 //! A library book's page: what the book says of itself (its description,
 //! series, publisher and the like), how long it is and how long is left at
 //! the reader's pace, and where the reader keeps it. What the EPUB says is
-//! read on another thread the first time, and kept while the app runs.
+//! read on another thread the first time, and kept while the app runs. A
+//! watermarked EPUB (social DRM) says so, with what its watermark says.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -39,6 +40,8 @@ struct Read {
     /// An audiobook's length, in seconds, and who reads it.
     seconds: f64,
     narrator: String,
+    /// The traces of a shop's watermark, in an EPUB that has them.
+    watermark: Option<colophon_epub::Watermark>,
 }
 
 #[derive(Default)]
@@ -138,6 +141,8 @@ fn show(app: &App) {
     page.set_time(time.into());
     let added = with_state(|s| s.library.as_ref().and_then(|l| l.added(&key))).flatten();
     page.set_facts(ModelRc::new(VecModel::from(facts(&read, added, spanish))));
+    let watermark = read.watermark.as_ref().map(|mark| watermark_facts(mark, spanish)).unwrap_or_default();
+    page.set_watermark(ModelRc::new(VecModel::from(watermark)));
 }
 
 fn strings(list: Vec<String>) -> ModelRc<SharedString> {
@@ -191,6 +196,36 @@ fn facts(read: &Read, added: Option<u64>, spanish: bool) -> Vec<Fact> {
     if read.bytes > 0 {
         fact(tr(spanish, "Archivo", "File"), format!("{} · {}", read.format, size_text(read.bytes, spanish)));
     }
+    facts
+}
+
+/// What a watermark says, one fact a line, and where it was found. Never
+/// fewer than one line: a watermark is shown even when it says nothing
+/// more.
+fn watermark_facts(mark: &colophon_epub::Watermark, spanish: bool) -> Vec<Fact> {
+    let mut facts = Vec::new();
+    let fields = [
+        (tr(spanish, "Servicio", "Service"), &mark.service),
+        (tr(spanish, "Comprador", "Buyer"), &mark.buyer),
+        (tr(spanish, "Correo", "Email"), &mark.email),
+        (tr(spanish, "Fecha", "Date"), &mark.date),
+        (tr(spanish, "Transacción", "Transaction"), &mark.transaction),
+    ];
+    for (label, value) in fields {
+        if let Some(value) = value.as_deref().filter(|v| !v.is_empty()) {
+            facts.push(Fact { label: label.into(), value: value.into() });
+        }
+    }
+    // The files, by their names; the first few.
+    let mut names: Vec<&str> = mark.found_in.iter().map(|p| p.rsplit('/').next().unwrap_or(p)).collect();
+    names.dedup();
+    let more = names.len().saturating_sub(3);
+    names.truncate(3);
+    let mut places = names.join(", ");
+    if more > 0 {
+        places.push_str(&if spanish { format!(" y {more} más") } else { format!(" and {more} more") });
+    }
+    facts.push(Fact { label: tr(spanish, "Encontrado en", "Found in").into(), value: places.into() });
     facts
 }
 
@@ -347,6 +382,7 @@ fn read_book(path: &Path) -> Read {
     };
     let letters =
         (0..book.spine().len()).filter_map(|i| book.document(i).ok()).map(|html| letters(&html)).sum();
+    let watermark = book.watermark();
     Read {
         description: m.description.as_deref().map(curate::plain).unwrap_or_default(),
         series: m.series.as_ref().map(curate::series_text).unwrap_or_default(),
@@ -359,6 +395,7 @@ fn read_book(path: &Path) -> Read {
         letters,
         bytes,
         format,
+        watermark,
         ..Read::default()
     }
 }
@@ -466,5 +503,37 @@ mod tests {
         assert_eq!(duration(45.0 * 60.0), "45 min");
         assert_eq!(duration(200.0 * 60.0), "3 h 20 min");
         assert_eq!(duration(700.0 * 60.0), "12 h");
+    }
+
+    #[test]
+    fn says_what_a_watermark_holds() {
+        let mark = colophon_epub::Watermark {
+            buyer: Some("Jane Roe".into()),
+            date: Some("2024-03-01".into()),
+            found_in: [
+                "OEBPS/a.xhtml",
+                "OEBPS/b.xhtml",
+                "OEBPS/c.xhtml",
+                "OEBPS/d.xhtml",
+                "OEBPS/content.opf",
+            ]
+            .map(String::from)
+            .to_vec(),
+            ..Default::default()
+        };
+        let facts: Vec<(String, String)> =
+            watermark_facts(&mark, false).into_iter().map(|f| (f.label.into(), f.value.into())).collect();
+        assert_eq!(
+            facts,
+            [
+                ("Buyer", "Jane Roe"),
+                ("Date", "2024-03-01"),
+                ("Found in", "a.xhtml, b.xhtml, c.xhtml and 2 more")
+            ]
+            .map(|(l, v)| (l.to_string(), v.to_string()))
+        );
+        let nothing =
+            colophon_epub::Watermark { found_in: vec!["META-INF/x.xml".into()], ..Default::default() };
+        assert_eq!(watermark_facts(&nothing, true).len(), 1);
     }
 }

@@ -13,6 +13,8 @@
 //!   position (reading progress, bookmarks, highlights).
 //! - [`text`]: plain-text extraction, used for progress positions and search.
 //! - [`lang`]: book language from metadata or detection.
+//! - [`watermark`]: the traces of social DRM (a shop's watermark), to tell
+//!   the reader; never removed.
 
 pub mod book;
 pub mod cfi;
@@ -28,6 +30,7 @@ pub mod overlay;
 #[cfg(test)]
 mod testing;
 pub mod text;
+pub mod watermark;
 
 pub use book::{Book, Creator, Metadata, SpineItem, TocEntry};
 pub use error::{Error, Result};
@@ -36,3 +39,4 @@ pub use figures::{Figure, FigureKind};
 pub use lcp::{LcpLicense, lcp_license, lcp_license_from_bytes};
 pub use navigation::{Landmark, PageTarget};
 pub use overlay::Clip;
+pub use watermark::Watermark;

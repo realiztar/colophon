@@ -31,6 +31,9 @@ export global BookPage {
     in property <bool> loading;
     // An audiobook: it is listened to.
     in property <bool> audio;
+    // What the shop's watermark says (social DRM), when the book has one:
+    // never removed, only told.
+    in property <[Fact]> watermark;
 }
 
 // A round button with an icon, and its name under it.
@@ -142,6 +145,59 @@ component AboutBook inherits VerticalLayout {
     }
 }
 
+// A watermarked copy (social DRM): what a watermark is, and what this
+// one says. Told, never removed.
+component WatermarkNote inherits VerticalLayout {
+    in property <Scheme> s;
+    spacing: 10px;
+    padding-top: 18px;
+    SectionTitle {
+        text: @tr("Watermarked copy");
+    }
+    Text {
+        text: @tr("The shop that sold this book marked it with details of the sale, so a copy shared around can be traced back; it locks nothing, and the book reads like any other.");
+        font-size: 13px;
+        color: s.on-surface-variant;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        border-radius: 16px;
+        background: s.on-surface.with-alpha(0.04);
+        border-width: 1px;
+        border-color: s.on-surface.with-alpha(0.06);
+        height: lines.preferred-height;
+        lines := VerticalLayout {
+            padding: 6px;
+            for fact[i] in BookPage.watermark: VerticalLayout {
+                if i > 0: Rectangle {
+                    height: 1px;
+                    background: s.on-surface.with-alpha(0.06);
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+                    Text {
+                        text: fact.label;
+                        font-size: 13px;
+                        color: s.on-surface-variant;
+                        width: 92px;
+                    }
+                    Text {
+                        text: fact.value;
+                        font-size: 13px;
+                        color: s.on-surface;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // The book's details, one a line, in a card.
 component BookFacts inherits VerticalLayout {
     in property <Scheme> s;
@@ -193,6 +249,9 @@ component BookFacts inherits VerticalLayout {
                 }
             }
         }
+    }
+    if BookPage.watermark.length > 0: WatermarkNote {
+        s: root.s;
     }
 }
 
