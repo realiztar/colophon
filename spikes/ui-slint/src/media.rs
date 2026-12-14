@@ -468,6 +468,17 @@ fn open(app: &App, index: i32) {
         );
         return;
     };
+    // Only a known video type leaves the book (see `mime_type`).
+    if mime_type(&file_name(&src)).is_none() {
+        crate::notify(
+            app,
+            tr(
+                "This file is not a video Colophon knows, so it stays in the book.",
+                "Este archivo no es un video que Colophon conozca: se queda en el libro.",
+            ),
+        );
+        return;
+    }
     // Another voice would talk over it.
     stop();
     crate::listening::pause();
@@ -512,10 +523,12 @@ fn file_name(src: &str) -> String {
     if name.is_empty() { "video".to_string() } else { name.to_string() }
 }
 
-/// A video's type, by its file's extension.
-fn mime_type(name: &str) -> &'static str {
+/// A video's type, by its file's extension; `None` for anything that is
+/// not a known video type. Only those leave the book: the system opens a
+/// file by its extension, and a ".bat" or ".exe" would run, not play.
+fn mime_type(name: &str) -> Option<&'static str> {
     let extension = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    match extension.as_str() {
+    Some(match extension.as_str() {
         "mp4" | "m4v" => "video/mp4",
         "webm" => "video/webm",
         "ogv" | "ogg" => "video/ogg",
@@ -523,14 +536,15 @@ fn mime_type(name: &str) -> &'static str {
         "mkv" => "video/x-matroska",
         "avi" => "video/x-msvideo",
         "3gp" => "video/3gpp",
-        _ => "video/*",
-    }
+        _ => return None,
+    })
 }
 
 /// Hands `bytes`, named `name`, to the app that plays videos.
 #[cfg(target_os = "android")]
 fn open_outside(name: &str, bytes: &[u8]) -> Result<(), String> {
-    if colophon_spike_ui::android_bridge::open_media(name, mime_type(name), bytes) {
+    let kind = mime_type(name).ok_or("not a known video type")?;
+    if colophon_spike_ui::android_bridge::open_media(name, kind, bytes) {
         Ok(())
     } else {
         Err("no activity took it".into())
@@ -543,8 +557,9 @@ fn open_outside(name: &str, bytes: &[u8]) -> Result<(), String> {
 fn open_outside(name: &str, bytes: &[u8]) -> Result<(), String> {
     let dir = std::env::temp_dir().join("colophon-media");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let kind = mime_type(name).ok_or("not a known video type")?;
     let path = dir.join(name);
-    log::debug!("opening {} ({})", path.display(), mime_type(name));
+    log::debug!("opening {} ({kind})", path.display());
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     #[cfg(windows)]
     let (opener, result) =
@@ -580,8 +595,12 @@ mod tests {
         assert_eq!(file_name("video/My clip (1).mp4"), "My_clip__1_.mp4");
         assert_eq!(file_name("../.hidden.webm"), "hidden.webm");
         assert_eq!(file_name("a/"), "video");
-        assert_eq!(mime_type("clip.MP4"), "video/mp4");
-        assert_eq!(mime_type("clip.ogv"), "video/ogg");
-        assert_eq!(mime_type("clip"), "video/*");
+        assert_eq!(mime_type("clip.MP4"), Some("video/mp4"));
+        assert_eq!(mime_type("clip.ogv"), Some("video/ogg"));
+        assert_eq!(mime_type("clip"), None);
+        // Files the system would run, not play, never leave the book.
+        assert_eq!(mime_type(&file_name("video/setup.exe")), None);
+        assert_eq!(mime_type(&file_name("video/play.bat")), None);
+        assert_eq!(mime_type(&file_name("video/clip.mp4.cmd")), None);
     }
 }
