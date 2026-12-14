@@ -87,8 +87,39 @@ export global Aloud {
     in-out property <bool> playing;
     // 0.8×, 1×, 1.25×, 1.5×, 2×.
     in-out property <int> rate: 1;
+    // The voice's pitch: 0 lower, 1 its own, 2 higher.
+    in-out property <int> pitch: 1;
+    // Where the voice comes from: 0 the device, 1 Piper (a voice on the
+    // computer), 2 an online service with the reader's own key.
+    in-out property <int> engine: 0;
+    // Piper runs on computers only.
+    in property <bool> piper-possible;
+    // The device's voices, once asked for: the first is "automatic", by
+    // the book's language. `voice-details` says each one's language.
+    in property <[string]> voice-names: [@tr("Automatic")];
+    in property <[string]> voice-details: [@tr("By the book's language")];
+    in-out property <int> voice: 0;
+    // The Piper voice chosen (its file's name), and what keeps it from
+    // speaking, if anything.
+    in property <string> piper-voice;
+    in property <string> piper-problem;
+    // The online service.
+    in-out property <string> cloud-url;
+    in-out property <string> cloud-model;
+    in-out property <string> cloud-voice;
+    in-out property <string> cloud-key;
+    in property <bool> cloud-has-key;
+    in property <string> kept-where;
     callback start();
     callback toggle();
     callback stop();
     callback rate-changed();
+    // Pitch or voice changed: from the next sentence.
+    callback voice-changed();
+    // Another engine: the voice is found again.
+    callback engine-changed();
+    callback load-voices();
+    callback choose-piper();
+    callback save-cloud();
+    callback forget-cloud-key();
 }

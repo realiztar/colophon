@@ -1727,3 +1727,63 @@ msgstr "Esa contraseña no lo abre."
 
 msgid "Remember it on this device"
 msgstr "Recordarla en este dispositivo"
+
+msgid "Voices"
+msgstr "Voces"
+
+msgid "The voices of this device. Nothing leaves it."
+msgstr "Las voces de este dispositivo. Nada sale de él."
+
+msgid "Piper: natural voices that run on this computer, offline."
+msgstr "Piper: voces naturales que funcionan en esta computadora, sin conexión."
+
+msgid "A speech service on the internet, with your own key. What is read is sent to it, a few sentences ahead, only while reading aloud is on."
+msgstr "Un servicio de voz en internet, con tu propia clave. Lo que se lee se le envía, unas oraciones antes, solo mientras la lectura en voz alta está activa."
+
+msgid "This device"
+msgstr "Este dispositivo"
+
+msgid "Online"
+msgstr "En línea"
+
+msgid "Voice"
+msgstr "Voz"
+
+msgid "Automatic picks one for each book's language. A voice for another language gives way to one for the book's."
+msgstr "Automática elige una según el idioma de cada libro. Una voz de otro idioma le deja el lugar a una del idioma del libro."
+
+msgid "Piper voice"
+msgstr "Voz de Piper"
+
+msgid "A voice is a .onnx file, with its .onnx.json beside it, from Piper's collection of voices."
+msgstr "Una voz es un archivo .onnx, con su .onnx.json al lado, de la colección de voces de Piper."
+
+msgid "Choose a voice"
+msgstr "Elegir una voz"
+
+msgid "Where the service answers. Empty for OpenAI."
+msgstr "Dónde responde el servicio. Vacío para OpenAI."
+
+msgid "The speech model's name at your provider."
+msgstr "El nombre del modelo de voz en tu proveedor."
+
+msgid "The voice's name at your provider."
+msgstr "El nombre de la voz en tu proveedor."
+
+msgid "Pitch"
+msgstr "Tono"
+
+msgid "How high or low the voice sounds."
+msgstr "Qué tan aguda o grave suena la voz."
+
+msgid "Lower"
+msgstr "Más grave"
+
+msgid "Higher"
+msgstr "Más aguda"
+
+msgid "Saved."
+msgstr "Guardado."
+
+msgid "By the book's language"
+msgstr "Según el idioma del libro"

@@ -97,6 +97,10 @@ impl Synthesizer for WindowsVoices {
     fn applies_rate(&self) -> bool {
         true
     }
+
+    fn applies_pitch(&self) -> bool {
+        true
+    }
 }
 
 /// The stream's bytes: a WAV file.

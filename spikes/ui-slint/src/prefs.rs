@@ -60,6 +60,13 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("warmth", format!("{:.2}", tools.get_warmth())),
         ("tap-zones", tools.get_tap_zones().to_string()),
         ("aloud-rate", app.global::<Aloud>().get_rate().to_string()),
+        ("aloud-pitch", app.global::<Aloud>().get_pitch().to_string()),
+        ("aloud-engine", app.global::<Aloud>().get_engine().to_string()),
+        ("aloud-voice", crate::listen::voice_id().replace(['\n', '\r'], " ")),
+        ("aloud-piper", crate::listen::piper_model().replace(['\n', '\r'], " ")),
+        ("aloud-online-url", app.global::<Aloud>().get_cloud_url().trim().to_string()),
+        ("aloud-online-model", app.global::<Aloud>().get_cloud_model().trim().to_string()),
+        ("aloud-online-voice", app.global::<Aloud>().get_cloud_voice().trim().to_string()),
         ("audio-speed", crate::listening::speed().to_string()),
         ("orientation", tools.get_orientation().to_string()),
         ("full-screen", tools.get_immersive().to_string()),
@@ -138,6 +145,17 @@ pub fn load(app: &App, dir: &Path) -> Lang {
             "warmth" => float().into_iter().for_each(|v| tools.set_warmth(v.clamp(0.0, 1.0))),
             "tap-zones" => int().into_iter().for_each(|v| tools.set_tap_zones(v.clamp(0, 2))),
             "aloud-rate" => int().into_iter().for_each(|v| app.global::<Aloud>().set_rate(v.clamp(0, 4))),
+            "aloud-pitch" => int().into_iter().for_each(|v| app.global::<Aloud>().set_pitch(v.clamp(0, 2))),
+            "aloud-engine" => int().into_iter().for_each(|v| {
+                // Piper runs on computers only.
+                let v = if v == 1 && cfg!(target_os = "android") { 0 } else { v.clamp(0, 2) };
+                app.global::<Aloud>().set_engine(v);
+            }),
+            "aloud-voice" => crate::listen::set_voice_id(app, value),
+            "aloud-piper" => crate::listen::set_piper_model(value),
+            "aloud-online-url" => app.global::<Aloud>().set_cloud_url(value.into()),
+            "aloud-online-model" => app.global::<Aloud>().set_cloud_model(value.into()),
+            "aloud-online-voice" => app.global::<Aloud>().set_cloud_voice(value.into()),
             "audio-speed" => {
                 int().into_iter().for_each(|v| crate::listening::set_speed(app, v.max(0) as usize))
             }

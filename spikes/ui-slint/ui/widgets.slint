@@ -364,6 +364,10 @@ export component Picker inherits Rectangle {
     in property <string> label;
     callback selected(int);
 
+    // The list's full height: each option 40px, or 52px with a second
+    // line; 2px between; 6px around.
+    property <length> list-height: 12px + options.length * (details.length > 0 ? 54px : 42px) - 2px;
+
     height: 42px;
     border-radius: self.height / 2;
     background: touch.pressed ? Theme.text.with-alpha(0.11) : touch.has-hover ? Theme.text.with-alpha(0.09) : Theme.text.with-alpha(0.06);
@@ -408,6 +412,8 @@ export component Picker inherits Rectangle {
         x: 0;
         y: root.height + 6px;
         width: max(root.width, 220px);
+        // A long list scrolls.
+        height: min(list-height, 360px);
         close-policy: close-on-click-outside;
         Rectangle {
             border-radius: 16px;
@@ -417,54 +423,58 @@ export component Picker inherits Rectangle {
             drop-shadow-color: #00000070;
             drop-shadow-blur: 24px;
             drop-shadow-offset-y: 8px;
-            VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
-                for option[index] in options: Rectangle {
-                    height: index < details.length && details[index] != "" ? 52px : 40px;
-                    border-radius: 11px;
-                    background: item.has-hover ? Theme.text.with-alpha(0.07) : transparent;
-                    accessible-role: list-item;
-                    accessible-label: option;
-                    accessible-item-selectable: true;
-                    accessible-item-selected: index == current;
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 10px;
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            Text {
-                                text: option;
-                                color: Theme.text;
-                                font-size: 14px;
-                                font-weight: index == current ? 600 : 500;
-                                overflow: elide;
+            Flickable {
+                content-height: list-height;
+                VerticalLayout {
+                    height: list-height;
+                    padding: 6px;
+                    spacing: 2px;
+                    for option[index] in options: Rectangle {
+                        height: index < details.length && details[index] != "" ? 52px : 40px;
+                        border-radius: 11px;
+                        background: item.has-hover ? Theme.text.with-alpha(0.07) : transparent;
+                        accessible-role: list-item;
+                        accessible-label: option;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: index == current;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: option;
+                                    color: Theme.text;
+                                    font-size: 14px;
+                                    font-weight: index == current ? 600 : 500;
+                                    overflow: elide;
+                                }
+                                if index < details.length && details[index] != "": Text {
+                                    text: details[index];
+                                    color: Theme.text-3;
+                                    font-size: 12px;
+                                    overflow: elide;
+                                }
                             }
-                            if index < details.length && details[index] != "": Text {
-                                text: details[index];
-                                color: Theme.text-3;
-                                font-size: 12px;
-                                overflow: elide;
+                            if index == current: Image {
+                                y: (parent.height - self.height) / 2;
+                                width: 18px;
+                                height: 18px;
+                                source: @image-url("icons/check.svg");
+                                colorize: Theme.accent;
                             }
                         }
-                        if index == current: Image {
-                            y: (parent.height - self.height) / 2;
-                            width: 18px;
-                            height: 18px;
-                            source: @image-url("icons/check.svg");
-                            colorize: Theme.accent;
-                        }
-                    }
-                    item := TouchArea {
-                        mouse-cursor: MouseCursor.pointer;
-                        clicked => {
-                            current = index;
-                            selected(index);
-                            // Last: closing drops this list, and what
-                            // would come after.
-                            list.close();
+                        item := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => {
+                                current = index;
+                                selected(index);
+                                // Last: closing drops this list, and what
+                                // would come after.
+                                list.close();
+                            }
                         }
                     }
                 }

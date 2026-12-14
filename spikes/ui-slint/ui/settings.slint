@@ -7,6 +7,7 @@ import { Theme, Type } from "theme.slint";
 import { FilledButton, Segmented, Switch, Picker } from "widgets.slint";
 import { Assistant } from "assistant.slint";
 import { Connect } from "social.slint";
+import { Aloud } from "leaf.slint";
 
 export struct Swatch {
     paper: color,
@@ -454,6 +455,18 @@ export component Settings inherits Rectangle {
     property <bool> listing: !wide && phone-open < 0;
     property <length> phone-head: 140px;
     property <bool> assistant-saved;
+    property <bool> cloud-saved;
+    // The device's voices are asked for when Reading shows.
+    changed showing => {
+        if showing == 2 {
+            Aloud.load-voices();
+        }
+    }
+    changed searching => {
+        if searching {
+            Aloud.load-voices();
+        }
+    }
 
     property <[Category]> categories: [
         { icon: @image-url("icons/person.svg"), label: @tr("General") },
@@ -828,6 +841,146 @@ export component Settings inherits Rectangle {
                                     page-turn = curl-available ? [0, 3, 2, 1][index] : [0, 3, 1][index];
                                 }
                             }
+                        }
+                    }
+                    Section {
+                        title: @tr("Read aloud");
+                        Row {
+                            title: @tr("Voices");
+                            hint: Aloud.engine == 0 ? @tr("The voices of this device. Nothing leaves it.")
+                                : Aloud.engine == 1 ? @tr("Piper: natural voices that run on this computer, offline.")
+                                : @tr("A speech service on the internet, with your own key. What is read is sent to it, a few sentences ahead, only while reading aloud is on.");
+                            also: "tts speech voz voces piper openai";
+                            control-width: 340px;
+                            control-height: 40px;
+                            Segmented {
+                                options: Aloud.piper-possible
+                                    ? [@tr("This device"), "Piper", @tr("Online")]
+                                    : [@tr("This device"), @tr("Online")];
+                                current: Aloud.piper-possible ? Aloud.engine : Aloud.engine == 0 ? 0 : 1;
+                                selected(index) => {
+                                    Aloud.engine = Aloud.piper-possible ? index : [0, 2][index];
+                                    Aloud.engine-changed();
+                                }
+                            }
+                        }
+                        if Aloud.engine == 0: Row {
+                            title: @tr("Voice");
+                            hint: @tr("Automatic picks one for each book's language. A voice for another language gives way to one for the book's.");
+                            also: "tts speech voz";
+                            control-width: 260px;
+                            control-height: 42px;
+                            Picker {
+                                label: @tr("Voice");
+                                options: Aloud.voice-names;
+                                details: Aloud.voice-details;
+                                current <=> Aloud.voice;
+                                selected => { Aloud.voice-changed(); }
+                            }
+                        }
+                        if Aloud.engine == 1: Row {
+                            title: @tr("Piper voice");
+                            hint: Aloud.piper-problem != "" ? Aloud.piper-problem
+                                : @tr("A voice is a .onnx file, with its .onnx.json beside it, from Piper's collection of voices.");
+                            also: "tts onnx";
+                            control-width: 220px;
+                            control-height: 36px;
+                            RowButton {
+                                text: Aloud.piper-voice != "" ? Aloud.piper-voice : @tr("Choose a voice");
+                                clicked => { Aloud.choose-piper(); }
+                            }
+                        }
+                        if Aloud.engine == 2: Row {
+                            title: @tr("Address");
+                            hint: @tr("Where the service answers. Empty for OpenAI.");
+                            also: "url base tts";
+                            control-width: 260px;
+                            control-height: 40px;
+                            Entry {
+                                placeholder: "https://api.openai.com/v1";
+                                label: @tr("Address");
+                                text <=> Aloud.cloud-url;
+                                edited => { cloud-saved = false; }
+                            }
+                        }
+                        if Aloud.engine == 2: Row {
+                            title: @tr("Model");
+                            hint: @tr("The speech model's name at your provider.");
+                            also: "tts";
+                            control-width: 260px;
+                            control-height: 40px;
+                            Entry {
+                                placeholder: "gpt-4o-mini-tts";
+                                label: @tr("Model");
+                                text <=> Aloud.cloud-model;
+                                edited => { cloud-saved = false; }
+                            }
+                        }
+                        if Aloud.engine == 2: Row {
+                            title: @tr("Voice");
+                            hint: @tr("The voice's name at your provider.");
+                            also: "tts";
+                            control-width: 260px;
+                            control-height: 40px;
+                            Entry {
+                                placeholder: "alloy";
+                                label: @tr("Voice");
+                                text <=> Aloud.cloud-voice;
+                                edited => { cloud-saved = false; }
+                            }
+                        }
+                        if Aloud.engine == 2: Row {
+                            title: @tr("Key");
+                            hint: Aloud.kept-where;
+                            also: "api key clave token";
+                            control-width: 260px;
+                            control-height: 40px;
+                            Entry {
+                                placeholder: Aloud.cloud-has-key ? @tr("Saved. Type a new one to replace it.") : "sk-…";
+                                label: @tr("Key");
+                                secret: true;
+                                text <=> Aloud.cloud-key;
+                                edited => { cloud-saved = false; }
+                            }
+                        }
+                        Row {
+                            title: @tr("Pitch");
+                            hint: @tr("How high or low the voice sounds.");
+                            also: "tono tts";
+                            control-width: 340px;
+                            control-height: 40px;
+                            last: true;
+                            Segmented {
+                                options: [@tr("Lower"), @tr("Normal"), @tr("Higher")];
+                                current <=> Aloud.pitch;
+                                selected => { Aloud.voice-changed(); }
+                            }
+                        }
+                    }
+                    if !searching && Aloud.engine == 2: HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        padding-bottom: 24px;
+                        RowButton {
+                            text: @tr("Save");
+                            primary: true;
+                            clicked => {
+                                Aloud.save-cloud();
+                                cloud-saved = true;
+                            }
+                        }
+                        if Aloud.cloud-has-key: RowButton {
+                            text: @tr("Forget the key");
+                            clicked => {
+                                Aloud.forget-cloud-key();
+                                cloud-saved = false;
+                            }
+                        }
+                        if cloud-saved: Text {
+                            text: @tr("Saved.");
+                            color: Theme.text-2;
+                            font-size: 13px;
+                            vertical-alignment: center;
                         }
                     }
                 }

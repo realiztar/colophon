@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use super::text::words;
 use super::{BackendEvent, EventSink, SpeakRequest, SpeechBackend, SpeechError, SpeechSettings, Voice};
+use crate::dsp::Resampler;
+use crate::dsp::stretch::Stretcher;
 use crate::engine::{Command, Engine, Event, Mark, Next, Source, SourceBlock};
 use crate::output::{AudioOutput, default_output};
 
@@ -57,6 +59,11 @@ pub trait Synthesizer: Send {
     /// Whether it speaks at the requested rate itself; if not, the player
     /// stretches its audio to the rate.
     fn applies_rate(&self) -> bool {
+        false
+    }
+    /// Whether it speaks at the requested pitch itself; if not, the
+    /// speaker shifts its audio to the pitch.
+    fn applies_pitch(&self) -> bool {
         false
     }
 }
@@ -329,9 +336,14 @@ fn synthesize_loop(mut synthesizer: Box<dyn Synthesizer>, shared: &Shared, work:
                 let words = synthesis.words.unwrap_or_else(|| {
                     estimate_words(&job.text, &synthesis.samples, synthesis.sample_rate, synthesis.channels)
                 });
+                let samples = if synthesizer.applies_pitch() {
+                    synthesis.samples
+                } else {
+                    shift_pitch(synthesis.samples, synthesis.sample_rate, synthesis.channels, job.pitch)
+                };
                 Clip {
                     id: job.id,
-                    samples: synthesis.samples,
+                    samples,
                     rate: synthesis.sample_rate,
                     channels: synthesis.channels,
                     words,
@@ -353,6 +365,31 @@ fn synthesize_loop(mut synthesizer: Box<dyn Synthesizer>, shared: &Shared, work:
             clips.queue.push_back(clip);
         }
     }
+}
+
+/// `samples` a `pitch` higher (2 an octave up, 0.5 one down) and as long
+/// as before: stretched to `pitch` times their length, then played back
+/// that much faster.
+pub(crate) fn shift_pitch(samples: Vec<f32>, rate: u32, channels: u16, pitch: f32) -> Vec<f32> {
+    let pitch = pitch.clamp(0.5, 2.0);
+    if (pitch - 1.0).abs() < 0.01 || samples.is_empty() || rate == 0 {
+        return samples;
+    }
+    let channels = usize::from(channels.max(1));
+    let mut stretcher = Stretcher::new(rate, channels);
+    stretcher.set_speed(1.0 / f64::from(pitch));
+    stretcher.push(&samples);
+    let mut longer = Vec::with_capacity((samples.len() as f32 * pitch) as usize + 1024);
+    stretcher.pull(&mut longer);
+    stretcher.finish(&mut longer);
+    let from = (f64::from(rate) * f64::from(pitch)).round() as u32;
+    let mut resampler = Resampler::new(from, rate, channels);
+    let mut out = Vec::with_capacity(samples.len() + 1024);
+    resampler.process(&longer, &mut out);
+    // The last frames the resampler holds back, with silence after them.
+    resampler.process(&vec![0.0; 4 * channels], &mut out);
+    out.truncate(samples.len().div_ceil(channels) * channels);
+    out
 }
 
 impl SpeechBackend for PcmSpeaker {
@@ -431,6 +468,30 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    /// Rising zero crossings a second, in the middle half of `samples`.
+    fn frequency(samples: &[f32], rate: u32) -> f32 {
+        let middle = &samples[samples.len() / 4..samples.len() * 3 / 4];
+        let rising = middle.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        rising as f32 * rate as f32 / middle.len() as f32
+    }
+
+    #[test]
+    fn a_higher_pitch_keeps_the_length() {
+        let rate = 22_050;
+        let tone: Vec<f32> = (0..rate)
+            .map(|i| (2.0 * std::f32::consts::PI * 220.0 * i as f32 / rate as f32).sin() * 0.5)
+            .collect();
+        let higher = shift_pitch(tone.clone(), rate, 1, 1.5);
+        assert_eq!(higher.len(), tone.len());
+        let heard = frequency(&higher, rate);
+        assert!((heard - 330.0).abs() < 12.0, "heard {heard} Hz");
+        let lower = shift_pitch(tone.clone(), rate, 1, 0.8);
+        assert_eq!(lower.len(), tone.len());
+        let heard = frequency(&lower, rate);
+        assert!((heard - 176.0).abs() < 10.0, "heard {heard} Hz");
+        assert_eq!(shift_pitch(tone.clone(), rate, 1, 1.0), tone);
+    }
     use crate::output::{NullOutput, OutputFormat};
     use crate::speech::{Speaker, SpeechEvent, Utterance};
 
