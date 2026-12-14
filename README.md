@@ -151,6 +151,7 @@ Colophon is written in **Rust**, with no browser hidden inside.
 - `crates/colophon-comic`: opens comic archives, finds double pages and panels.
 - `crates/colophon-pdf`: renders PDF pages and finds their text, with [hayro](https://github.com/LaurenzV/hayro).
 - `crates/colophon-djvu`: renders DjVu pages and finds their hidden text, with [djvu-rs](https://github.com/matyushkin/djvu-rs).
+- `crates/colophon-ocr`: reads the text of scanned pages, with [ocrs](https://github.com/robertknight/ocrs); its models are downloaded only when the reader asks.
 - `crates/colophon-dict`: reads StarDict dictionaries and asks Wiktionary and Wikipedia.
 - `crates/colophon-audio`: audiobooks and their chapters, the player, and reading aloud with the system's voices.
 - `crates/colophon-media`: the system's media controls for audiobooks: MPRIS on Linux, the media overlay on Windows, and on Android a media session with a notification that keeps books playing in the background.
