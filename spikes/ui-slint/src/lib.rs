@@ -12,6 +12,7 @@ mod curate;
 #[cfg(not(target_os = "android"))]
 mod curl;
 mod discover;
+mod djvu;
 mod guide;
 mod home;
 mod import;
@@ -863,9 +864,9 @@ pub(crate) fn open_reader(app: &App, index: usize) {
 /// Opens the book at `index`: where the reader left it, or with
 /// `Some(progress)`, at a group's place in it.
 pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
-    // Comics and PDFs open in the viewer of pages.
+    // Comics, PDFs and DjVu open in the viewer of pages.
     let kind = with_state(|s| s.books.get(index).map(Book::kind)).flatten();
-    if matches!(kind, Some(Kind::Comic | Kind::Pdf)) {
+    if matches!(kind, Some(Kind::Comic | Kind::Pdf | Kind::Djvu)) {
         app.set_reading(false);
         pictures::open(app, index);
         return;

@@ -525,8 +525,8 @@ msgstr "Leer más"
 msgid "Where to get it"
 msgstr "Dónde conseguirlo"
 
-msgid "Colophon sells nothing and takes no commission. It opens EPUB books without DRM: many stores sell them with DRM, so look for \"DRM-free\". PDF books can't be read in Colophon yet."
-msgstr "Colophon no vende nada ni cobra comisión. Abre libros EPUB sin DRM: muchas tiendas los venden con DRM, así que buscá que digan «sin DRM» o «DRM-free». Los libros en PDF todavía no se pueden leer en Colophon."
+msgid "Colophon sells nothing and takes no commission. It opens books without DRM (EPUB, PDF, DjVu, comics, audiobooks and more): many stores sell them with DRM, so look for \"DRM-free\"."
+msgstr "Colophon no vende nada ni cobra comisión. Abre libros sin DRM (EPUB, PDF, DjVu, cómics, audiolibros y más): muchas tiendas los venden con DRM, así que buscá que digan «sin DRM» o «DRM-free»."
 
 msgid "Millions of books from Open Library's open catalog"
 msgstr "Millones de libros del catálogo abierto de Open Library"

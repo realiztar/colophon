@@ -46,13 +46,15 @@ struct Entry {
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub const BOOK_EXTENSIONS: &[&str] = &[
     "epub", "txt", "md", "markdown", "html", "htm", "xhtml", "fb2", "zip", "docx", "odt", "rtf", "mobi",
-    "prc", "azw", "azw3", "kf8", "pdb", "cbz", "cbr", "cb7", "cbt", "pdf", "m4b", "m4a", "mp3", "ogg", "oga",
-    "opus", "aac", "flac", "wav",
+    "prc", "azw", "azw3", "kf8", "pdb", "cbz", "cbr", "cb7", "cbt", "pdf", "djvu", "djv", "m4b", "m4a",
+    "mp3", "ogg", "oga", "opus", "aac", "flac", "wav",
 ];
 
 /// The kinds of file the library keeps as they came, by their extension.
-const KEPT: &[&str] =
-    &["cbz", "cbr", "cb7", "cbt", "pdf", "m4b", "m4a", "mp3", "ogg", "oga", "opus", "aac", "flac", "wav"];
+const KEPT: &[&str] = &[
+    "cbz", "cbr", "cb7", "cbt", "pdf", "djvu", "m4b", "m4a", "mp3", "ogg", "oga", "opus", "aac", "flac",
+    "wav",
+];
 
 /// What came of importing one file.
 #[derive(Debug)]
@@ -226,6 +228,13 @@ impl Library {
             }
             return self.keep(path, &bytes, &key, "pdf", id);
         }
+        // DjVu too, as one file, once it opens.
+        if Kind::of(path) == Kind::Djvu {
+            return match crate::djvu::one_file(path, bytes) {
+                Ok(bytes) => self.keep(path, &bytes, &key, "djvu", id),
+                Err(why) => failed(why),
+            };
+        }
         // Other formats become an EPUB on the way in; the key stays the
         // original file's, so importing it again finds it.
         let bytes = if colophon_convert::format_of(path).is_some() {
@@ -378,7 +387,7 @@ fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
                 || e.eq_ignore_ascii_case("m4b")
                 || Format::from_extension(e)
                     .is_some_and(|f| !matches!(f, Format::Txt | Format::Markdown | Format::Html))
-                || matches!(Kind::of(p), Kind::Comic | Kind::Pdf)
+                || matches!(Kind::of(p), Kind::Comic | Kind::Pdf | Kind::Djvu)
         })
     };
     let is_track = |p: &Path| Kind::of(p) == Kind::Audio && !is_book(p);
@@ -412,6 +421,7 @@ fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
         found.sort();
         files.extend(found);
     }
+    crate::djvu::drop_page_files(&mut files);
     files
 }
 

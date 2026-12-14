@@ -1,0 +1,25 @@
+[package]
+name = "colophon-djvu"
+description = "DjVu for Colophon: pages rendered with djvu-rs, the hidden text with positions, search, outline"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Pure-Rust DjVu decoder (MIT): IW44, JB2, the three layers, bundled and
+# indirect documents, hidden text, outline and annotations. Only "std", the
+# decoding half: no exporters, encoders or bindings. A release candidate,
+# pinned until 1.0 is out.
+djvu-rs = { version = "=1.0.0-rc.2", default-features = false, features = ["std"] }
+image = { version = "0.25", default-features = false }
+log.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[lints]
+workspace = true

@@ -286,6 +286,20 @@ fn read_book(path: &Path) -> Read {
             let pages = colophon_pdf::Pdf::open(path).map(|p| p.page_count()).unwrap_or(0);
             return Read { bytes, format, pages, ..Read::default() };
         }
+        Kind::Djvu => {
+            let Ok(djvu) = colophon_djvu::Djvu::open(path) else {
+                return Read { bytes, format, ..Read::default() };
+            };
+            let info = djvu.metadata();
+            return Read {
+                bytes,
+                format,
+                pages: djvu.page_count(),
+                publisher: info.publisher.unwrap_or_default(),
+                published: info.year.as_deref().map(year).unwrap_or_default(),
+                ..Read::default()
+            };
+        }
         Kind::Audio => {
             let Ok(book) = colophon_audio::audiobook::open(path) else {
                 return Read { bytes, format, ..Read::default() };

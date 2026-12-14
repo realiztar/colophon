@@ -40,6 +40,8 @@ pub enum Kind {
     /// A comic or manga: CBZ, CBR, CB7, CBT.
     Comic,
     Pdf,
+    /// A DjVu document, most often a scanned book: DJVU, DJV.
+    Djvu,
     /// An audiobook: M4B, MP3, M4A, OGG and the like, or a folder of them
     /// as the library keeps it (`<key>.audiobook`).
     Audio,
@@ -51,6 +53,7 @@ impl Kind {
         match extension.as_str() {
             "cbz" | "cbr" | "cb7" | "cbt" => Kind::Comic,
             "pdf" => Kind::Pdf,
+            "djvu" | "djv" => Kind::Djvu,
             "m4b" | "m4a" | "mp3" | "ogg" | "oga" | "opus" | "aac" | "flac" | "wav" | "audiobook" => {
                 Kind::Audio
             }
@@ -149,6 +152,16 @@ pub fn from_epub(id: usize, key: String, path: &Path) -> Book {
                 (title, info.author.unwrap_or_default(), "en")
             }
             Err(_) => (named(), String::new(), "en"),
+        },
+        Kind::Djvu => match colophon_djvu::Djvu::open(path) {
+            Ok(djvu) => {
+                let info = djvu.metadata();
+                (info.title.unwrap_or_else(named), info.author.unwrap_or_default(), "en")
+            }
+            Err(e) => {
+                log::warn!("{}: {e}", path.display());
+                (named(), String::new(), "en")
+            }
         },
         Kind::Audio => match colophon_audio::audiobook::open(path) {
             Ok(book) => {
@@ -389,6 +402,20 @@ mod tests {
         assert_eq!(books.len(), LIBRARY_SIZE);
         assert_eq!(books[0].title, "some-book");
         assert!(books[0].is_real());
+    }
+
+    #[test]
+    fn djvu_titles_and_covers() {
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/colophon-djvu/tests/fixtures");
+        let book = from_epub(0, "k".into(), &fixtures.join("book.djvu"));
+        assert_eq!(book.kind(), Kind::Djvu);
+        assert_eq!((book.title.as_str(), book.author.as_str()), ("A Tiny DjVu Book", "Colophon Tests"));
+        // No metadata: the file's name.
+        let rotated = from_epub(1, "k".into(), &fixtures.join("rotated.djvu"));
+        assert_eq!((rotated.title.as_str(), rotated.author.as_str()), ("rotated", ""));
+        let cover = crate::cover_hooks::djvu_cover(&fixtures.join("book.djvu")).unwrap();
+        assert_eq!((cover.width, cover.height), (1000, 1333));
     }
 
     #[test]

@@ -39,6 +39,8 @@ pub const BOOK_MIME_TYPES: &[&str] = &[
     "application/vnd.comicbook+zip",
     "application/x-cbz",
     "application/pdf",
+    "image/vnd.djvu",
+    "image/x-djvu",
     "application/octet-stream",
 ];
 
@@ -71,6 +73,8 @@ const EXTENSIONS: &[(&str, &[&str])] = &[
     ("application/vnd.comicbook+zip", &["cbz"]),
     ("application/x-cbz", &["cbz"]),
     ("application/pdf", &["pdf"]),
+    ("image/vnd.djvu", &["djvu", "djv"]),
+    ("image/x-djvu", &["djvu", "djv"]),
     ("audio/mp4", &["m4b", "m4a"]),
     ("audio/x-m4b", &["m4b"]),
     ("audio/mpeg", &["mp3"]),
@@ -782,6 +786,8 @@ mod tests {
             "Fortunata y Jacinta.epub"
         );
         assert_eq!(import_name("Capítulo 1.2", "application/pdf", none), "Capítulo 1.2.pdf");
+        assert_eq!(import_name("Atlas", "image/vnd.djvu", none), "Atlas.djvu");
+        assert_eq!(import_name("Atlas.djv", "image/x-djvu", none), "Atlas.djv");
         assert_eq!(import_name("notes", "text/plain; charset=utf-8", none), "notes.txt");
         assert_eq!(import_name("data.bin", "application/octet-stream", none), "data.bin");
         assert_eq!(import_name("", "application/x-mobipocket-ebook", none), "book.mobi");

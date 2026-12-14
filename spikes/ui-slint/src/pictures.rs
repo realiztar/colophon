@@ -97,6 +97,7 @@ fn open_pages(path: &std::path::Path, password: Option<&str>) -> Result<Box<dyn 
             .map(|c| Box::new(ComicPages(c)) as Box<dyn Pages>)
             .map_err(|e| Refused::Other(e.to_string())),
         colophon_spike_ui::catalog::Kind::Pdf => crate::pdf::open(path, password),
+        colophon_spike_ui::catalog::Kind::Djvu => crate::djvu::open(path).map_err(Refused::Other),
         _ => Err(Refused::Other("not a book of pages".into())),
     }
 }
