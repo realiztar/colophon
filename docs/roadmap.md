@@ -45,7 +45,7 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Fixed layout (FXL) | Partly | Detected; laid out like other books for now. |
 | Vertical writing (CJK) | Planned | Detected and reported. |
 | Ruby | Partly | Detected; drawn by the layout engine where it can. |
-| MathML | Planned | Detected; equations are listed. |
+| MathML | Partly | Equations are drawn, in the theme's text color, with the Libertinus Math font; long ones do not break across lines yet. |
 | Audio and video | Planned | Detected; listed in the book's media. |
 | Media overlays (SMIL) | Planned | Read by the EPUB library; playing them with the text is next. |
 | Scripts, isolated | Not planned yet | Scripts never run. |
