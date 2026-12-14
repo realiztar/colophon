@@ -1577,3 +1577,57 @@ msgstr "Oculta las barras del teléfono mientras leés."
 
 msgid "Also with F11."
 msgstr "También con F11."
+
+msgid "How pages show"
+msgstr "Cómo se ven las páginas"
+
+msgid "Long strip"
+msgstr "Tira larga"
+
+msgid "Fit"
+msgstr "Ajuste"
+
+msgid "Whole page"
+msgstr "Página entera"
+
+msgid "Width"
+msgstr "Ancho"
+
+msgid "Height"
+msgstr "Alto"
+
+msgid "Right to left"
+msgstr "De derecha a izquierda"
+
+msgid "As manga are read."
+msgstr "Como se leen los mangas."
+
+msgid "Trim the margins"
+msgstr "Recortar los márgenes"
+
+msgid "Cuts the white around each page."
+msgstr "Quita el blanco alrededor de cada página."
+
+msgid "Panel by panel"
+msgstr "Viñeta por viñeta"
+
+msgid "Each tap shows the next panel, large."
+msgstr "Cada toque muestra la viñeta siguiente, en grande."
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "Rotate the page"
+msgstr "Rotar la página"
+
+msgid "Words in the document"
+msgstr "Palabras del documento"
+
+msgid "Searching…"
+msgstr "Buscando…"
+
+msgid "Press Enter to search."
+msgstr "Apretá Enter para buscar."
+
+msgid "p. {}"
+msgstr "p. {}"

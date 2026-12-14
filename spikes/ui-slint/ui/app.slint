@@ -18,6 +18,7 @@ import { Library } from "library.slint";
 import { Detail, BookPage, Fact } from "detail.slint";
 import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom } from "reader.slint";
 import { Finder, Tools, Guide, GuideEntry } from "leaf.slint";
+import { Pictures, Viewer, StripPage, PageHit, PageBox } from "pictures.slint";
 import { Settings, Swatch, SettingsSearch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
@@ -30,7 +31,7 @@ import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberR
 
 export { Organize, ShelfRow, TagRow, WorkRow }
 export { BookPage, Fact }
-export { Marking, SelRect, MarkEntry, LookupEntry, Finder, Tools, Guide, GuideEntry, Zoom }
+export { Marking, SelRect, MarkEntry, LookupEntry, Finder, Tools, Guide, GuideEntry, Zoom, Viewer, StripPage, PageHit, PageBox }
 export { HomePage, ShelfCard }
 export { Theme, Leaf, Scheme, BookItem, LockedBook, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
 
@@ -564,7 +565,13 @@ export component App inherits Window {
 
     // Back (Android) or Escape: closes what is open; false when nothing is.
     public function go-back() -> bool {
-        if Organize.dialog != 0 {
+        if Viewer.open {
+            if Viewer.sheet != 0 {
+                Viewer.sheet = 0;
+            } else {
+                Viewer.close();
+            }
+        } else if Organize.dialog != 0 {
             Organize.dialog = 0;
         } else if locked-shown {
             locked-shown = false;
@@ -602,6 +609,13 @@ export component App inherits Window {
         }
         keys.focus();
         true
+    }
+
+    property <bool> viewer-open: Viewer.open;
+    changed viewer-open => {
+        if !viewer-open {
+            keys.focus();
+        }
     }
 
     keys := FocusScope {
@@ -1374,6 +1388,14 @@ export component App inherits Window {
             search(query) => { root.reader-search(query); }
             go-to-hit(index) => { root.reader-go-to-hit(index); }
             reading-changed => { root.reading-changed(); }
+        }
+
+        // Comics, manga and PDFs: pages as pictures.
+        if Viewer.open: Pictures {
+            inset-top: inset-top;
+            inset-bottom: inset-bottom;
+            desk: !compact && root.height >= 480px;
+            init => { self.focus(); }
         }
 
         // The reader waits for its first page.

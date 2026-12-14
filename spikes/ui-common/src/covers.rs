@@ -88,9 +88,24 @@ pub fn draw_invented(seed: u64, width: u32, height: u32) -> Pixels {
     Pixels { width, height, rgba }
 }
 
-/// The cover of an EPUB, raster or SVG, as large as the book has it. None
-/// if the book has no cover or it cannot be read.
+/// The cover of a book's file: an EPUB's, a comic's first page. None if it
+/// has none or it cannot be read.
 pub fn epub_cover(path: &Path) -> Option<Pixels> {
+    match crate::catalog::Kind::of(path) {
+        crate::catalog::Kind::Epub => {}
+        crate::catalog::Kind::Comic => {
+            let comic = colophon_comic::Comic::open(path).ok()?;
+            let image = comic.cover(1000, 1500).ok()?;
+            return Some(Pixels { width: image.width(), height: image.height(), rgba: image.into_raw() });
+        }
+        crate::catalog::Kind::Pdf => return crate::cover_hooks::pdf_cover(path),
+        crate::catalog::Kind::Audio => return crate::cover_hooks::audio_cover(path),
+    }
+    epub_cover_only(path)
+}
+
+/// The cover of an EPUB, raster or SVG, as large as the book has it.
+fn epub_cover_only(path: &Path) -> Option<Pixels> {
     let book = colophon_epub::Book::open(path).ok()?;
     let cover = book.cover_path()?.to_owned();
     let bytes = book.resource(&cover).ok()?;

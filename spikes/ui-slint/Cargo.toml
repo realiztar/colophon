@@ -20,6 +20,7 @@ colophon-epub = { path = "../../crates/colophon-epub" }
 # Looking words up: StarDict dictionaries, Wiktionary and Wikipedia.
 colophon-dict = { path = "../../crates/colophon-dict" }
 colophon-convert = { path = "../../crates/colophon-convert" }
+colophon-comic = { path = "../../crates/colophon-comic" }
 # The library's keys: a hash of each imported file.
 sha2 = "0.10"
 log.workspace = true

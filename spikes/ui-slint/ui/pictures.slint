@@ -1,0 +1,735 @@
+// Books made of pages as pictures: comics, manga, webtoons, and PDFs.
+// Rust paints each page to an image; this shows it whole, by its width or
+// its height, zoomed, two side by side, or all in one long strip.
+
+import { Theme, Type } from "theme.slint";
+import { IconButton, Segmented, Switch, Slider } from "widgets.slint";
+import { Tools } from "leaf.slint";
+
+// A page of the long strip: its picture once painted, and its height for
+// each unit of width.
+export struct StripPage {
+    picture: image,
+    ratio: float,
+}
+
+// A match of a search in a PDF: its page and words around it.
+export struct PageHit {
+    page: int,
+    text: string,
+}
+
+// A box over the page, in fractions of it: a match, or a selection.
+export struct PageBox {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+}
+
+export global Viewer {
+    in-out property <bool> open;
+    in property <string> title;
+    // The page (or the two pages, or the panel) on screen.
+    in property <image> page;
+    in property <int> index;
+    // The knob of the page slider: the index, or for right to left, from
+    // the other end.
+    in-out property <float> knob;
+    in property <int> count;
+    in property <bool> pdf;
+    in property <bool> busy;
+    // A double page shown alone, or two pages: the label says so.
+    in property <string> where;
+
+    // 0 the whole page, 1 its width, 2 its height.
+    in-out property <int> fit;
+    // 0 one page, 1 two side by side, 2 one long strip (webtoons).
+    in-out property <int> layout;
+    // Pages turn from right to left, as manga do.
+    in-out property <bool> rtl;
+    // White margins trimmed.
+    in-out property <bool> crop;
+    // Panel by panel (comics).
+    in-out property <bool> guided;
+    // Quarter turns to the right (PDF).
+    in-out property <int> rotation;
+    in-out property <float> zoom: 1;
+
+    in property <[StripPage]> strip;
+    // Where the strip goes when Rust moves it, in widths from its top; it
+    // moves each time `strip-moves` changes.
+    in property <float> strip-at;
+    in property <int> strip-moves;
+
+    // Small pictures of every page, painted as they come.
+    in property <[image]> thumbs;
+    // 0 none, 1 the settings, 2 the pages, 3 search (PDF).
+    in-out property <int> sheet;
+
+    // A search of a PDF's text.
+    in property <[PageHit]> hits;
+    in property <bool> searching;
+    in property <[PageBox]> marks;
+    // Selected text of a PDF page.
+    in property <string> selected;
+
+    callback turn(int);
+    callback go-to(int);
+    callback changed();
+    callback close();
+    // The strip scrolled: the top of the view, in widths from its top.
+    callback scrolled(float);
+    // The room for the page, in physical pixels: Rust paints for it.
+    callback room(float, float);
+    callback search(string);
+    callback go-to-hit(int);
+    // A drag over a PDF page, in fractions of it: its text is selected.
+    callback select(float, float, float, float);
+    callback copied();
+    // A sheet opened or closed.
+    callback sheet-changed(int);
+}
+
+component Bar inherits Rectangle {
+    background: #1d1d1fe8;
+    border-radius: 22px;
+    border-width: 1px;
+    border-color: #ffffff14;
+    drop-shadow-color: #00000060;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+}
+
+component Label inherits Text {
+    color: #f2f0ec;
+    font-size: 14px;
+    vertical-alignment: center;
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> note;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Label { text: root.text; font-size: 15px; }
+        if note != "": Label {
+            text: root.note;
+            color: #f2f0ec99;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+export component Pictures inherits Rectangle {
+    in property <length> inset-top;
+    in property <length> inset-bottom;
+    in property <bool> desk;
+
+    property <bool> chrome: true;
+    property <length> room-top: inset-top;
+    property <length> room-height: root.height - inset-top - inset-bottom;
+    // The page's own shape, from the picture Rust painted.
+    property <float> ratio: Viewer.page.width > 0 ? Viewer.page.height / Viewer.page.width : 1.4;
+    property <length> fit-width: Viewer.fit == 1 ? root.width
+        : Viewer.fit == 2 ? room-height / ratio
+        : min(root.width, room-height / ratio);
+    property <length> shown-width: fit-width * Viewer.zoom;
+    property <length> shown-height: shown-width * ratio;
+    property <bool> pans: shown-width > root.width + 1px || shown-height > room-height + 1px;
+    // A drag that may turn the page.
+    property <length> press-x;
+    property <length> press-y;
+    property <length> strip-width: desk ? min(root.width, 900px) : root.width;
+
+    background: #0e0e0f;
+    forward-focus: keys;
+    property <int> sheet: Viewer.sheet;
+    changed sheet => { Viewer.sheet-changed(sheet); }
+
+    changed width => { Viewer.room(root.width / 1px, room-height / 1px); }
+    changed height => { Viewer.room(root.width / 1px, room-height / 1px); }
+    init => { Viewer.room(root.width / 1px, room-height / 1px); }
+
+    function side-turn(x: length) {
+        let edge = x < root.width * 0.3 ? -1 : x > root.width * 0.7 ? 1 : 0;
+        if edge == 0 {
+            chrome = !chrome;
+            return;
+        }
+        if Tools.tap-zones == 2 {
+            return;
+        }
+        chrome = false;
+        let step = Tools.tap-zones == 1 ? 1 : Viewer.rtl ? -edge : edge;
+        Viewer.turn(step);
+    }
+
+    function zoom-to(z: float) {
+        Viewer.zoom = clamp(z, 1, 6);
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Back {
+                if Viewer.sheet != 0 {
+                    Viewer.sheet = 0;
+                } else {
+                    Viewer.close();
+                }
+                return accept;
+            }
+            if Viewer.sheet == 3 {
+                return reject;
+            }
+            if event.modifiers.control && (event.text == "c" || event.text == "C") && Viewer.selected != "" {
+                copy();
+                return accept;
+            }
+            if event.text == "+" || event.text == "=" {
+                zoom-to(Viewer.zoom * 1.25);
+                return accept;
+            }
+            if event.text == "-" {
+                zoom-to(Viewer.zoom / 1.25);
+                return accept;
+            }
+            if event.text == "0" {
+                zoom-to(1);
+                return accept;
+            }
+            if event.text == Key.RightArrow || event.text == Key.LeftArrow {
+                let edge = event.text == Key.RightArrow ? 1 : -1;
+                Viewer.turn(Viewer.rtl ? -edge : edge);
+                return accept;
+            }
+            if event.text == Key.DownArrow || event.text == Key.PageDown || event.text == " " {
+                Viewer.turn(1);
+                return accept;
+            }
+            if event.text == Key.UpArrow || event.text == Key.PageUp {
+                Viewer.turn(-1);
+                return accept;
+            }
+            if event.text == Key.Home {
+                Viewer.go-to(0);
+                return accept;
+            }
+            if event.text == Key.End {
+                Viewer.go-to(Viewer.count - 1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // One page, or two, zoomed and moved about.
+    if Viewer.layout != 2: page-view := Flickable {
+        y: room-top;
+        height: room-height;
+        interactive: pans;
+        content-width: max(root.width, shown-width);
+        content-height: max(room-height, shown-height);
+
+        Image {
+            x: (parent.content-width - self.width) / 2;
+            y: (parent.content-height - self.height) / 2;
+            width: shown-width;
+            height: shown-height;
+            source: Viewer.page;
+            image-fit: fill;
+            image-rendering: smooth;
+        }
+
+        // Matches of a search, and selected text, over the page.
+        for mark in Viewer.marks: Rectangle {
+            x: (parent.content-width - shown-width) / 2 + mark.x * shown-width;
+            y: (parent.content-height - shown-height) / 2 + mark.y * shown-height;
+            width: mark.width * shown-width;
+            height: mark.height * shown-height;
+            background: Theme.ribbon.with-alpha(0.35);
+        }
+
+        TouchArea {
+            width: parent.content-width;
+            height: parent.content-height;
+            property <bool> selecting;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    press-x = self.mouse-x;
+                    press-y = self.mouse-y;
+                    selecting = Viewer.pdf && event.button == PointerEventButton.left && event.touch-finger-id == 0;
+                } else if event.kind == PointerEventKind.up {
+                    let dx = self.mouse-x - press-x;
+                    let dy = self.mouse-y - press-y;
+                    let far = abs(dx) > 12px || abs(dy) > 12px;
+                    if selecting && far && !pans {
+                        selecting = false;
+                        return;
+                    }
+                    selecting = false;
+                    // A swipe across a page that fits turns it.
+                    if !pans && abs(dx) > 60px && abs(dx) > abs(dy) {
+                        let step = dx < 0 ? 1 : -1;
+                        Viewer.turn(Viewer.rtl ? -step : step);
+                    }
+                }
+            }
+            moved => {
+                if selecting && !pans {
+                    let left = (parent.content-width - shown-width) / 2;
+                    let top = (parent.content-height - shown-height) / 2;
+                    Viewer.select((press-x - left) / shown-width, (press-y - top) / shown-height,
+                        (self.mouse-x - left) / shown-width, (self.mouse-y - top) / shown-height);
+                }
+            }
+            clicked => {
+                if abs(self.mouse-x - press-x) > 12px || abs(self.mouse-y - press-y) > 12px {
+                    return;
+                }
+                if Viewer.sheet != 0 && !desk {
+                    Viewer.sheet = 0;
+                    return;
+                }
+                side-turn(self.mouse-x + parent.content-x);
+            }
+            double-clicked => { zoom-to(Viewer.zoom > 1.01 ? 1 : 2.5); }
+            scroll-event(event) => {
+                if event.modifiers.control {
+                    zoom-to(Viewer.zoom * (event.delta-y > 0 ? 1.15 : 1 / 1.15));
+                    return accept;
+                }
+                if pans {
+                    return reject;
+                }
+                let delta = abs(event.delta-y) > abs(event.delta-x) ? event.delta-y : event.delta-x;
+                if delta < -24px || delta > 24px {
+                    Viewer.turn(delta < 0 ? 1 : -1);
+                }
+                accept
+            }
+        }
+    }
+
+    // One long strip, read from the top down.
+    if Viewer.layout == 2: strip-view := Flickable {
+        y: room-top;
+        height: room-height;
+        content-width: root.width;
+        content-height: strip-column.preferred-height;
+        property <int> moves: Viewer.strip-moves;
+        init => { self.content-y = -Viewer.strip-at * strip-width; }
+        changed moves => { self.content-y = -Viewer.strip-at * strip-width; }
+        changed content-y => { Viewer.scrolled(-self.content-y / strip-width); }
+
+        strip-column := VerticalLayout {
+            x: (root.width - strip-width) / 2;
+            width: strip-width;
+            for page in Viewer.strip: Rectangle {
+                height: strip-width * page.ratio;
+                background: #1a1a1b;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: page.picture;
+                    image-fit: fill;
+                }
+            }
+        }
+        TouchArea {
+            clicked => { chrome = !chrome; }
+        }
+    }
+
+    if Viewer.busy: Rectangle {
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: #ffffff18;
+    }
+
+    // The tools: back and the book's name above, the place below.
+    top-bar := Bar {
+        x: 12px;
+        y: inset-top + 10px;
+        width: root.width - 24px;
+        height: 56px;
+        opacity: chrome || Viewer.sheet != 0 ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Theme.reduce-motion ? 0ms : 200ms; }
+        TouchArea {}
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 8px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            spacing: 2px;
+            IconButton {
+                icon: @image-url("icons/back.svg");
+                label: @tr("Back");
+                tint: #f2f0ec;
+                clicked => { Viewer.close(); }
+            }
+            Label {
+                horizontal-stretch: 1;
+                text: Viewer.title;
+                font-family: Type.serif;
+                font-size: 20px;
+                overflow: elide;
+            }
+            if Viewer.pdf: IconButton {
+                icon: @image-url("icons/search.svg");
+                label: @tr("Search");
+                tint: #f2f0ec;
+                clicked => { Viewer.sheet = Viewer.sheet == 3 ? 0 : 3; }
+            }
+            if Viewer.pdf: IconButton {
+                icon: @image-url("icons/rotate.svg");
+                label: @tr("Rotate the page");
+                tint: #f2f0ec;
+                clicked => {
+                    Viewer.rotation = Math.mod(Viewer.rotation + 1, 4);
+                    Viewer.changed();
+                }
+            }
+            IconButton {
+                icon: @image-url("icons/pages.svg");
+                label: @tr("Pages");
+                tint: #f2f0ec;
+                clicked => { Viewer.sheet = Viewer.sheet == 2 ? 0 : 2; }
+            }
+            IconButton {
+                icon: @image-url("icons/settings.svg");
+                label: @tr("How pages show");
+                tint: #f2f0ec;
+                clicked => { Viewer.sheet = Viewer.sheet == 1 ? 0 : 1; }
+            }
+        }
+    }
+
+    bottom-bar := Bar {
+        x: desk ? (root.width - self.width) / 2 : 12px;
+        width: desk ? min(root.width - 24px, 720px) : root.width - 24px;
+        y: root.height - inset-bottom - self.height - 10px;
+        height: 84px;
+        opacity: chrome && Viewer.sheet == 0 ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Theme.reduce-motion ? 0ms : 200ms; }
+        TouchArea {}
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 8px;
+            padding-bottom: 6px;
+            HorizontalLayout {
+                Label {
+                    horizontal-stretch: 1;
+                    text: Viewer.where;
+                    font-size: 13px;
+                    color: #f2f0ecb0;
+                }
+                if Viewer.zoom > 1.01: Label {
+                    text: round(Viewer.zoom * 100) + " %";
+                    font-size: 13px;
+                    color: #f2f0ecb0;
+                }
+            }
+            Slider {
+                minimum: 0;
+                maximum: max(1, Viewer.count - 1);
+                step: 1;
+                value <=> Viewer.knob;
+                label: @tr("Page");
+                rest: #ffffff30;
+                fill: Theme.ribbon;
+                released(at) => { Viewer.go-to(Viewer.rtl ? Viewer.count - 1 - at : at); }
+            }
+        }
+    }
+
+    // The sheets: settings, the pages, search.
+    property <length> sheet-width: desk ? min(380px, root.width * 0.42) : root.width;
+    property <length> sheet-height: desk ? root.height - inset-top - inset-bottom - 92px : min(root.height * 0.72, 560px);
+    property <length> sheet-x: desk ? root.width - sheet-width - 12px : 0;
+    property <length> sheet-y: desk ? inset-top + 78px : root.height - sheet-height;
+
+    if Viewer.sheet == 1: Bar {
+        x: sheet-x;
+        y: sheet-y;
+        width: sheet-width;
+        height: sheet-height;
+        border-radius: desk ? 22px : 0;
+        TouchArea {}
+        Flickable {
+            content-height: settings.preferred-height;
+            settings := VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                alignment: start;
+                Label { text: @tr("How pages show"); font-family: Type.serif; font-size: 24px; }
+                Label { text: @tr("Pages"); font-size: 13px; color: #f2f0ec99; }
+                Segmented {
+                    options: [@tr("One"), @tr("Two"), @tr("Long strip")];
+                    current <=> Viewer.layout;
+                    ink: #f2f0ec;
+                    ground: #2a2a2c;
+                    selected => { Viewer.changed(); }
+                }
+                if Viewer.layout != 2: Label { text: @tr("Fit"); font-size: 13px; color: #f2f0ec99; }
+                if Viewer.layout != 2: Segmented {
+                    options: [@tr("Whole page"), @tr("Width"), @tr("Height")];
+                    current <=> Viewer.fit;
+                    ink: #f2f0ec;
+                    ground: #2a2a2c;
+                    selected => { Viewer.zoom = 1; Viewer.changed(); }
+                }
+                Row {
+                    text: @tr("Right to left");
+                    note: @tr("As manga are read.");
+                    Switch {
+                        checked <=> Viewer.rtl;
+                        ink: #f2f0ec;
+                        ground: #2a2a2c;
+                        toggled => { Viewer.changed(); }
+                    }
+                }
+                Row {
+                    text: @tr("Trim the margins");
+                    note: @tr("Cuts the white around each page.");
+                    Switch {
+                        checked <=> Viewer.crop;
+                        ink: #f2f0ec;
+                        ground: #2a2a2c;
+                        toggled => { Viewer.changed(); }
+                    }
+                }
+                if !Viewer.pdf && Viewer.layout == 0: Row {
+                    text: @tr("Panel by panel");
+                    note: @tr("Each tap shows the next panel, large.");
+                    Switch {
+                        checked <=> Viewer.guided;
+                        ink: #f2f0ec;
+                        ground: #2a2a2c;
+                        toggled => { Viewer.changed(); }
+                    }
+                }
+                if Viewer.layout != 2: Label { text: @tr("Zoom"); font-size: 13px; color: #f2f0ec99; }
+                if Viewer.layout != 2: HorizontalLayout {
+                    spacing: 8px;
+                    IconButton {
+                        icon: @image-url("icons/minus.svg");
+                        label: @tr("Zoom out");
+                        tint: #f2f0ec;
+                        clicked => { zoom-to(Viewer.zoom / 1.25); }
+                    }
+                    Label {
+                        horizontal-stretch: 1;
+                        horizontal-alignment: center;
+                        text: round(Viewer.zoom * 100) + " %";
+                    }
+                    IconButton {
+                        icon: @image-url("icons/plus.svg");
+                        label: @tr("Zoom in");
+                        tint: #f2f0ec;
+                        clicked => { zoom-to(Viewer.zoom * 1.25); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Every page, small: a tap goes there.
+    if Viewer.sheet == 2: Bar {
+        x: sheet-x;
+        y: sheet-y;
+        width: sheet-width;
+        height: sheet-height;
+        border-radius: desk ? 22px : 0;
+        property <int> columns: max(2, floor((self.width - 24px) / 112px));
+        property <length> cell: (self.width - 24px) / columns;
+        TouchArea {}
+        Label {
+            x: 18px;
+            y: 12px;
+            height: 36px;
+            text: @tr("Pages");
+            font-family: Type.serif;
+            font-size: 24px;
+        }
+        Flickable {
+            y: 56px;
+            height: parent.height - 56px;
+            content-height: ceil(Viewer.thumbs.length / columns) * cell * 1.45 + 16px;
+            for thumb[i] in Viewer.thumbs: Rectangle {
+                x: 12px + Math.mod(i, columns) * cell;
+                y: floor(i / columns) * cell * 1.45;
+                width: cell;
+                height: cell * 1.45;
+                Rectangle {
+                    x: 6px;
+                    y: 4px;
+                    width: parent.width - 12px;
+                    height: parent.height - 26px;
+                    border-radius: 4px;
+                    background: #2a2a2c;
+                    border-width: i == Viewer.index ? 2px : 0;
+                    border-color: Theme.ribbon;
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: thumb;
+                        image-fit: contain;
+                    }
+                }
+                Label {
+                    y: parent.height - 20px;
+                    height: 18px;
+                    width: parent.width;
+                    horizontal-alignment: center;
+                    text: i + 1;
+                    font-size: 11px;
+                    color: i == Viewer.index ? Theme.ribbon : #f2f0ec99;
+                }
+                TouchArea {
+                    clicked => {
+                        Viewer.go-to(i);
+                        if !desk {
+                            Viewer.sheet = 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Words to find in a PDF.
+    if Viewer.sheet == 3: Bar {
+        x: sheet-x;
+        y: sheet-y;
+        width: sheet-width;
+        height: sheet-height;
+        border-radius: desk ? 22px : 0;
+        TouchArea {}
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Label { text: @tr("Search"); font-family: Type.serif; font-size: 24px; height: 36px; }
+            Rectangle {
+                height: 44px;
+                border-radius: 22px;
+                background: #2a2a2c;
+                query := TextInput {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    color: #f2f0ec;
+                    font-size: 15px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    init => { self.focus(); }
+                    accepted => { Viewer.search(self.text); }
+                }
+                if query.text == "": Label {
+                    x: 16px;
+                    text: @tr("Words in the document");
+                    color: #f2f0ec66;
+                }
+            }
+            if Viewer.searching: Label { text: @tr("Searching…"); color: #f2f0ec99; }
+            if !Viewer.searching && Viewer.hits.length == 0 && query.text != "": Label {
+                text: @tr("Press Enter to search.");
+                color: #f2f0ec66;
+                font-size: 13px;
+            }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: hit-list.preferred-height;
+                hit-list := VerticalLayout {
+                    for hit[i] in Viewer.hits: Rectangle {
+                        height: max(48px, hit-text.preferred-height + 16px);
+                        background: hit-touch.has-hover ? #ffffff10 : transparent;
+                        border-radius: 10px;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 12px;
+                            Label {
+                                width: 52px;
+                                text: @tr("p. {}", hit.page + 1);
+                                font-size: 12px;
+                                color: Theme.ribbon;
+                            }
+                            hit-text := Label {
+                                horizontal-stretch: 1;
+                                text: hit.text;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        hit-touch := TouchArea {
+                            clicked => {
+                                Viewer.go-to-hit(i);
+                                if !desk {
+                                    Viewer.sheet = 0;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function copy() {
+        copy-clip.select-all();
+        copy-clip.copy();
+        copy-clip.clear-selection();
+        Viewer.copied();
+    }
+
+    // Selected text of a PDF: copied with a tap.
+    Bar {
+        x: (root.width - self.width) / 2;
+        y: root.height - inset-bottom - 160px;
+        width: copy-row.preferred-width;
+        height: 48px;
+        visible: Viewer.selected != "";
+        // Copying goes through a text field: Slint's clipboard, everywhere.
+        copy-clip := TextInput {
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+            text: Viewer.selected;
+            read-only: true;
+        }
+        copy-row := HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 8px;
+            spacing: 6px;
+            Label {
+                max-width: 360px;
+                text: Viewer.selected;
+                overflow: elide;
+                font-size: 13px;
+            }
+            IconButton {
+                icon: @image-url("icons/copy.svg");
+                label: @tr("Copy");
+                tint: #f2f0ec;
+                clicked => { copy(); }
+            }
+        }
+    }
+
+    // The page's light, as in the reader.
+    if Tools.warmth > 0.01: Rectangle {
+        background: #ff8a1c.with-alpha(Tools.warmth * 0.2);
+    }
+    if !Tools.android && Tools.brightness < 0.999: Rectangle {
+        background: #000000.with-alpha((1 - Tools.brightness) * 0.85);
+    }
+}

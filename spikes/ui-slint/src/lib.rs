@@ -20,6 +20,8 @@ mod look;
 mod lookup;
 mod marks;
 mod organize;
+mod pdf;
+mod pictures;
 mod prefs;
 mod reading;
 mod secrets;
@@ -42,7 +44,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use colophon_spike_ui::accent::SystemColors;
-use colophon_spike_ui::catalog::{self, Book};
+use colophon_spike_ui::catalog::{self, Book, Kind};
 use colophon_spike_ui::covers::{Pixels, ThumbnailReport, Thumbnails};
 use colophon_spike_ui::device;
 use colophon_spike_ui::frames::FrameLog;
@@ -258,6 +260,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     marks::connect(&app);
     look::connect(&app);
     guide::connect(&app);
+    pictures::connect(&app);
     tools::connect(&app);
     lookup::load(&app, &data);
     lookup::connect(&app);
@@ -852,6 +855,13 @@ pub(crate) fn open_reader(app: &App, index: usize) {
 /// Opens the book at `index`: where the reader left it, or with
 /// `Some(progress)`, at a group's place in it.
 pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
+    // Comics and PDFs open in the viewer of pages.
+    let kind = with_state(|s| s.books.get(index).map(Book::kind)).flatten();
+    if matches!(kind, Some(Kind::Comic | Kind::Pdf)) {
+        app.set_reading(false);
+        pictures::open(app, index);
+        return;
+    }
     let Some((path, title, key)) = with_state(|s| {
         let book = s.books.get(index)?;
         Some((book.epub()?.to_path_buf(), book.title.clone(), book.key.clone()))

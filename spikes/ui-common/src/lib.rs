@@ -8,6 +8,7 @@ pub mod accent;
 pub mod android_bridge;
 pub mod assistant;
 pub mod catalog;
+mod cover_hooks;
 pub mod covers;
 pub mod device;
 pub mod discover;

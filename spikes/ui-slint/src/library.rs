@@ -11,7 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use colophon_spike_ui::catalog::{self, Book, Source};
+use colophon_spike_ui::catalog::{self, Book, Kind, Source};
 use sha2::{Digest, Sha256};
 
 /// Where Colophon keeps the reader's library, journal and settings:
@@ -49,6 +49,10 @@ pub const BOOK_EXTENSIONS: &[&str] = &[
     "prc", "azw", "azw3", "kf8", "pdb",
 ];
 
+/// The kinds of file the library keeps as they came, by their extension.
+const KEPT: &[&str] =
+    &["cbz", "cbr", "cb7", "cbt", "pdf", "m4b", "m4a", "mp3", "ogg", "oga", "opus", "aac", "flac", "wav"];
+
 /// What came of importing one file.
 #[derive(Debug)]
 pub enum Imported {
@@ -80,8 +84,15 @@ impl Library {
         self.dir.join("library.tsv")
     }
 
+    /// The copy of the book with `key`: an EPUB, or a file kept as it came
+    /// (a comic, a PDF, an audiobook).
     fn book_path(&self, key: &str) -> PathBuf {
-        self.dir.join("books").join(format!("{key}.epub"))
+        let books = self.dir.join("books");
+        let epub = books.join(format!("{key}.epub"));
+        if epub.is_file() {
+            return epub;
+        }
+        KEPT.iter().map(|ext| books.join(format!("{key}.{ext}"))).find(|p| p.is_file()).unwrap_or(epub)
     }
 
     /// The library's books, in the order they were added. A book whose
@@ -180,6 +191,16 @@ impl Library {
         if entries.iter().any(|e| e.key == key) && self.book_path(&key).is_file() {
             return Imported::AlreadyThere;
         }
+        // Comics are kept as they came, once they open.
+        if Kind::of(path) == Kind::Comic {
+            match colophon_comic::Comic::open(path) {
+                Ok(comic) if comic.page_count() > 0 => {}
+                Ok(_) => return failed("no pages".into()),
+                Err(e) => return failed(e.to_string()),
+            }
+            let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("cbz").to_ascii_lowercase();
+            return self.keep(path, &bytes, &key, &extension, id);
+        }
         // Other formats become an EPUB on the way in; the key stays the
         // original file's, so importing it again finds it.
         let bytes = if colophon_convert::format_of(path).is_some() {
@@ -201,16 +222,22 @@ impl Library {
             }
             Err(e) => return failed(e.to_string()),
         }
-        let target = self.book_path(&key);
+        self.keep(path, &bytes, &key, "epub", id)
+    }
+
+    /// Copies `bytes`, which came from `path`, into the library as the book
+    /// with `key`.
+    fn keep(&self, path: &Path, bytes: &[u8], key: &str, extension: &str, id: usize) -> Imported {
+        let target = self.dir.join("books").join(format!("{key}.{extension}"));
         let copied = target
             .parent()
             .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::write(target.with_extension("part"), &bytes))
+            .and_then(|()| fs::write(target.with_extension("part"), bytes))
             .and_then(|()| fs::rename(target.with_extension("part"), &target));
         if let Err(e) = copied {
-            return failed(e.to_string());
+            return Imported::Failed(path.to_path_buf(), e.to_string());
         }
-        let mut book = catalog::from_epub(id, key, &target);
+        let mut book = catalog::from_epub(id, key.to_string(), &target);
         if book.title.trim().is_empty() {
             book.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         }
@@ -273,7 +300,9 @@ fn results_added(results: &[Imported]) -> usize {
 fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
     let is_epub = |p: &Path| {
         p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-            e.eq_ignore_ascii_case("epub") || colophon_convert::Format::from_extension(e).is_some()
+            e.eq_ignore_ascii_case("epub")
+                || colophon_convert::Format::from_extension(e).is_some()
+                || Kind::of(p) == Kind::Comic
         })
     };
     let mut files = Vec::new();

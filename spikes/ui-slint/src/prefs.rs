@@ -11,7 +11,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use colophon_spike_ui::strings::Lang;
 
-use crate::ui::{App, Assistant, Connect, Theme, Tools};
+use crate::ui::{App, Assistant, Connect, Theme, Tools, Viewer};
 
 thread_local! {
     static PREFS: RefCell<Prefs> = RefCell::new(Prefs::default());
@@ -61,6 +61,9 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("tap-zones", tools.get_tap_zones().to_string()),
         ("orientation", tools.get_orientation().to_string()),
         ("full-screen", tools.get_immersive().to_string()),
+        ("pages-fit", app.global::<Viewer>().get_fit().to_string()),
+        ("pages-layout", app.global::<Viewer>().get_layout().to_string()),
+        ("pages-trim", app.global::<Viewer>().get_crop().to_string()),
         ("discover", app.get_discover_enabled().to_string()),
         ("connect-server", app.global::<Connect>().get_server().trim().to_string()),
         ("connect-sync-progress", app.global::<Connect>().get_sync_progress().to_string()),
@@ -134,6 +137,11 @@ pub fn load(app: &App, dir: &Path) -> Lang {
             "tap-zones" => int().into_iter().for_each(|v| tools.set_tap_zones(v.clamp(0, 2))),
             "orientation" => int().into_iter().for_each(|v| tools.set_orientation(v.clamp(0, 2))),
             "full-screen" => bool().into_iter().for_each(|v| tools.set_immersive(v)),
+            "pages-fit" => int().into_iter().for_each(|v| app.global::<Viewer>().set_fit(v.clamp(0, 2))),
+            "pages-layout" => {
+                int().into_iter().for_each(|v| app.global::<Viewer>().set_layout(v.clamp(0, 2)))
+            }
+            "pages-trim" => bool().into_iter().for_each(|v| app.global::<Viewer>().set_crop(v)),
             "discover" => bool().into_iter().for_each(|v| app.set_discover_enabled(v)),
             "connect-server" => app.global::<Connect>().set_server(value.into()),
             "connect-sync-progress" => {

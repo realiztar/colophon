@@ -10,6 +10,8 @@ use std::path::Path;
 use chrono::{Datelike, Local, TimeZone};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+use colophon_spike_ui::catalog::Kind;
+
 use crate::ui::{App, BookPage, Fact};
 use crate::{curate, home, reading, with_state};
 
@@ -30,6 +32,10 @@ struct Read {
     chapters: usize,
     letters: u64,
     bytes: u64,
+    /// "EPUB", "CBZ", "PDF": the file's kind, as its name says.
+    format: String,
+    /// Pages of a comic or PDF, which have no letters to count.
+    pages: usize,
 }
 
 #[derive(Default)]
@@ -151,6 +157,9 @@ fn facts(read: &Read, added: Option<u64>, spanish: bool) -> Vec<Fact> {
         };
         fact(tr(spanish, "Extensión", "Length"), length);
     }
+    if read.pages > 0 {
+        fact(tr(spanish, "Páginas", "Pages"), read.pages.to_string());
+    }
     if read.chapters > 0 {
         fact(tr(spanish, "Capítulos", "Chapters"), read.chapters.to_string());
     }
@@ -159,7 +168,7 @@ fn facts(read: &Read, added: Option<u64>, spanish: bool) -> Vec<Fact> {
         fact(tr(spanish, "Agregado", "Added"), date_text(added, spanish));
     }
     if read.bytes > 0 {
-        fact(tr(spanish, "Archivo", "File"), format!("EPUB · {}", size_text(read.bytes, spanish)));
+        fact(tr(spanish, "Archivo", "File"), format!("{} · {}", read.format, size_text(read.bytes, spanish)));
     }
     facts
 }
@@ -231,8 +240,17 @@ fn size_text(bytes: u64, spanish: bool) -> String {
 /// What the EPUB at `path` says of itself, and how many letters it has.
 fn read_book(path: &Path) -> Read {
     let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let format = path.extension().and_then(|e| e.to_str()).unwrap_or("epub").to_ascii_uppercase();
+    match Kind::of(path) {
+        Kind::Epub => {}
+        Kind::Comic => {
+            let pages = colophon_comic::Comic::open(path).map(|c| c.page_count()).unwrap_or(0);
+            return Read { bytes, format, pages, ..Read::default() };
+        }
+        _ => return Read { bytes, format, ..Read::default() },
+    }
     let Ok(book) = colophon_epub::Book::open(path) else {
-        return Read { bytes, ..Read::default() };
+        return Read { bytes, format, ..Read::default() };
     };
     let m = book.metadata();
     let mut subjects: Vec<String> = Vec::new();
@@ -265,6 +283,8 @@ fn read_book(path: &Path) -> Read {
         chapters,
         letters,
         bytes,
+        format,
+        pages: 0,
     }
 }
 

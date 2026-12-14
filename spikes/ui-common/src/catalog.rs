@@ -33,7 +33,35 @@ pub enum Source {
     Invented { seed: u64 },
 }
 
+/// What a book's file holds, by its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Epub,
+    /// A comic or manga: CBZ, CBR, CB7, CBT.
+    Comic,
+    Pdf,
+    /// An audiobook: M4B, MP3, M4A, OGG and the like.
+    Audio,
+}
+
+impl Kind {
+    pub fn of(path: &Path) -> Kind {
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+        match extension.as_str() {
+            "cbz" | "cbr" | "cb7" | "cbt" => Kind::Comic,
+            "pdf" => Kind::Pdf,
+            "m4b" | "m4a" | "mp3" | "ogg" | "oga" | "opus" | "aac" | "flac" | "wav" => Kind::Audio,
+            _ => Kind::Epub,
+        }
+    }
+}
+
 impl Book {
+    /// What its file holds; the test library's invented books are EPUBs.
+    pub fn kind(&self) -> Kind {
+        self.epub().map_or(Kind::Epub, Kind::of)
+    }
+
     pub fn is_real(&self) -> bool {
         matches!(self.source, Source::Epub(_))
     }
@@ -86,10 +114,47 @@ pub fn library(epubs: &[PathBuf]) -> Vec<Book> {
     books
 }
 
-/// What an EPUB file says about itself. A file that cannot be opened is
-/// named after itself.
+/// What a book's file says about itself: an EPUB's metadata, a comic's
+/// ComicInfo. A file that cannot be opened, or says nothing, is named after
+/// itself.
 pub fn from_epub(id: usize, key: String, path: &Path) -> Book {
-    let (title, author, language) = match colophon_epub::Book::open(path) {
+    let named = || path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let (title, author, language) = match Kind::of(path) {
+        Kind::Epub => epub_metadata(path),
+        Kind::Comic => match colophon_comic::Comic::open(path) {
+            Ok(comic) => {
+                let info = comic.info();
+                let title = match (&info.series, &info.number, &info.title) {
+                    (Some(series), Some(number), _) => format!("{series} #{number}"),
+                    (_, _, Some(title)) => title.clone(),
+                    (Some(series), None, None) => series.clone(),
+                    _ => named(),
+                };
+                let author = info.writer.clone().or_else(|| info.penciller.clone()).unwrap_or_default();
+                let spanish = info.language_iso.as_deref().is_some_and(|l| l.starts_with("es"));
+                (title, author, if spanish { "es" } else { "en" })
+            }
+            Err(e) => {
+                log::warn!("{}: {e}", path.display());
+                (named(), String::new(), "en")
+            }
+        },
+        Kind::Pdf | Kind::Audio => (named(), String::new(), "en"),
+    };
+    Book {
+        id,
+        key,
+        title,
+        author,
+        year: 0,
+        language,
+        progress: 0.0,
+        source: Source::Epub(path.to_path_buf()),
+    }
+}
+
+fn epub_metadata(path: &Path) -> (String, String, &'static str) {
+    match colophon_epub::Book::open(path) {
         Ok(book) => {
             let metadata = book.metadata();
             let title = metadata.title.clone().unwrap_or_default();
@@ -109,16 +174,6 @@ pub fn from_epub(id: usize, key: String, path: &Path) -> Book {
             let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             (name, String::new(), "en")
         }
-    };
-    Book {
-        id,
-        key,
-        title,
-        author,
-        year: 0,
-        language,
-        progress: 0.0,
-        source: Source::Epub(path.to_path_buf()),
     }
 }
 

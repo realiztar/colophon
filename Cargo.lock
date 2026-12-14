@@ -1366,6 +1366,7 @@ version = "0.1.0"
 dependencies = [
  "android_logger",
  "chrono",
+ "colophon-comic",
  "colophon-connect-api",
  "colophon-convert",
  "colophon-dict",
@@ -1578,6 +1579,7 @@ dependencies = [
  "anyrender",
  "anyrender_skia",
  "blitz-dom",
+ "colophon-comic",
  "colophon-epub",
  "colophon-layout",
  "colophon-theme",
