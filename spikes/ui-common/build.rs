@@ -11,11 +11,13 @@ use std::path::{Path, PathBuf};
 
 use android_build::{Dexer, JavaBuild};
 
-const JAVA_SOURCES: [&str; 3] = [
+const JAVA_SOURCES: [&str; 4] = [
     "java/dev/colophon/ColophonAndroid.java",
     // The media controls, and the service that keeps the book playing.
     "java/dev/colophon/MediaPlayback.java",
     "java/dev/colophon/PlaybackService.java",
+    // A book's videos, handed to the app that plays them.
+    "java/dev/colophon/MediaFiles.java",
 ];
 /// The app's minimum Android version (the manifests' minSdkVersion).
 const MIN_API: u32 = 28;

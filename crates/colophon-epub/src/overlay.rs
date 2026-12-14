@@ -1,10 +1,13 @@
 //! EPUB 3 Media Overlays: SMIL documents that pair a recorded narration with
 //! the text, clip by clip, for read-aloud with the text highlighted.
 
-use roxmltree::Node;
+use std::collections::HashMap;
+
+use roxmltree::{Document, Node, NodeId};
 
 use crate::book::{Book, decode_text, resolve_href};
-use crate::cfi::roxml;
+use crate::cfi::dom::{DomPoint, generate};
+use crate::cfi::{Cfi, CfiPath, roxml};
 
 /// One narrated piece of a content document.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,21 +39,111 @@ impl Book {
             }
         }
     }
+
+    /// Whether spine item `spine_index` has a media overlay, without reading it.
+    pub fn has_media_overlay(&self, spine_index: usize) -> bool {
+        self.spine()
+            .get(spine_index)
+            .and_then(|item| self.epub().manifest().by_id(&item.idref))
+            .is_some_and(|item| item.media_overlay().is_some())
+    }
+
+    /// Whether the book holds a file at `path` (absolute and decoded), without
+    /// reading it: the audio or video an element names, say.
+    pub fn has_resource(&self, path: &str) -> bool {
+        let encoded = path.replace('%', "%25").replace('#', "%23").replace('?', "%3F");
+        self.epub().contains_resource(encoded.as_str())
+    }
+
+    /// Where the text of the elements with these ids is in document
+    /// `spine_index`: from its first character to its last, as EPUB CFIs
+    /// inside the document (`epubcfi(/4/2/2[c01s0002]/1:0)`), the form the
+    /// reader's highlights keep. `None` for an id that is not there or has
+    /// no text. The document is read once for all of them.
+    pub fn fragment_ranges(&self, spine_index: usize, ids: &[String]) -> Vec<Option<(String, String)>> {
+        let Ok(source) = self.document(spine_index) else { return vec![None; ids.len()] };
+        let source = roxml::xml_compatible(&source);
+        let Ok(doc) = roxml::parse(&source) else { return vec![None; ids.len()] };
+        let by_id = elements_by_id(&doc);
+        ids.iter().map(|id| text_range(&doc, *by_id.get(id.as_str())?)).collect()
+    }
 }
 
-/// The clips of a SMIL document (at `smil_path`) that narrate `document_path`.
+/// Every element with an `id` (or `xml:id`), by it.
+fn elements_by_id<'a>(doc: &'a Document<'_>) -> HashMap<&'a str, NodeId> {
+    let mut found = HashMap::new();
+    for node in doc.descendants().filter(Node::is_element) {
+        let id =
+            node.attribute("id").or_else(|| node.attribute(("http://www.w3.org/XML/1998/namespace", "id")));
+        if let Some(id) = id {
+            found.entry(id).or_insert(node.id());
+        }
+    }
+    found
+}
+
+/// The CFIs of the first and last visible characters inside `element`.
+fn text_range(doc: &Document<'_>, element: NodeId) -> Option<(String, String)> {
+    let element = doc.get_node(element)?;
+    let texts: Vec<Node<'_, '_>> = element
+        .descendants()
+        .filter(|n| n.is_text() && n.text().is_some_and(|t| !t.trim().is_empty()))
+        .collect();
+    let (first, last) = (texts.first()?, texts.last()?);
+    let first_text = first.text().unwrap_or_default();
+    let last_text = last.text().unwrap_or_default();
+    let start = DomPoint::Text { node: first.id(), offset: first_text.len() - first_text.trim_start().len() };
+    let end = DomPoint::Text { node: last.id(), offset: last_text.trim_end().len() };
+    let cfi = |point| {
+        let (steps, offset) = generate(doc, point).ok()?;
+        Some(Cfi::position(CfiPath::new(vec![steps], offset)).to_string())
+    };
+    Some((cfi(start)?, cfi(end)?))
+}
+
+/// The namespace of `epub:textref`.
+const OPS_NS: &str = "http://www.idpf.org/2007/ops";
+
+/// The clips of a SMIL document (at `smil_path`) that narrate `document_path`,
+/// in reading order: the `par`s in the order they come, through nested `seq`s.
 fn parse_smil(source: &str, smil_path: &str, document_path: &str) -> Result<Vec<Clip>, roxmltree::Error> {
     let doc = roxml::parse(source)?;
-    Ok(doc
-        .descendants()
-        .filter(|n| n.is_element() && n.tag_name().name() == "par")
-        .filter_map(|par| clip(par, smil_path, document_path))
-        .collect())
+    let mut clips = Vec::new();
+    walk(doc.root_element(), smil_path, None, document_path, &mut clips);
+    Ok(clips)
 }
 
-fn clip(par: Node<'_, '_>, smil_path: &str, document_path: &str) -> Option<Clip> {
+/// The clips under `node`. `textref` is the document the nearest `seq` (or
+/// `body`) around names in `epub:textref`: a `text` that names only a
+/// fragment (`#p3`) is of that document.
+fn walk(
+    node: Node<'_, '_>,
+    smil_path: &str,
+    textref: Option<&str>,
+    document_path: &str,
+    clips: &mut Vec<Clip>,
+) {
+    for child in node.children().filter(Node::is_element) {
+        if child.tag_name().name() == "par" {
+            clips.extend(clip(child, smil_path, textref, document_path));
+            continue;
+        }
+        let own = child
+            .attribute((OPS_NS, "textref"))
+            .or_else(|| child.attributes().find(|a| a.name() == "textref").map(|a| a.value()))
+            .and_then(|href| resolve_href(smil_path, href))
+            .map(|(path, _)| path);
+        walk(child, smil_path, own.as_deref().or(textref), document_path, clips);
+    }
+}
+
+fn clip(par: Node<'_, '_>, smil_path: &str, textref: Option<&str>, document_path: &str) -> Option<Clip> {
     let child = |name: &str| par.children().find(|n| n.is_element() && n.tag_name().name() == name);
-    let (text_path, fragment) = resolve_href(smil_path, child("text")?.attribute("src")?)?;
+    let src = child("text")?.attribute("src")?.trim();
+    let (text_path, fragment) = match (src.strip_prefix('#'), textref) {
+        (Some(fragment), Some(textref)) => (textref.to_string(), Some(fragment.to_string())),
+        _ => resolve_href(smil_path, src)?,
+    };
     if text_path != document_path {
         return None;
     }
@@ -196,5 +289,61 @@ mod tests {
         assert_eq!(book.media_overlay(1), None);
         assert_eq!(book.media_overlay(9), None);
         assert!(book.features().has_media_overlays);
+        assert!(book.has_media_overlay(0) && !book.has_media_overlay(1) && !book.has_media_overlay(9));
+        assert!(book.has_resource("/OEBPS/Audio/c1.mp3") && !book.has_resource("/OEBPS/Audio/c2.mp3"));
+
+        let ids = ["t1", "t3", "missing"].map(String::from);
+        let ranges = book.fragment_ranges(0, &ids);
+        assert_eq!(ranges.len(), 3);
+        let (start, end) = ranges[0].clone().expect("t1 has text");
+        assert!(start.contains("[t1]") && start.ends_with(":0)"), "{start}");
+        assert!(end.contains("[t1]") && end.ends_with(":4)"), "{end}");
+        assert!(ranges[1].is_some());
+        assert_eq!(ranges[2], None);
+    }
+
+    #[test]
+    fn follows_textref_and_nested_seqs() {
+        let smil = r##"<smil xmlns="http://www.w3.org/ns/SMIL" xmlns:epub="http://www.idpf.org/2007/ops" version="3.0">
+  <body epub:textref="../Text/c1.xhtml">
+    <par><text src="#a"/><audio src="../Audio/one.ogg" clipBegin="0s" clipEnd="1s"/></par>
+    <seq epub:textref="../Text/c2.xhtml#part">
+      <par><text src="#b"/><audio src="../Audio/one.ogg" clipBegin="1s" clipEnd="2s"/></par>
+      <seq>
+        <par><text src="#c"/><audio src="../Audio/two.ogg" clipBegin="0s" clipEnd="2s"/></par>
+      </seq>
+      <par><text src="../Text/c1.xhtml#d"/><audio src="../Audio/one.ogg" clipBegin="2s"/></par>
+    </seq>
+    <par><text src="#e"/><audio src="../Audio/one.ogg" clipBegin="5s" clipEnd="6s"/></par>
+    <par><text src="#no-audio"/></par>
+  </body>
+</smil>"##;
+        let ids = |document: &str| -> Vec<String> {
+            parse_smil(smil, "/OEBPS/Overlays/c.smil", document)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.text_fragment)
+                .collect()
+        };
+        assert_eq!(ids("/OEBPS/Text/c1.xhtml"), ["a", "d", "e"]);
+        assert_eq!(ids("/OEBPS/Text/c2.xhtml"), ["b", "c"]);
+        let clips = parse_smil(smil, "/OEBPS/Overlays/c.smil", "/OEBPS/Text/c2.xhtml").unwrap();
+        assert_eq!(clips[1].audio_path, "/OEBPS/Audio/two.ogg");
+        assert_eq!((clips[1].begin, clips[1].end), (0.0, 2.0));
+    }
+
+    #[test]
+    fn fragment_ranges_skip_white_space_and_span_children() {
+        let source = xhtml(
+            "<p id=\"p\">\n  <span id=\"s1\">Call me</span> <em>Ishmael</em>.\n</p><img id=\"i\" src=\"x.png\"/>",
+        );
+        let doc = roxml::parse(&source).unwrap();
+        let by_id = elements_by_id(&doc);
+        let (start, end) = text_range(&doc, by_id["p"]).unwrap();
+        // The paragraph starts at "Call", in the span, and ends after the
+        // full stop, in the paragraph's last text.
+        assert_eq!(start, "epubcfi(/4/2[p]/2[s1]/1:0)");
+        assert_eq!(end, "epubcfi(/4/2[p]/5:1)");
+        assert_eq!(text_range(&doc, by_id["i"]), None);
     }
 }

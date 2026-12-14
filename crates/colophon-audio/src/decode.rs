@@ -79,6 +79,12 @@ impl Decoder {
         Decoder::new(Box::new(Cursor::new(bytes)), extension)
     }
 
+    /// Decodes a file held in memory and shared: a book's narration, read
+    /// from inside the book, opened again without a copy.
+    pub fn from_shared(bytes: std::sync::Arc<[u8]>, extension: Option<&str>) -> Result<Decoder, String> {
+        Decoder::new(Box::new(Cursor::new(bytes)), extension)
+    }
+
     fn new(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<Decoder, String> {
         let stream = MediaSourceStream::new(source, Default::default());
         let mut hint = Hint::new();

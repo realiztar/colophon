@@ -3,6 +3,10 @@
 //! turns and the next ones are read. Turning pages by hand while it reads
 //! goes on from the new page.
 //!
+//! A book with a narration of its own (EPUB 3 media overlays) offers it
+//! beside the voice: see `narration`, which this hands the controls to
+//! while the book's narration reads.
+//!
 //! The voice comes from one of three places, as the reader chooses in
 //! Settings: the device's own voices (speech-dispatcher on Linux, the
 //! Windows voices, Android's TextToSpeech), which is the default and sends
@@ -18,11 +22,12 @@ use colophon_audio::Speaker;
 use colophon_audio::speech::{
     self, CloudVoice, PcmSpeaker, Piper, SpeechBackend, SpeechEvent, SpeechSettings, Utterance, Voice,
 };
+use colophon_epub::cfi::Cfi;
 use colophon_spike_ui::pages::{Mark, Spoken};
 use colophon_spike_ui::worker::PageCommand;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::ui::{Aloud, App};
+use crate::ui::{Aloud, App, Marking};
 use crate::{marks, secrets, with_state};
 
 /// The id of the mark on the sentence being read, apart from the reader's
@@ -69,6 +74,9 @@ struct Listening {
     voices_asked: bool,
     /// The Piper voice: its .onnx file.
     piper: Option<PathBuf>,
+    /// Read from here (a CFI on the pages on screen): sentences before it
+    /// are left out.
+    from: Option<String>,
 }
 
 thread_local! {
@@ -83,9 +91,14 @@ fn tr(english: &str, spanish_text: &str) -> String {
     if spanish() { spanish_text } else { english }.to_string()
 }
 
+/// The pace chosen: 0.8 to 2.
+pub fn rate(app: &App) -> f32 {
+    RATES[app.global::<Aloud>().get_rate().clamp(0, RATES.len() as i32 - 1) as usize]
+}
+
 fn settings(app: &App) -> SpeechSettings {
     let aloud = app.global::<Aloud>();
-    let rate = RATES[aloud.get_rate().clamp(0, RATES.len() as i32 - 1) as usize];
+    let rate = rate(app);
     let pitch = PITCHES[aloud.get_pitch().clamp(0, PITCHES.len() as i32 - 1) as usize];
     let voice = if aloud.get_engine() == 0 { LISTENING.with(|l| l.borrow().voice.clone()) } else { None };
     SpeechSettings { rate, pitch, voice, ..SpeechSettings::default() }
@@ -181,11 +194,48 @@ fn piper_missing() -> String {
     )
 }
 
-/// Starts reading the pages on screen, finding a voice first.
+/// Reading aloud asked for: with a book that has its own narration, the
+/// reader chooses it or the voice; else the voice reads.
 fn start(app: &App) {
-    // One voice at a time: an audiobook playing waits.
-    crate::listening::pause();
     let aloud = app.global::<Aloud>();
+    if crate::narration::available() {
+        aloud.set_voice_label(voice_label(app).into());
+        aloud.set_choosing(!aloud.get_choosing());
+        return;
+    }
+    start_voice(app);
+}
+
+/// The voice from Settings, by name, for the choice.
+fn voice_label(app: &App) -> String {
+    match app.global::<Aloud>().get_engine() {
+        1 if PIPER_POSSIBLE => {
+            let name = LISTENING.with(|l| {
+                l.borrow()
+                    .piper
+                    .as_ref()
+                    .and_then(|m| m.file_stem())
+                    .map(|s| s.to_string_lossy().into_owned())
+            });
+            match name {
+                Some(name) => format!("Piper · {name}"),
+                None => "Piper".into(),
+            }
+        }
+        2 => tr("The online voice", "La voz en línea"),
+        _ => tr("The device's voice", "La voz del dispositivo"),
+    }
+}
+
+/// Starts reading the pages on screen, finding a voice first.
+fn start_voice(app: &App) {
+    // One voice at a time: an audiobook playing waits, and so do the
+    // book's narration and its sounds.
+    crate::listening::pause();
+    crate::media::stop();
+    crate::narration::stop(app);
+    let aloud = app.global::<Aloud>();
+    aloud.set_choosing(false);
     aloud.set_on(true);
     aloud.set_playing(true);
     let pages = with_state(|s| s.location.map(|l| (l.0, l.2))).flatten();
@@ -268,6 +318,12 @@ fn speak(app: &App, sentences: Vec<Spoken>) {
         app.invoke_turn_page(1);
         return;
     }
+    // Read from a sentence on: the ones before it go.
+    let from = LISTENING.with(|l| l.borrow_mut().from.take());
+    let sentences = match from {
+        Some(from) => after(sentences, &from),
+        None => sentences,
+    };
     let sample: String = sentences.iter().take(6).map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
     let lang = speech::detect_language(&sample);
     LISTENING.with(|l| {
@@ -344,9 +400,49 @@ fn heard(app: &App, event: SpeechEvent) {
     }
 }
 
+/// The sentences that end after `from` (a CFI in their document): the one
+/// it is in, and those after.
+fn after(sentences: Vec<Spoken>, from: &str) -> Vec<Spoken> {
+    let Ok(from) = from.parse::<Cfi>() else { return sentences };
+    let ends_after = |s: &Spoken| {
+        s.end
+            .parse::<Cfi>()
+            .map_or(true, |end| end.path.cmp_position(&from.path) == std::cmp::Ordering::Greater)
+    };
+    match sentences.iter().position(ends_after) {
+        Some(first) => sentences[first..].to_vec(),
+        None => sentences,
+    }
+}
+
+/// "Read aloud from here", on a selection: with the book's narration, from
+/// the clip there; with the voice, from the sentence.
+fn from_selection(app: &App) {
+    let Some(selected) = marks::selection() else { return };
+    app.global::<Marking>().invoke_clear();
+    let aloud = app.global::<Aloud>();
+    let narrate = if aloud.get_on() { aloud.get_narrating() } else { crate::narration::available() };
+    if narrate {
+        let point = selected.rects.first().map(|r| (r[0] + 0.004, r[1] + r[3] / 2.0));
+        crate::narration::start(app, point);
+        return;
+    }
+    LISTENING.with(|l| l.borrow_mut().from = Some(selected.start.clone()));
+    if aloud.get_on() && LISTENING.with(|l| l.borrow().speaker.is_some()) {
+        aloud.set_playing(true);
+        read_pages(app);
+    } else {
+        start_voice(app);
+    }
+}
+
 /// Pauses, or goes on.
 fn toggle(app: &App) {
     let aloud = app.global::<Aloud>();
+    if aloud.get_narrating() {
+        crate::narration::toggle(app);
+        return;
+    }
     let playing = !aloud.get_playing();
     aloud.set_playing(playing);
     let read = LISTENING.with(|l| {
@@ -370,7 +466,9 @@ fn toggle(app: &App) {
 
 /// Stops reading aloud.
 pub fn stop(app: &App) {
+    crate::narration::stop(app);
     let aloud = app.global::<Aloud>();
+    aloud.set_choosing(false);
     aloud.set_on(false);
     aloud.set_playing(false);
     LISTENING.with(|l| {
@@ -389,7 +487,13 @@ pub fn stop(app: &App) {
 /// New pages on screen: read from them, if reading aloud. The same pages
 /// painted again (with the mark moved) are not new.
 pub fn page_shown(app: &App, location: (usize, usize, usize, usize)) {
-    if !app.global::<Aloud>().get_on() {
+    crate::media::page_shown(app);
+    let aloud = app.global::<Aloud>();
+    if aloud.get_narrating() {
+        crate::narration::page_shown(app, location);
+        return;
+    }
+    if !aloud.get_on() {
         return;
     }
     let here = (location.0, location.2);
@@ -410,6 +514,36 @@ pub fn connect(app: &App) {
     aloud.on_start(move || {
         if let Some(app) = weak.upgrade() {
             start(&app);
+        }
+    });
+    let weak = app.as_weak();
+    aloud.on_speak(move || {
+        if let Some(app) = weak.upgrade() {
+            start_voice(&app);
+        }
+    });
+    let weak = app.as_weak();
+    aloud.on_narrate(move || {
+        if let Some(app) = weak.upgrade() {
+            crate::narration::start(&app, None);
+        }
+    });
+    let weak = app.as_weak();
+    aloud.on_previous(move || {
+        if let Some(app) = weak.upgrade() {
+            crate::narration::skip(&app, false);
+        }
+    });
+    let weak = app.as_weak();
+    aloud.on_next(move || {
+        if let Some(app) = weak.upgrade() {
+            crate::narration::skip(&app, true);
+        }
+    });
+    let weak = app.as_weak();
+    aloud.on_from_selection(move || {
+        if let Some(app) = weak.upgrade() {
+            from_selection(&app);
         }
     });
     let weak = app.as_weak();
@@ -493,6 +627,7 @@ pub fn connect(app: &App) {
                     speaker.set_settings(settings);
                 }
             });
+            crate::narration::set_rate(&app);
             crate::prefs::save(&app);
         }
     });
@@ -527,9 +662,10 @@ fn renew(app: &App) {
         // Its thread may be waiting on a voice: let it end on its own.
         std::thread::spawn(move || drop(old));
     }
-    if app.global::<Aloud>().get_on() {
+    let aloud = app.global::<Aloud>();
+    if aloud.get_on() && !aloud.get_narrating() {
         marks::speaking(None);
-        start(app);
+        start_voice(app);
     }
 }
 

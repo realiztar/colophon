@@ -13,12 +13,14 @@ mod compat;
 mod dom;
 pub mod hyphenate;
 mod math;
+mod media;
 mod net;
 pub mod paginate;
 mod selection;
 
 pub use chapter::{Chapter, Link, Timings};
 pub use dom::BlitzDom;
+pub use media::{MEDIA_CSS, MediaBox, MediaKind};
 pub use selection::{Highlight, PageBlock, PageRect, TextPos};
 
 /// Font context shared by every document of the app: system fonts are found

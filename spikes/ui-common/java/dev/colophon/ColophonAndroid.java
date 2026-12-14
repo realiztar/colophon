@@ -341,6 +341,49 @@ public final class ColophonAndroid implements Application.ActivityLifecycleCallb
         });
     }
 
+    // --- Media out -------------------------------------------------------------------------------
+
+    /**
+     * Opens a book's video (or other media) in the app the user picks: writes `bytes` to the cache's
+     * media folder as `name`, which MediaFiles serves to that app, read only. False when it could not
+     * be written or no app was asked.
+     */
+    public boolean openMedia(String name, String mimeType, byte[] bytes) {
+        File dir = new File(mActivity.getCacheDir(), MediaFiles.DIR);
+        File file = new File(dir, name);
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                return false;
+            }
+            if (file.length() != bytes.length) {
+                try (OutputStream out = new FileOutputStream(file)) {
+                    out.write(bytes);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "Could not write " + file, e);
+            return false;
+        }
+        Uri uri = new Uri.Builder()
+                .scheme(ContentResolver.SCHEME_CONTENT)
+                .authority(mActivity.getPackageName() + MediaFiles.AUTHORITY_SUFFIX)
+                .appendPath(name)
+                .build();
+        Intent view = new Intent(Intent.ACTION_VIEW);
+        view.setDataAndType(uri, mimeType.isEmpty() ? "video/*" : mimeType);
+        view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        final Intent chooser = Intent.createChooser(view, null);
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        mActivity.runOnUiThread(() -> {
+            try {
+                mActivity.startActivity(chooser);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Could not open " + uri, e);
+            }
+        });
+        return true;
+    }
+
     // --- Screen ----------------------------------------------------------------------------------
 
     /** The window's brightness, 0 to 1, or BRIGHTNESS_OVERRIDE_NONE (-1) to follow the system. */

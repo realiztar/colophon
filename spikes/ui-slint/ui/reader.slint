@@ -15,6 +15,7 @@ import {
 } from "reader-panels.slint";
 import { Marking, SelRect, MarkEntry, LookupEntry, SelectionLayer, MarkBar, NoteEditor, LookupSheet, Zoom, ImageViewer } from "marking.slint";
 import { Tools, Guide, Aloud } from "leaf.slint";
+import { MediaLayer, AloudChoice } from "narration.slint";
 
 export { ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom }
 
@@ -537,10 +538,11 @@ export component Reader inherits Rectangle {
         triggered => { self.running = false; }
     }
 
-    // The pointer at rest a few seconds: the tools go.
+    // The pointer at rest a few seconds: the tools go (not while the
+    // reader picks a voice: its card would move away under the pointer).
     Timer {
         interval: 500ms;
-        running: desk && chrome && panel == 0 && !note-shown;
+        running: desk && chrome && panel == 0 && !note-shown && !Aloud.choosing;
         triggered => {
             idle += over-tools ? 0 : 1;
             if idle >= 6 {
@@ -705,6 +707,13 @@ export component Reader inherits Rectangle {
             height: parent.height;
             source: curl;
             image-fit: fill;
+        }
+
+        // The book's audio and video, under the app's own players.
+        if !turning && !pulling-next && !pulling-back && !sliding && !flipping: MediaLayer {
+            x: give;
+            width: parent.width;
+            height: parent.height;
         }
 
         if !turning && !pulling-next && !pulling-back && (Marking.shown || selecting): SelectionLayer {
@@ -968,8 +977,9 @@ export component Reader inherits Rectangle {
     }
 
     // Reading aloud: pause, the pace, and stop; above the bottom card.
+    // With the book's narration, the sentence before and after too.
     if Aloud.on: Card {
-        width: 300px;
+        width: Aloud.narrating ? 396px : 300px;
         height: 52px;
         border-radius: 26px;
         x: bottom-card.x + (bottom-card.width - self.width) / 2;
@@ -982,14 +992,26 @@ export component Reader inherits Rectangle {
             padding: 4px;
             padding-left: 6px;
             spacing: 4px;
-            alignment: space-between;
+            // The words take the room left: the buttons stay put while
+            // they change.
+            alignment: stretch;
+            if Aloud.narrating: Tool {
+                icon: @image-url("icons/previous.svg");
+                label: @tr("Previous sentence");
+                clicked => { Aloud.previous(); }
+            }
             Tool {
                 icon: Aloud.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
                 label: Aloud.playing ? @tr("Pause") : @tr("Go on reading");
                 clicked => { Aloud.toggle(); }
             }
+            if Aloud.narrating: Tool {
+                icon: @image-url("icons/next.svg");
+                label: @tr("Next sentence");
+                clicked => { Aloud.next(); }
+            }
             Text {
-                text: Aloud.playing ? @tr("Reading aloud") : @tr("Paused");
+                text: !Aloud.playing ? @tr("Paused") : Aloud.narrating ? @tr("The book's narration") : @tr("Reading aloud");
                 color: Leaf.text-2;
                 font-size: 13px;
                 vertical-alignment: center;
@@ -1024,6 +1046,14 @@ export component Reader inherits Rectangle {
                 clicked => { Aloud.stop(); }
             }
         }
+    }
+
+    // The book has a narration of its own: it, or the voice from Settings.
+    if Aloud.choosing && !Aloud.on: AloudChoice {
+        x: clamp(bottom-card.x + (bottom-card.width - self.width) / 2, 8px, max(8px, root.width - self.width - 8px));
+        y: chrome-in > 0.01 && bottom-card.visible
+            ? bottom-card.y - self.height - 10px
+            : root.height - inset-bottom - 12px - self.height;
     }
 
     // The panels: a card at the side on wide windows, a sheet from below

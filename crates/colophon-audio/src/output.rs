@@ -34,12 +34,19 @@ pub trait AudioOutput: Send {
 }
 
 /// The output the player uses when the app gives none: cpal's default
-/// device with the `cpal` feature, else [`NullOutput`].
+/// device with the `cpal` feature, else [`NullOutput`]. `COLOPHON_AUDIO=null`
+/// asks for the [`NullOutput`] too: silence at a real device's pace, for
+/// machines whose device takes sound faster than it plays it (ALSA's null
+/// device, in test machines).
 pub fn default_output() -> Box<dyn AudioOutput> {
+    let null = || Box::new(NullOutput::new(OutputFormat { sample_rate: 48_000, channels: 2 }));
+    if std::env::var_os("COLOPHON_AUDIO").is_some_and(|v| v == "null") {
+        return null();
+    }
     #[cfg(feature = "cpal")]
     return Box::new(CpalOutput::new());
     #[cfg(not(feature = "cpal"))]
-    return Box::new(NullOutput::new(OutputFormat { sample_rate: 48_000, channels: 2 }));
+    return null();
 }
 
 /// Plays nothing, at the pace of a real device: for tests and machines

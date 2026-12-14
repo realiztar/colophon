@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use colophon_layout::Settings;
 
 use crate::pages::{
-    Amounts, BookPages, Contents, Hit, Mark, PageImage, Place, SearchOptions, Selected, Spoken, Tapped,
+    Amounts, BookPages, Contents, Hit, Mark, MediaCommand, PageImage, Place, SearchOptions, Selected, Spoken,
+    Tapped,
 };
 
 #[derive(Debug)]
@@ -70,6 +71,9 @@ pub enum PageCommand {
         y: f32,
         reply: Sender<Tapped>,
     },
+    /// Read-along and media: following a narration, the narrated text
+    /// under a finger, the audio and video on screen.
+    Media(MediaCommand),
     /// New typography or page size, keeping the position.
     Settings(Settings),
     Close,
@@ -220,6 +224,7 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                     | PageCommand::Tap { .. }
                     | PageCommand::Select { .. }
                     | PageCommand::Resource { .. }
+                    | PageCommand::Media(_)
             );
             match command {
                 PageCommand::Open { path, settings, at, spread } => match match &at {
@@ -311,6 +316,18 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                 PageCommand::Tap { x, y, reply } => {
                     let tapped = book.as_ref().map_or(Tapped::Nothing, |pages| pages.tap(x, y));
                     let _ = reply.send(tapped);
+                }
+                PageCommand::Media(command) => {
+                    if let Some(pages) = &mut book {
+                        match pages.media(command, &fonts) {
+                            Ok(Some(ahead)) => {
+                                paint = true;
+                                forward = Some(ahead);
+                            }
+                            Ok(None) => {}
+                            Err(e) => on_error(e.to_string()),
+                        }
+                    }
                 }
                 PageCommand::Settings(settings) => {
                     if let Some(pages) = &mut book

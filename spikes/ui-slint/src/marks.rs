@@ -294,6 +294,11 @@ fn selected_arrived(app: &App, selected: Option<Selected>) {
     });
 }
 
+/// The text selected on the pages, if any.
+pub fn selection() -> Option<Selected> {
+    MARKS.with(|m| m.borrow().selected.clone())
+}
+
 /// A tap found highlight `id` at `x`, `y` (fractions of the page image):
 /// the bar shows, to change it.
 /// Marks the sentence being read aloud on the pages, or none.
