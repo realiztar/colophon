@@ -1,0 +1,550 @@
+// Audiobooks: the cover, where the book is, and the controls of the
+// player. Rust plays the sound and moves the knob as it goes.
+
+import { Theme, Type } from "theme.slint";
+import { IconButton, Slider } from "widgets.slint";
+
+// A chapter of the list: its title, where it starts and how long it is.
+export struct AudioChapter {
+    title: string,
+    starts: string,
+    length: string,
+    current: bool,
+}
+
+// A bookmark: the time in the book and the chapter it falls in.
+export struct AudioMark {
+    time: string,
+    chapter: string,
+}
+
+export global Listening {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <string> author;
+    in property <string> narrator;
+    in property <image> cover;
+    // The cover's color, behind everything.
+    in property <color> tint: #2a2622;
+    in property <bool> playing;
+    // The chapter playing: its title and "Chapter 3 of 12".
+    in property <string> chapter;
+    in property <string> chapter-place;
+    // Seconds into the chapter, and its length.
+    in-out property <float> knob;
+    // The knob is held: the player leaves it alone.
+    in-out property <bool> held;
+    in property <float> length: 1;
+    in property <string> elapsed;
+    in property <string> remaining;
+    // "6 h 12 min left in the book".
+    in property <string> book-left;
+    // 0.75× to 3×, as an index into Rust's list.
+    in property <string> speed;
+    // What the sleep timer says: "" when off, "14 min", "End of chapter".
+    in property <string> sleep;
+    in property <[AudioChapter]> chapters;
+    in property <[AudioMark]> marks;
+    // 0 none, 1 chapters, 2 bookmarks, 3 the sleep timer.
+    in-out property <int> sheet;
+
+    callback close();
+    callback toggle();
+    callback skip(float);
+    callback previous();
+    callback next();
+    // Seconds into the chapter playing.
+    callback seek(float);
+    callback go-to-chapter(int);
+    callback faster();
+    // Minutes; -1 the end of the chapter, 0 off.
+    callback sleep-after(int);
+    callback add-mark();
+    callback go-to-mark(int);
+    callback remove-mark(int);
+}
+
+component Bar inherits Rectangle {
+    background: #1d1d1fe8;
+    border-radius: 22px;
+    border-width: 1px;
+    border-color: #ffffff14;
+    drop-shadow-color: #00000060;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+}
+
+component Label inherits Text {
+    color: #f2f0ec;
+    font-size: 14px;
+    vertical-alignment: center;
+}
+
+// A pill under the controls: the speed, the sleep timer.
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    height: 36px;
+    width: row.preferred-width;
+    border-radius: 18px;
+    background: active ? #f2f0ec26 : touch.has-hover ? #ffffff1a : #ffffff0f;
+    animate background { duration: Theme.reduce-motion ? 0ms : 120ms; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    row := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        if icon.width > 0: Image {
+            source: icon;
+            width: 18px;
+            colorize: #f2f0ec;
+            y: (parent.height - self.height) / 2;
+            height: 18px;
+        }
+        Label { text: root.text; font-size: 13px; font-weight: 600; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A round button of the transport: the big one plays and pauses.
+component Round inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> caption;
+    in property <bool> big;
+    callback clicked;
+    width: big ? 72px : 52px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: big ? (touch.pressed ? Theme.ribbon.darker(0.2) : touch.has-hover ? Theme.ribbon.brighter(0.1) : Theme.ribbon)
+        : touch.pressed ? #ffffff26 : touch.has-hover ? #ffffff14 : transparent;
+    animate background { duration: Theme.reduce-motion ? 0ms : 120ms; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Image {
+        source: icon;
+        width: big ? 30px : 26px;
+        height: self.width;
+        colorize: big ? #1d1b19 : #f2f0ec;
+    }
+    if caption != "": Text {
+        text: caption;
+        y: (parent.height - self.height) / 2 + 1px;
+        font-size: 8px;
+        font-weight: 700;
+        color: #f2f0ec;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AudioPlayer inherits Rectangle {
+    in property <length> inset-top;
+    in property <length> inset-bottom;
+    in property <bool> desk;
+
+    property <length> room-height: root.height - inset-top - inset-bottom;
+    property <bool> held: knob.dragging;
+    changed held => { Listening.held = held; }
+    property <length> cover-size: min(desk ? 320px : 280px, root.width - 64px, room-height * 0.36);
+
+    background: @linear-gradient(180deg, Listening.tint.darker(0.35) 0%, #0e0e0f 85%);
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Back {
+                if Listening.sheet != 0 {
+                    Listening.sheet = 0;
+                } else {
+                    Listening.close();
+                }
+                return accept;
+            }
+            if event.text == " " {
+                Listening.toggle();
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                Listening.skip(-30);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                Listening.skip(30);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        clicked => { Listening.sheet = 0; }
+    }
+
+    // Back, and the lists.
+    HorizontalLayout {
+        x: 12px;
+        y: inset-top + 10px;
+        width: root.width - 24px;
+        height: 56px;
+        padding-left: 4px;
+        padding-right: 8px;
+        spacing: 2px;
+        IconButton {
+            icon: @image-url("icons/back.svg");
+            label: @tr("Back");
+            tint: #f2f0ec;
+            clicked => { Listening.close(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        IconButton {
+            icon: @image-url("icons/contents.svg");
+            label: @tr("Chapters");
+            tint: #f2f0ec;
+            clicked => { Listening.sheet = Listening.sheet == 1 ? 0 : 1; }
+        }
+        IconButton {
+            icon: @image-url("icons/bookmark.svg");
+            label: @tr("Bookmarks");
+            tint: #f2f0ec;
+            clicked => { Listening.sheet = Listening.sheet == 2 ? 0 : 2; }
+        }
+    }
+
+    VerticalLayout {
+        x: (root.width - self.width) / 2;
+        y: inset-top + 66px;
+        width: min(root.width - 40px, 560px);
+        height: room-height - 76px;
+        alignment: center;
+        spacing: 10px;
+
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: cover-size;
+                height: cover-size;
+                border-radius: 14px;
+                background: #ffffff10;
+                drop-shadow-color: #00000080;
+                drop-shadow-blur: 30px;
+                drop-shadow-offset-y: 12px;
+                clip: true;
+                if Listening.cover.width > 0: Image {
+                    source: Listening.cover;
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: cover;
+                }
+                if Listening.cover.width == 0: Text {
+                    x: 20px;
+                    width: parent.width - 40px;
+                    text: Listening.title;
+                    font-family: Type.serif;
+                    font-size: 28px;
+                    color: #f2f0ecb0;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle { height: 8px; }
+        Label {
+            text: Listening.title;
+            font-family: Type.serif;
+            font-size: desk ? 30px : 24px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if Listening.author != "" || Listening.narrator != "": Label {
+            text: Listening.narrator == "" ? Listening.author
+                : Listening.author == "" ? @tr("Read by {}", Listening.narrator)
+                : Listening.author + " · " + @tr("Read by {}", Listening.narrator);
+            color: #f2f0ecb0;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 6px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Label {
+                horizontal-stretch: 1;
+                text: Listening.chapter;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.ribbon;
+                overflow: elide;
+            }
+            Label {
+                text: Listening.chapter-place;
+                font-size: 13px;
+                color: #f2f0ec80;
+            }
+        }
+        knob := Slider {
+            minimum: 0;
+            maximum: max(1, Listening.length);
+            step: 1;
+            value <=> Listening.knob;
+            label: @tr("Place in the chapter");
+            rest: #ffffff30;
+            fill: Theme.ribbon;
+            released(at) => { Listening.seek(at); }
+        }
+        HorizontalLayout {
+            Label { text: Listening.elapsed; font-size: 12px; color: #f2f0ec99; }
+            Label {
+                horizontal-stretch: 1;
+                text: Listening.book-left;
+                font-size: 12px;
+                color: #f2f0ec66;
+                horizontal-alignment: center;
+            }
+            Label { text: Listening.remaining; font-size: 12px; color: #f2f0ec99; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: desk ? 18px : 8px;
+            padding-top: 6px;
+            Round {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/previous.svg");
+                label: @tr("Previous chapter");
+                clicked => { Listening.previous(); }
+            }
+            Round {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/replay.svg");
+                caption: "30";
+                label: @tr("Back 30 seconds");
+                clicked => { Listening.skip(-30); }
+            }
+            Round {
+                big: true;
+                icon: Listening.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                label: Listening.playing ? @tr("Pause") : @tr("Play");
+                clicked => { Listening.toggle(); }
+            }
+            Round {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/forward.svg");
+                caption: "30";
+                label: @tr("Forward 30 seconds");
+                clicked => { Listening.skip(30); }
+            }
+            Round {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/next.svg");
+                label: @tr("Next chapter");
+                clicked => { Listening.next(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            padding-top: 8px;
+            Chip {
+                text: Listening.speed;
+                label: @tr("Speed");
+                clicked => { Listening.faster(); }
+            }
+            Chip {
+                icon: @image-url("icons/timer.svg");
+                text: Listening.sleep == "" ? @tr("Sleep timer") : Listening.sleep;
+                label: @tr("Sleep timer");
+                active: Listening.sleep != "";
+                clicked => { Listening.sheet = Listening.sheet == 3 ? 0 : 3; }
+            }
+        }
+    }
+
+    // The lists: chapters, bookmarks, the sleep timer.
+    property <length> sheet-width: desk ? min(400px, root.width * 0.42) : root.width;
+    property <length> sheet-height: desk ? room-height - 92px : min(root.height * 0.7, 540px);
+    property <length> sheet-x: desk ? root.width - sheet-width - 12px : 0;
+    property <length> sheet-y: desk ? inset-top + 78px : root.height - sheet-height;
+
+    if Listening.sheet == 1: Bar {
+        x: sheet-x;
+        y: sheet-y;
+        width: sheet-width;
+        height: sheet-height;
+        border-radius: desk ? 22px : 0;
+        TouchArea {}
+        Label {
+            x: 18px;
+            y: 12px;
+            height: 40px;
+            text: @tr("Chapters");
+            font-family: Type.serif;
+            font-size: 24px;
+        }
+        Flickable {
+            y: 60px;
+            height: parent.height - 60px;
+            content-height: chapter-list.preferred-height;
+            chapter-list := VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 12px;
+                for chapter[i] in Listening.chapters: Rectangle {
+                    height: 52px;
+                    border-radius: 12px;
+                    background: chapter.current ? #f2f0ec1f : row-touch.has-hover ? #ffffff10 : transparent;
+                    accessible-role: button;
+                    accessible-label: chapter.title;
+                    accessible-action-default => { Listening.go-to-chapter(i); }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        Label {
+                            horizontal-stretch: 1;
+                            text: chapter.title;
+                            font-weight: chapter.current ? 700 : 400;
+                            color: chapter.current ? Theme.ribbon : #f2f0ec;
+                            overflow: elide;
+                        }
+                        Label { text: chapter.length; font-size: 12px; color: #f2f0ec80; }
+                    }
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Listening.go-to-chapter(i); }
+                    }
+                }
+            }
+        }
+    }
+
+    if Listening.sheet == 2: Bar {
+        x: sheet-x;
+        y: sheet-y;
+        width: sheet-width;
+        height: sheet-height;
+        border-radius: desk ? 22px : 0;
+        TouchArea {}
+        HorizontalLayout {
+            x: 18px;
+            y: 12px;
+            width: parent.width - 30px;
+            height: 40px;
+            Label {
+                horizontal-stretch: 1;
+                text: @tr("Bookmarks");
+                font-family: Type.serif;
+                font-size: 24px;
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/plus.svg");
+                text: @tr("Add");
+                label: @tr("Add a bookmark here");
+                clicked => { Listening.add-mark(); }
+            }
+        }
+        if Listening.marks.length == 0: Label {
+            x: 18px;
+            y: 64px;
+            width: parent.width - 36px;
+            text: @tr("Add a bookmark to come back to a moment of the book.");
+            color: #f2f0ec99;
+            wrap: word-wrap;
+        }
+        Flickable {
+            y: 60px;
+            height: parent.height - 60px;
+            content-height: mark-list.preferred-height;
+            mark-list := VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 12px;
+                for mark[i] in Listening.marks: Rectangle {
+                    height: 56px;
+                    border-radius: 12px;
+                    background: mark-touch.has-hover ? #ffffff10 : transparent;
+                    accessible-role: button;
+                    accessible-label: mark.time + " " + mark.chapter;
+                    accessible-action-default => { Listening.go-to-mark(i); }
+                    mark-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Listening.go-to-mark(i); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 4px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Label { text: mark.time; font-weight: 600; }
+                            Label { text: mark.chapter; font-size: 12px; color: #f2f0ec99; overflow: elide; }
+                        }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/trash.svg");
+                            label: @tr("Remove the bookmark");
+                            tint: #f2f0ecb0;
+                            clicked => { Listening.remove-mark(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if Listening.sheet == 3: Bar {
+        x: sheet-x;
+        y: sheet-y;
+        width: sheet-width;
+        height: min(sheet-height, sleep-list.preferred-height + 70px);
+        border-radius: desk ? 22px : 0;
+        TouchArea {}
+        Label {
+            x: 18px;
+            y: 12px;
+            height: 40px;
+            text: @tr("Sleep timer");
+            font-family: Type.serif;
+            font-size: 24px;
+        }
+        sleep-list := VerticalLayout {
+            y: 60px;
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: 12px;
+            for choice in [
+                { minutes: 0, text: @tr("Off") },
+                { minutes: 15, text: @tr("{} minutes", 15) },
+                { minutes: 30, text: @tr("{} minutes", 30) },
+                { minutes: 45, text: @tr("{} minutes", 45) },
+                { minutes: 60, text: @tr("1 hour") },
+                { minutes: -1, text: @tr("End of the chapter") },
+            ]: Rectangle {
+                height: 48px;
+                border-radius: 12px;
+                background: choice-touch.has-hover ? #ffffff10 : transparent;
+                accessible-role: button;
+                accessible-label: choice.text;
+                accessible-action-default => { Listening.sleep-after(choice.minutes); Listening.sheet = 0; }
+                Label { x: 12px; text: choice.text; }
+                choice-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Listening.sleep-after(choice.minutes); Listening.sheet = 0; }
+                }
+            }
+        }
+    }
+}

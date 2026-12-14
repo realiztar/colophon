@@ -12,7 +12,17 @@ pub fn pdf_cover(path: &Path) -> Option<Pixels> {
     Some(Pixels { width: image.width(), height: image.height(), rgba: image.into_raw() })
 }
 
-/// The picture an audiobook carries.
-pub fn audio_cover(_path: &Path) -> Option<Pixels> {
-    None
+/// The picture an audiobook carries (or its folder's cover image).
+pub fn audio_cover(path: &Path) -> Option<Pixels> {
+    let cover = colophon_audio::audiobook::open(path).ok()?.cover?;
+    match image::load_from_memory(&cover.data) {
+        Ok(image) => {
+            let image = image.to_rgba8();
+            Some(Pixels { width: image.width(), height: image.height(), rgba: image.into_raw() })
+        }
+        Err(e) => {
+            log::warn!("{}: cover: {e}", path.display());
+            None
+        }
+    }
 }

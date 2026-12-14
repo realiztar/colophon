@@ -17,6 +17,7 @@ mod home;
 mod import;
 mod library;
 mod listen;
+mod listening;
 mod look;
 mod lookup;
 mod marks;
@@ -147,6 +148,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     home::load(&data);
     reading::load(&data);
     marks::load(&data);
+    listening::load(&data);
     look::load(&data);
     // The test library keeps the defaults, for measurements that compare.
     // The test library keeps Spanish, for measurements that compare.
@@ -263,6 +265,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     guide::connect(&app);
     pictures::connect(&app);
     listen::connect(&app);
+    listening::connect(&app);
     tools::connect(&app);
     lookup::load(&app, &data);
     lookup::connect(&app);
@@ -309,6 +312,8 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     }
 
     let result = app.run();
+    // An audiobook playing keeps its place.
+    listening::stop(&app);
     prefs::save(&app);
     STATE.with(|state| state.borrow_mut().take());
     result
@@ -863,6 +868,11 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     if matches!(kind, Some(Kind::Comic | Kind::Pdf)) {
         app.set_reading(false);
         pictures::open(app, index);
+        return;
+    }
+    // Audiobooks, in the player.
+    if kind == Some(Kind::Audio) {
+        listening::open(app, index);
         return;
     }
     let Some((path, title, key)) = with_state(|s| {

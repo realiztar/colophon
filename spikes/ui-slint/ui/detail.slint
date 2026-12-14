@@ -29,6 +29,8 @@ export global BookPage {
     in property <string> last-read;
     // The EPUB is still being read for the details.
     in property <bool> loading;
+    // An audiobook: it is listened to.
+    in property <bool> audio;
 }
 
 // A round button with an icon, and its name under it.
@@ -363,7 +365,9 @@ export component Detail inherits Rectangle {
                             alignment: start;
                             FilledButton {
                                 height: 46px;
-                                text: book.real ? (finished ? @tr("Read again") : started ? @tr("Continue reading") : @tr("Start reading")) : @tr("Only the corpus books open");
+                                text: !book.real ? @tr("Only the corpus books open")
+                                    : BookPage.audio ? (finished ? @tr("Listen again") : started ? @tr("Continue listening") : @tr("Start listening"))
+                                    : finished ? @tr("Read again") : started ? @tr("Continue reading") : @tr("Start reading");
                                 enabled: book.real;
                                 container: s.primary;
                                 content: s.on-primary;
@@ -400,7 +404,9 @@ export component Detail inherits Rectangle {
                 spacing: 14px;
                 FilledButton {
                     height: 46px;
-                    text: book.real ? (finished ? @tr("Read again") : started ? @tr("Continue reading") : @tr("Start reading")) : @tr("Only the corpus books open");
+                    text: !book.real ? @tr("Only the corpus books open")
+                                    : BookPage.audio ? (finished ? @tr("Listen again") : started ? @tr("Continue listening") : @tr("Start listening"))
+                                    : finished ? @tr("Read again") : started ? @tr("Continue reading") : @tr("Start reading");
                     enabled: book.real;
                     container: s.primary;
                     content: s.on-primary;

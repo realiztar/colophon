@@ -1652,3 +1652,57 @@ msgstr "En pausa"
 
 msgid "Reading pace"
 msgstr "Velocidad de lectura"
+
+msgid "Read by {}"
+msgstr "Narrado por {}"
+
+msgid "Place in the chapter"
+msgstr "Lugar en el capítulo"
+
+msgid "Previous chapter"
+msgstr "Capítulo anterior"
+
+msgid "Back 30 seconds"
+msgstr "Atrás 30 segundos"
+
+msgid "Play"
+msgstr "Reproducir"
+
+msgid "Forward 30 seconds"
+msgstr "Adelante 30 segundos"
+
+msgid "Next chapter"
+msgstr "Capítulo siguiente"
+
+msgid "Speed"
+msgstr "Velocidad"
+
+msgid "Sleep timer"
+msgstr "Temporizador"
+
+msgid "Add a bookmark here"
+msgstr "Agregar un marcador acá"
+
+msgid "Add a bookmark to come back to a moment of the book."
+msgstr "Agregá un marcador para volver a un momento del libro."
+
+msgid "Remove the bookmark"
+msgstr "Quitar el marcador"
+
+msgid "{} minutes"
+msgstr "{} minutos"
+
+msgid "1 hour"
+msgstr "1 hora"
+
+msgid "End of the chapter"
+msgstr "Fin del capítulo"
+
+msgid "Listen again"
+msgstr "Escuchar de nuevo"
+
+msgid "Continue listening"
+msgstr "Seguir escuchando"
+
+msgid "Start listening"
+msgstr "Empezar a escuchar"

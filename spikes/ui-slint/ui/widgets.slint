@@ -213,6 +213,8 @@ export component Slider inherits Rectangle {
     // While dragging, and once at the end.
     callback moved(float);
     callback released(float);
+    // Held: what moves the knob from outside waits.
+    out property <bool> dragging: touch.pressed;
 
     property <length> inset: 12px;
     property <float> ratio: (value - minimum) / (maximum - minimum);

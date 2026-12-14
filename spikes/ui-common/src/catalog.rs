@@ -40,7 +40,8 @@ pub enum Kind {
     /// A comic or manga: CBZ, CBR, CB7, CBT.
     Comic,
     Pdf,
-    /// An audiobook: M4B, MP3, M4A, OGG and the like.
+    /// An audiobook: M4B, MP3, M4A, OGG and the like, or a folder of them
+    /// as the library keeps it (`<key>.audiobook`).
     Audio,
 }
 
@@ -50,7 +51,9 @@ impl Kind {
         match extension.as_str() {
             "cbz" | "cbr" | "cb7" | "cbt" => Kind::Comic,
             "pdf" => Kind::Pdf,
-            "m4b" | "m4a" | "mp3" | "ogg" | "oga" | "opus" | "aac" | "flac" | "wav" => Kind::Audio,
+            "m4b" | "m4a" | "mp3" | "ogg" | "oga" | "opus" | "aac" | "flac" | "wav" | "audiobook" => {
+                Kind::Audio
+            }
             _ => Kind::Epub,
         }
     }
@@ -147,7 +150,16 @@ pub fn from_epub(id: usize, key: String, path: &Path) -> Book {
             }
             Err(_) => (named(), String::new(), "en"),
         },
-        Kind::Audio => (named(), String::new(), "en"),
+        Kind::Audio => match colophon_audio::audiobook::open(path) {
+            Ok(book) => {
+                let title = Some(book.title).filter(|t| !t.trim().is_empty()).unwrap_or_else(named);
+                (title, book.author.unwrap_or_default(), "en")
+            }
+            Err(e) => {
+                log::warn!("{}: {e}", path.display());
+                (named(), String::new(), "en")
+            }
+        },
     };
     Book {
         id,

@@ -36,6 +36,9 @@ struct Read {
     format: String,
     /// Pages of a comic or PDF, which have no letters to count.
     pages: usize,
+    /// An audiobook's length, in seconds, and who reads it.
+    seconds: f64,
+    narrator: String,
 }
 
 #[derive(Default)]
@@ -114,6 +117,11 @@ fn show(app: &App) {
     let (collections, notes) = curate::kept(&key);
     let page = app.global::<BookPage>();
     page.set_loading(read.is_none());
+    page.set_audio(
+        with_state(|s| s.books.get(id).map(|b| b.kind() == colophon_spike_ui::catalog::Kind::Audio))
+            .flatten()
+            .unwrap_or(false),
+    );
     page.set_favorite(notes.favorite);
     page.set_collections(strings(collections));
     page.set_tags(strings(notes.tags.clone()));
@@ -122,7 +130,12 @@ fn show(app: &App) {
     page.set_description(notes.description.clone().unwrap_or_else(|| read.description.clone()).into());
     page.set_series(notes.series.clone().unwrap_or_else(|| read.series.clone()).into());
     page.set_subjects(read.subjects.join(" · ").into());
-    page.set_time(time_text(read.letters, progress, spanish).into());
+    let time = if read.seconds > 0.0 {
+        listen_text(read.seconds, progress, spanish)
+    } else {
+        time_text(read.letters, progress, spanish)
+    };
+    page.set_time(time.into());
     let added = with_state(|s| s.library.as_ref().and_then(|l| l.added(&key))).flatten();
     page.set_facts(ModelRc::new(VecModel::from(facts(&read, added, spanish))));
 }
@@ -157,6 +170,14 @@ fn facts(read: &Read, added: Option<u64>, spanish: bool) -> Vec<Fact> {
         };
         fact(tr(spanish, "Extensión", "Length"), length);
     }
+    if read.seconds > 0.0 {
+        let length = duration(read.seconds);
+        fact(
+            tr(spanish, "Duración", "Length"),
+            tr(spanish, &format!("{length} de audio"), &format!("{length} to listen to")),
+        );
+    }
+    fact(tr(spanish, "Narración", "Narrator"), read.narrator.clone());
     if read.pages > 0 {
         fact(tr(spanish, "Páginas", "Pages"), read.pages.to_string());
     }
@@ -186,6 +207,20 @@ pub(crate) fn time_text(letters: u64, progress: f32, spanish: bool) -> String {
         (true, false) => format!("about {time} left"),
         (false, true) => format!("unas {time} de lectura"),
         (false, false) => format!("about {time} to read"),
+    }
+}
+
+/// "About 3 h 20 min left" of an audiobook `seconds` long.
+fn listen_text(seconds: f64, progress: f32, spanish: bool) -> String {
+    if progress >= 0.99 {
+        return String::new();
+    }
+    let time = duration(seconds * f64::from(1.0 - progress.clamp(0.0, 1.0)));
+    match (progress > 0.0, spanish) {
+        (true, true) => format!("quedan {time}"),
+        (true, false) => format!("{time} left"),
+        (false, true) => format!("{time} de audio"),
+        (false, false) => format!("{time} to listen to"),
     }
 }
 
@@ -251,7 +286,29 @@ fn read_book(path: &Path) -> Read {
             let pages = colophon_pdf::Pdf::open(path).map(|p| p.page_count()).unwrap_or(0);
             return Read { bytes, format, pages, ..Read::default() };
         }
-        Kind::Audio => return Read { bytes, format, ..Read::default() },
+        Kind::Audio => {
+            let Ok(book) = colophon_audio::audiobook::open(path) else {
+                return Read { bytes, format, ..Read::default() };
+            };
+            let bytes =
+                book.files.iter().filter_map(|f| std::fs::metadata(&f.path).ok()).map(|m| m.len()).sum();
+            let format = if path.is_dir() {
+                book.files
+                    .first()
+                    .and_then(|f| f.path.extension())
+                    .map_or("AUDIO".into(), |e| e.to_string_lossy().to_ascii_uppercase())
+            } else {
+                format
+            };
+            return Read {
+                bytes,
+                format,
+                chapters: book.chapters.len(),
+                seconds: book.duration,
+                narrator: book.narrator.unwrap_or_default(),
+                ..Read::default()
+            };
+        }
     }
     let Ok(book) = colophon_epub::Book::open(path) else {
         return Read { bytes, format, ..Read::default() };
@@ -288,7 +345,7 @@ fn read_book(path: &Path) -> Read {
         letters,
         bytes,
         format,
-        pages: 0,
+        ..Read::default()
     }
 }
 

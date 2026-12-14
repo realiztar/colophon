@@ -42,6 +42,20 @@ pub const BOOK_MIME_TYPES: &[&str] = &[
     "application/octet-stream",
 ];
 
+/// Audiobooks: the picker offers them, "Open with" does not (every song
+/// would offer Colophon).
+pub const AUDIO_MIME_TYPES: &[&str] = &[
+    "audio/mp4",
+    "audio/x-m4b",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/opus",
+    "audio/flac",
+    "audio/aac",
+    "audio/wav",
+    "audio/x-wav",
+];
+
 /// The file extensions of each kind of book; a copy whose name has none of
 /// them gets the first of its kind's.
 const EXTENSIONS: &[(&str, &[&str])] = &[
@@ -57,6 +71,15 @@ const EXTENSIONS: &[(&str, &[&str])] = &[
     ("application/vnd.comicbook+zip", &["cbz"]),
     ("application/x-cbz", &["cbz"]),
     ("application/pdf", &["pdf"]),
+    ("audio/mp4", &["m4b", "m4a"]),
+    ("audio/x-m4b", &["m4b"]),
+    ("audio/mpeg", &["mp3"]),
+    ("audio/ogg", &["ogg", "oga", "opus"]),
+    ("audio/opus", &["opus"]),
+    ("audio/flac", &["flac"]),
+    ("audio/aac", &["aac"]),
+    ("audio/wav", &["wav"]),
+    ("audio/x-wav", &["wav"]),
 ];
 
 /// The longest name a copy gets, in bytes: well under the 255 of Android's
@@ -257,8 +280,8 @@ mod platform {
     use jni::{Env, JavaVM, jni_sig, jni_str};
 
     use super::{
-        BOOK_MIME_TYPES, Orientation, Waiting, import_name, parse_voice_line, tts_error_message,
-        window_brightness,
+        AUDIO_MIME_TYPES, BOOK_MIME_TYPES, Orientation, Waiting, import_name, parse_voice_line,
+        tts_error_message, window_brightness,
     };
 
     /// The Java half, compiled by build.rs.
@@ -398,7 +421,8 @@ mod platform {
     pub fn pick_books(on_picked: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
         let request = PICKS.add(Box::new(on_picked));
         let started = with_helper("pick_books", |env, helper| {
-            let mime_types = string_array(env, BOOK_MIME_TYPES)?;
+            let all: Vec<&str> = BOOK_MIME_TYPES.iter().chain(AUDIO_MIME_TYPES).copied().collect();
+            let mime_types = string_array(env, &all)?;
             helper.pick_books(env, request, &mime_types)
         });
         if started.is_none() {
@@ -720,8 +744,11 @@ mod tests {
         for mime in BOOK_MIME_TYPES.iter().filter(|m| **m != "application/octet-stream") {
             assert!(extension_for(mime).is_some(), "{mime}");
         }
+        for mime in AUDIO_MIME_TYPES {
+            assert!(extension_for(mime).is_some(), "{mime}");
+        }
         for (mime, _) in EXTENSIONS {
-            assert!(BOOK_MIME_TYPES.contains(mime), "{mime}");
+            assert!(BOOK_MIME_TYPES.contains(mime) || AUDIO_MIME_TYPES.contains(mime), "{mime}");
         }
     }
 

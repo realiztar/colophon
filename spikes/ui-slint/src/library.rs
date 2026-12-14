@@ -46,7 +46,8 @@ struct Entry {
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub const BOOK_EXTENSIONS: &[&str] = &[
     "epub", "txt", "md", "markdown", "html", "htm", "xhtml", "fb2", "zip", "docx", "odt", "rtf", "mobi",
-    "prc", "azw", "azw3", "kf8", "pdb", "cbz", "cbr", "cb7", "cbt", "pdf",
+    "prc", "azw", "azw3", "kf8", "pdb", "cbz", "cbr", "cb7", "cbt", "pdf", "m4b", "m4a", "mp3", "ogg", "oga",
+    "opus", "aac", "flac", "wav",
 ];
 
 /// The kinds of file the library keeps as they came, by their extension.
@@ -84,13 +85,18 @@ impl Library {
         self.dir.join("library.tsv")
     }
 
-    /// The copy of the book with `key`: an EPUB, or a file kept as it came
-    /// (a comic, a PDF, an audiobook).
+    /// The copy of the book with `key`: an EPUB, a file kept as it came (a
+    /// comic, a PDF, an audiobook), or a folder of audio files
+    /// (`<key>.audiobook`).
     fn book_path(&self, key: &str) -> PathBuf {
         let books = self.dir.join("books");
         let epub = books.join(format!("{key}.epub"));
         if epub.is_file() {
             return epub;
+        }
+        let folder = books.join(format!("{key}.audiobook"));
+        if folder.is_dir() {
+            return folder;
         }
         KEPT.iter().map(|ext| books.join(format!("{key}.{ext}"))).find(|p| p.is_file()).unwrap_or(epub)
     }
@@ -100,7 +106,7 @@ impl Library {
     pub fn books(&self) -> Vec<Book> {
         self.entries()
             .into_iter()
-            .filter(|e| self.book_path(&e.key).is_file())
+            .filter(|e| self.book_path(&e.key).exists())
             .enumerate()
             .map(|(id, e)| self.book(id, e))
             .collect()
@@ -183,6 +189,10 @@ impl Library {
 
     fn import_one(&self, path: &Path, entries: &[Entry], id: usize) -> Imported {
         let failed = |why: String| Imported::Failed(path.to_path_buf(), why);
+        // Audiobooks are large: copied as they are, never read whole.
+        if path.is_dir() || Kind::of(path) == Kind::Audio {
+            return self.import_audio(path, entries, id);
+        }
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             Err(e) => return failed(e.to_string()),
@@ -239,6 +249,48 @@ impl Library {
             Err(e) => return failed(e.to_string()),
         }
         self.keep(path, &bytes, &key, "epub", id)
+    }
+
+    /// An audiobook: one file, or a folder of them (one level of folders
+    /// inside, such as "CD 1", "CD 2"), copied once it opens.
+    fn import_audio(&self, path: &Path, entries: &[Entry], id: usize) -> Imported {
+        let failed = |why: String| Imported::Failed(path.to_path_buf(), why);
+        let book = match colophon_audio::audiobook::open(path) {
+            Ok(book) => book,
+            Err(e) => return failed(e.to_string()),
+        };
+        let key = match audio_key(path, &book) {
+            Ok(key) => key,
+            Err(e) => return failed(e.to_string()),
+        };
+        if entries.iter().any(|e| e.key == key) && self.book_path(&key).exists() {
+            return Imported::AlreadyThere;
+        }
+        let books = self.dir.join("books");
+        let copied = if path.is_dir() {
+            let target = books.join(format!("{key}.audiobook"));
+            let partial = books.join(format!("{key}.audiobook-part"));
+            copy_files(path, &partial, &book.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>())
+                .and_then(|()| copy_cover(path, &partial))
+                .and_then(|()| fs::rename(&partial, &target))
+                .map(|()| target)
+        } else {
+            let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("m4b").to_ascii_lowercase();
+            let target = books.join(format!("{key}.{extension}"));
+            fs::create_dir_all(&books)
+                .and_then(|()| fs::copy(path, target.with_extension("part")))
+                .and_then(|_| fs::rename(target.with_extension("part"), &target))
+                .map(|()| target)
+        };
+        let target = match copied {
+            Ok(target) => target,
+            Err(e) => return failed(e.to_string()),
+        };
+        let mut book = catalog::from_epub(id, key, &target);
+        if book.title.trim().is_empty() || book.title == book.key {
+            book.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        }
+        Imported::Added(book, path.to_path_buf())
     }
 
     /// Copies `bytes`, which came from `path`, into the library as the book
@@ -301,7 +353,9 @@ impl Library {
     pub fn remove(&self, key: &str) -> io::Result<()> {
         let entries: Vec<Entry> = self.entries().into_iter().filter(|e| e.key != key).collect();
         self.write(&entries)?;
-        match fs::remove_file(self.book_path(key)) {
+        let path = self.book_path(key);
+        let removed = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+        match removed {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         }
@@ -313,26 +367,112 @@ fn results_added(results: &[Imported]) -> usize {
 }
 
 /// The files to import: each file named, and the books in each folder
-/// named (one level down too), sorted by name.
+/// named (one level down too), sorted by name. In a folder, plain text,
+/// Markdown and HTML files are notes more often than books: they come only
+/// when named. A folder of audio files is one audiobook; an M4B is a book
+/// of its own.
 fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
-    let is_epub = |p: &Path| {
+    use colophon_convert::Format;
+    let is_book = |p: &Path| {
         p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             e.eq_ignore_ascii_case("epub")
-                || colophon_convert::Format::from_extension(e).is_some()
+                || e.eq_ignore_ascii_case("m4b")
+                || Format::from_extension(e)
+                    .is_some_and(|f| !matches!(f, Format::Txt | Format::Markdown | Format::Html))
                 || matches!(Kind::of(p), Kind::Comic | Kind::Pdf)
         })
     };
+    let is_track = |p: &Path| Kind::of(p) == Kind::Audio && !is_book(p);
     let mut files = Vec::new();
     for path in paths {
-        if path.is_dir() {
-            let mut found: Vec<PathBuf> = walk(path, 2).into_iter().filter(|p| is_epub(p)).collect();
-            found.sort();
-            files.extend(found);
-        } else {
+        if !path.is_dir() {
             files.push(path.clone());
+            continue;
         }
+        let mut found = Vec::new();
+        // The folders that hold tracks, each an audiobook.
+        let mut folders: Vec<PathBuf> = Vec::new();
+        for file in walk(path, 2) {
+            if is_book(&file) {
+                found.push(file);
+            } else if is_track(&file)
+                && let Some(folder) = file.parent().map(Path::to_path_buf)
+                && !folders.contains(&folder)
+            {
+                folders.push(folder);
+            }
+        }
+        // Tracks in the folder named, or only in its parts ("CD 1",
+        // "Disc 2"): the folder is one book.
+        let parts = |f: &PathBuf| f.file_name().is_some_and(|n| is_part(&n.to_string_lossy()));
+        if folders.contains(path) || (!folders.is_empty() && folders.iter().all(parts)) {
+            found.push(path.clone());
+        } else {
+            found.extend(folders);
+        }
+        found.sort();
+        files.extend(found);
     }
     files
+}
+
+/// A folder that holds a part of an audiobook: "CD 1", "Disc 2", "Part 3".
+fn is_part(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let word = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ' || c == '_' || c == '-');
+    word.len() < name.len() && ["cd", "disc", "disk", "part", "parte", "disco"].contains(&word)
+}
+
+/// An audiobook's key: a hash of its files' names, sizes and first bytes,
+/// so importing it again finds it without reading it all.
+fn audio_key(path: &Path, book: &colophon_audio::Audiobook) -> io::Result<String> {
+    use std::io::Read;
+    let mut hash = Sha256::new();
+    for file in &book.files {
+        let relative = file.path.strip_prefix(path).unwrap_or(&file.path);
+        hash.update(relative.to_string_lossy().as_bytes());
+        hash.update(fs::metadata(&file.path)?.len().to_le_bytes());
+        let mut head = vec![0; 1 << 16];
+        let read = fs::File::open(&file.path)?.read(&mut head)?;
+        hash.update(&head[..read]);
+    }
+    Ok(hex(&hash.finalize()[..12]))
+}
+
+/// Copies an audiobook folder's `files` into `target`, keeping the folders
+/// inside it.
+fn copy_files(from: &Path, target: &Path, files: &[PathBuf]) -> io::Result<()> {
+    if target.exists() {
+        fs::remove_dir_all(target)?;
+    }
+    for file in files {
+        let relative = file.strip_prefix(from).map_err(|_| io::Error::other("a file outside the folder"))?;
+        let to = target.join(relative);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(file, to)?;
+    }
+    Ok(())
+}
+
+/// The folder's cover picture (cover.jpg, folder.png...), if it has one.
+fn copy_cover(from: &Path, target: &Path) -> io::Result<()> {
+    let Ok(read) = fs::read_dir(from) else { return Ok(()) };
+    for entry in read.flatten() {
+        let path = entry.path();
+        let image = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| ["jpg", "jpeg", "png", "webp"].iter().any(|x| x.eq_ignore_ascii_case(e)));
+        if image
+            && path.is_file()
+            && let Some(name) = path.file_name()
+        {
+            fs::copy(&path, target.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 fn walk(dir: &Path, depth: usize) -> Vec<PathBuf> {
@@ -362,6 +502,34 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_folders_are_books() {
+        let dir = std::env::temp_dir().join(format!("colophon-audio-folders-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let touch = |path: &str| {
+            let path = dir.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"").unwrap();
+        };
+        // A book in parts, two books side by side, and an M4B of its own.
+        touch("Parts/CD 1/01.mp3");
+        touch("Parts/CD 2/01.mp3");
+        touch("Shelf/Book A/01.mp3");
+        touch("Shelf/Book A/02.mp3");
+        touch("Shelf/Book B/01.ogg");
+        touch("Shelf/Whole.m4b");
+        assert_eq!(expand(&[dir.join("Parts")]), vec![dir.join("Parts")]);
+        assert_eq!(
+            expand(&[dir.join("Shelf")]),
+            vec![dir.join("Shelf/Book A"), dir.join("Shelf/Book B"), dir.join("Shelf/Whole.m4b")]
+        );
+        assert_eq!(expand(&[dir.join("Shelf/Book A")]), vec![dir.join("Shelf/Book A")]);
+        assert!(
+            is_part("CD 1") && is_part("Disc2") && is_part("Parte 3") && !is_part("Book 1") && !is_part("cd")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn corpus_book() -> Option<PathBuf> {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -412,14 +580,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("colophon-expand-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("inner")).unwrap();
-        for name in ["b.epub", "a.EPUB", "notes.txt", "inner/c.epub"] {
+        for name in ["b.epub", "a.EPUB", "notes.txt", "README.md", "inner/c.epub", "inner/d.fb2"] {
             fs::write(dir.join(name), b"").unwrap();
         }
         let names: Vec<String> = expand(std::slice::from_ref(&dir))
             .iter()
             .map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/"))
             .collect();
-        assert_eq!(names, ["a.EPUB", "b.epub", "inner/c.epub"]);
+        assert_eq!(names, ["a.EPUB", "b.epub", "inner/c.epub", "inner/d.fb2"]);
+        // Named, a text file comes.
+        assert_eq!(expand(&[dir.join("notes.txt")]), [dir.join("notes.txt")]);
         let _ = fs::remove_dir_all(&dir);
     }
 }
