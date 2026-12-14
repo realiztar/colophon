@@ -6,6 +6,7 @@ import { Theme, Type } from "theme.slint";
 import { IconButton, Segmented, Switch, Slider, FilledButton } from "widgets.slint";
 import { Tools } from "leaf.slint";
 import { Marking } from "marking.slint";
+import { Series } from "series.slint";
 
 // A page of the long strip: its picture once painted, and its height for
 // each unit of width.
@@ -946,6 +947,50 @@ export component Pictures inherits Rectangle {
     }
     if !Tools.android && Tools.brightness < 0.999: Rectangle {
         background: #000000.with-alpha((1 - Tools.brightness) * 0.85);
+    }
+
+    // The end of a comic of a series: the next issue, a tap away.
+    if Series.next-issue != "" && !Viewer.pdf && Viewer.count > 0 && Viewer.sheet == 0 && !Viewer.editing
+            && Viewer.index >= Viewer.count - (Viewer.layout == 1 ? 2 : 1): Bar {
+        x: root.width - self.width - 12px;
+        y: root.height - inset-bottom - self.height - (chrome ? 106px : 12px);
+        width: min(root.width - 24px, next-row.preferred-width);
+        height: 56px;
+        animate y { duration: Theme.reduce-motion ? 0ms : 200ms; }
+        accessible-role: button;
+        accessible-label: @tr("Next issue") + ": " + Series.next-issue;
+        accessible-action-default => { Series.open-next-issue(); }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Series.open-next-issue(); }
+        }
+        next-row := HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 14px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Label {
+                    text: @tr("Next issue");
+                    font-size: 12px;
+                    color: #f2f0ec99;
+                }
+                Label {
+                    text: Series.next-issue;
+                    font-size: 15px;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    width: 22px;
+                    height: 22px;
+                    source: @image-url("icons/next.svg");
+                    colorize: #f2f0ec;
+                }
+            }
+        }
     }
 
     // A highlight tapped: its color, its note, or removing it.

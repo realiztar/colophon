@@ -255,6 +255,7 @@ pub fn stopped(app: &App, book: usize, key: &str, progress: Option<f32>, persona
         model.set_row_data(book, item);
     }
     refresh(app);
+    crate::series::stopped(app, key);
 }
 
 /// How far the book with `key` is, and since when (0: before Connect).

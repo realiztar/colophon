@@ -15,6 +15,7 @@ import { NavItem, SideItem, Ribbon, RibbonLoader } from "widgets.slint";
 import { Home, HomePage, ShelfCard } from "home.slint";
 import { Intro } from "intro.slint";
 import { Library } from "library.slint";
+import { Series, SeriesCard } from "series.slint";
 import { Detail, BookPage, Fact } from "detail.slint";
 import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom } from "reader.slint";
 import { Finder, Tools, Guide, GuideEntry, Aloud } from "leaf.slint";
@@ -32,6 +33,7 @@ import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberR
 
 export { Organize, ShelfRow, TagRow, WorkRow }
 export { BookPage, Fact }
+export { Series, SeriesCard }
 export { Marking, SelRect, MarkEntry, LookupEntry, Finder, Tools, Guide, GuideEntry, Aloud, Zoom, Viewer, StripPage, PageHit, PageBox, PageMark, PageNote, Listening, AudioChapter, AudioMark }
 export { HomePage, ShelfCard }
 export { Theme, Leaf, Scheme, BookItem, LockedBook, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
@@ -481,6 +483,10 @@ export component App inherits Window {
         if place == tab && selected >= 0 && !detail-in-pane {
             close-detail();
         }
+        // The library again, from a series' page.
+        if place == 0 && tab == 0 && Series.open {
+            Series.close();
+        }
         tab = place;
     }
 
@@ -616,6 +622,8 @@ export component App inherits Window {
             // Settings went back within itself.
         } else if tab == 3 && shelf-hero-open {
             shelf-close();
+        } else if tab == 0 && Series.open {
+            Series.close();
         } else if tab != 4 {
             tab = 4;
         } else {

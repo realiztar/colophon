@@ -28,6 +28,7 @@ mod pictures;
 mod prefs;
 mod reading;
 mod secrets;
+mod series;
 mod tools;
 
 pub use library::data_dir;
@@ -170,6 +171,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
         }
     }
     curate::load(&data, &mut books);
+    series::load(&data);
     let model = Rc::new(VecModel::from(books.iter().map(book_item).collect::<Vec<_>>()));
     app.set_books(ModelRc::from(model.clone()));
     app.set_test_library(library.is_none());
@@ -273,7 +275,9 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     assistant::connect(&app);
     discover::connect(&app, launch.cache.join("discover"));
     curate::connect(&app, launch.cache.join("discover"));
+    series::connect(&app);
     curate::refresh(&app);
+    series::scan(&app);
     connect::connect(&app, &data, launch.cache.join("connect"), !app.get_test_library());
     import::connect(&app);
     if !launch.open.is_empty() {
@@ -788,6 +792,7 @@ pub(crate) fn remove_book(app: &App, index: usize) {
 pub(crate) fn library_changed(app: &App) {
     app.set_library_empty(with_state(|s| s.books.is_empty()).unwrap_or(true));
     curate::refresh(app);
+    series::scan(app);
     refresh_texts(app);
     show_covers(app);
     discover::library_changed(app);
@@ -868,6 +873,7 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     let kind = with_state(|s| s.books.get(index).map(Book::kind)).flatten();
     if matches!(kind, Some(Kind::Comic | Kind::Pdf | Kind::Djvu)) {
         app.set_reading(false);
+        series::opened(app, index);
         pictures::open(app, index);
         return;
     }

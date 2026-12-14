@@ -108,9 +108,17 @@ impl Info {
         Some(info)
     }
 
+    /// What a file name (without its extension) says: series, volume,
+    /// number and year.
+    pub fn from_name(stem: &str) -> Info {
+        let mut info = Info::default();
+        info.complete_from_name(stem);
+        info
+    }
+
     /// Fills series, volume, number and year from the file name when
     /// ComicInfo did not give them.
-    pub(crate) fn complete_from_name(&mut self, stem: &str) {
+    pub fn complete_from_name(&mut self, stem: &str) {
         let parts = parse_name(stem);
         if self.series.is_none() {
             self.series = parts.series;

@@ -390,7 +390,13 @@ pub fn refresh(app: &App) {
                     return true;
                 }
                 let notes = c.shelves.notes(&b.key);
-                let mut text = format!("{} {} {}", b.title, b.author, notes.series.unwrap_or_default());
+                let mut text = format!(
+                    "{} {} {} {}",
+                    b.title,
+                    b.author,
+                    notes.series.unwrap_or_default(),
+                    crate::series::name_of(&b.key).unwrap_or_default()
+                );
                 for tag in &notes.tags {
                     text.push(' ');
                     text.push_str(tag);
@@ -451,8 +457,12 @@ pub fn refresh(app: &App) {
     );
     o.set_collections(ModelRc::new(VecModel::from(shelves)));
     o.set_tags(ModelRc::new(VecModel::from(tags)));
-    with_state(|s| s.covers.set_order(&shown));
-    o.set_shown(ModelRc::new(VecModel::from(shown.into_iter().map(|id| id as i32).collect::<Vec<_>>())));
+    // The comics of a series show as one card.
+    let (entries, covers) = crate::series::group(app, &shown);
+    with_state(|s| s.covers.set_order(&covers));
+    o.set_shown(ModelRc::new(VecModel::from(entries)));
+    // A series' page open shows its own covers.
+    crate::series::refresh_page(app);
     crate::show_covers(app);
 }
 
