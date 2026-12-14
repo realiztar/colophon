@@ -32,6 +32,9 @@ pub struct Look {
     /// The family of a font the reader brought, read in when `font` is 3.
     #[serde(default)]
     pub own_font: String,
+    /// Continuous scrolling instead of pages.
+    #[serde(default)]
+    pub scroll: bool,
 }
 
 impl Look {
@@ -50,6 +53,7 @@ impl Look {
             letters: tools.get_letters(),
             words: tools.get_words(),
             own_font: app.global::<Fonts>().get_chosen().to_string(),
+            scroll: app.get_reading_scroll(),
         }
     }
 
@@ -69,6 +73,7 @@ impl Look {
         tools.set_paragraph(self.paragraph.clamp(0, 3));
         tools.set_letters(self.letters.clamp(0, 2));
         tools.set_words(self.words.clamp(0, 2));
+        app.set_reading_scroll(self.scroll);
     }
 }
 

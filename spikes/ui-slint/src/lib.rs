@@ -68,7 +68,7 @@ use slint::{
     ComponentHandle, Image, Model, ModelRc, RenderingState, Rgba8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use ui::{App, BookItem, Leaf, ResultLine, SettingsSearch, Swatch, Theme, Tools};
+use ui::{Aloud, App, BookItem, Leaf, ResultLine, SettingsSearch, Swatch, Theme, Tools};
 
 /// What the platform hands the app at start.
 #[derive(Debug)]
@@ -112,6 +112,11 @@ struct State {
     location: Option<(usize, usize, usize, usize)>,
     /// Pages on screen: 2 in a spread.
     shown: usize,
+    /// The page on screen is a fixed-layout one: its location counts documents.
+    fixed_page: bool,
+    /// The reader was told the open book's vertical text is shown
+    /// horizontally.
+    told_horizontal: bool,
     /// Pages painted since the measurements asked for them.
     pages_painted: usize,
     measuring: bool,
@@ -121,6 +126,23 @@ struct State {
     /// A turn shown from a page painted ahead, before the worker confirms
     /// it: true forward.
     echo: Option<bool>,
+    /// The page on screen, as painted: scrolling, it moves to the band
+    /// before or after the one at the top as the reader scrolls.
+    page_buffer: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    /// Scrolling: the band at the top of the view, and the bands painted
+    /// ahead (as `ahead`), each as (document, page).
+    band: Option<(usize, usize)>,
+    ahead_bands: [Option<(usize, usize)>; 2],
+    /// Where the bands beside each of those start, up and down from it.
+    steps: Option<(f32, f32)>,
+    ahead_steps: [Option<(f32, f32)>; 2],
+    /// Turns sent to the page worker: until its pages say it received as
+    /// many, it has some to catch up with.
+    turns_sent: u64,
+    /// Scrolling: how far down the band at the top the worker has the
+    /// view, as last told or sent; a band painted again for it (a mark
+    /// moved) leaves the view where the reader took it since.
+    rest: Option<f32>,
 }
 
 thread_local! {
@@ -260,10 +282,19 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
             reading: None,
             location: None,
             shown: 1,
+            fixed_page: false,
+            told_horizontal: false,
             pages_painted: 0,
             measuring: false,
             ahead: [None, None],
             echo: None,
+            page_buffer: None,
+            band: None,
+            ahead_bands: [None, None],
+            steps: None,
+            ahead_steps: [None, None],
+            turns_sent: 0,
+            rest: None,
         });
     });
     apply_system_colors(&app, launch.colors);
@@ -396,6 +427,9 @@ fn connect(app: &App) {
             reading::closed();
             s.ahead = [None, None];
             s.echo = None;
+            s.page_buffer = None;
+            s.band = None;
+            s.rest = None;
             s.reading.take().and_then(|i| Some((i, s.books.get(i)?.key.clone())))
         })
         .flatten();
@@ -442,11 +476,59 @@ fn connect(app: &App) {
     });
 
     let weak = app.as_weak();
+    app.on_reader_scrolled(move |step| {
+        let Some(app) = weak.upgrade() else { return };
+        scrolled(&app, step > 0);
+    });
+
+    let weak = app.as_weak();
+    app.on_reader_scroll_settled(move |offset| {
+        let (reply, answer) = std::sync::mpsc::channel();
+        with_state(|s| {
+            s.rest = Some(offset);
+            s.pages.send(PageCommand::Offset { offset, reply });
+        });
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            if let Ok((Some(place), marked)) = answer.recv() {
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    home::placed(place.clone());
+                    reading::placed(&app, place, marked);
+                });
+            }
+        });
+    });
+
+    let weak = app.as_weak();
     app.on_turn_page(move |step| {
+        // A scrolling book moves a screen instead; read aloud, on to the
+        // text below the part read.
+        if let Some(app) = weak.upgrade()
+            && app.get_reader_scrolling()
+        {
+            if step <= 0 || !app.global::<Aloud>().get_playing() {
+                app.invoke_scroll_screen(step);
+            } else if app.get_has_next_page() {
+                app.invoke_read_on();
+            } else {
+                // The band below is not painted yet: the worker shows it,
+                // from where this one ends, when it is.
+                let whole = app.get_page_height();
+                with_state(|s| {
+                    let Some((_, after)) = s.steps.filter(|(_, after)| *after > 0.0) else { return };
+                    s.pages.send(PageCommand::Turn(true));
+                    s.turns_sent += 1;
+                    let (reply, _) = std::sync::mpsc::channel();
+                    s.pages.send(PageCommand::Offset { offset: (whole - after).max(0.0), reply });
+                });
+            }
+            return;
+        }
         let forward = step > 0;
         let shown = with_state(|s| {
             s.reading?;
             s.pages.send(PageCommand::Turn(forward));
+            s.turns_sent += 1;
             // The page is painted already: it shows now, and the worker's
             // answer only confirms it.
             let page = s.ahead[usize::from(!forward)].take()?;
@@ -548,8 +630,9 @@ fn select_language(lang: Lang) {
 
 /// Texts made in Rust, in the current language.
 fn refresh_texts(app: &App) {
-    let Some((lang, ready, count, location, shown, lines)) = with_state(|s| {
-        (s.lang, s.thumbnails_ready, s.books.len(), s.location, s.shown, s.report.lines(s.lang.is_spanish()))
+    let Some((lang, ready, count, location, shown, fixed_page, lines)) = with_state(|s| {
+        let lines = s.report.lines(s.lang.is_spanish());
+        (s.lang, s.thumbnails_ready, s.books.len(), s.location, s.shown, s.fixed_page, lines)
     }) else {
         return;
     };
@@ -558,7 +641,7 @@ fn refresh_texts(app: &App) {
         if ready { texts.books(count) } else { texts.preparing_covers.to_string() }.into(),
     );
     if let Some(location) = location {
-        app.set_reader_location(location_text(lang, location, shown).into());
+        app.set_reader_location(location_text(lang, location, shown, fixed_page).into());
     }
     if app.get_results().row_count() > 0 {
         show_results(app, lines);
@@ -568,8 +651,22 @@ fn refresh_texts(app: &App) {
     home::refresh(app);
 }
 
-/// "Page 3 of 12 in this part", or "Pages 3–4 of 12…" in a spread.
-fn location_text(lang: Lang, (_, _, page, pages): (usize, usize, usize, usize), shown: usize) -> String {
+/// "Page 3 of 12 in this part", or "Pages 3–4 of 12…" in a spread. In a
+/// fixed-layout book, where each document is a page, "Page 3 of 40".
+fn location_text(
+    lang: Lang,
+    (document, documents, page, pages): (usize, usize, usize, usize),
+    shown: usize,
+    fixed: bool,
+) -> String {
+    if fixed {
+        return match (lang.is_spanish(), shown > 1) {
+            (true, true) => format!("Págs. {document}–{} de {documents}", document + 1),
+            (true, false) => format!("Pág. {document} de {documents}"),
+            (false, true) => format!("Pages {document}–{} of {documents}", document + 1),
+            (false, false) => format!("Page {document} of {documents}"),
+        };
+    }
     match (lang.is_spanish(), shown > 1) {
         (true, true) => format!("Págs. {page}–{} de {pages} en esta parte", page + 1),
         (true, false) => format!("Pág. {page} de {pages} en esta parte"),
@@ -914,6 +1011,9 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     app.set_reader_title(title.into());
     app.set_reader_location("".into());
     app.set_reader_progress(0.0);
+    app.set_reader_rtl(false);
+    app.set_reader_fixed(false);
+    app.set_reader_fixed_spreads(0);
     // The book's own look, if it has one, before the first layout.
     look::opened(app, &key);
     tools::opened(app);
@@ -924,9 +1024,15 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     // place.
     let at = if group.is_some() { None } else { home::place(&key) };
     let spread = app.get_reader_spread();
+    app.set_reader_scrolling(false);
     with_state(|s| {
         s.reading = Some(index);
         s.location = None;
+        s.told_horizontal = false;
+        s.band = None;
+        s.ahead_bands = [None, None];
+        s.page_buffer = None;
+        s.rest = None;
         // Without a saved place, the saved share of the book will do.
         let progress = match group {
             Some(progress) => Some(progress).filter(|p| *p > 0.0),
@@ -1005,6 +1111,7 @@ pub(crate) fn reading_settings(app: &App) -> colophon_spike_ui::Settings {
         [None, Some(0.0), Some(0.5), Some(1.0)][tools.get_paragraph().clamp(0, 3) as usize];
     settings.letter_spacing = [0.0, 0.03, 0.06][tools.get_letters().clamp(0, 2) as usize];
     settings.word_spacing = [0.0, 0.1, 0.25][tools.get_words().clamp(0, 2) as usize];
+    settings.scroll = app.get_reading_scroll();
     settings
 }
 
@@ -1039,7 +1146,13 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     if let Some(forward) = event.ahead {
         let Some(ahead) = with_state(|s| {
             s.reading?;
+            // Scrolling, only a band beside the one at the top of the view.
+            if event.scroll.is_some() && (event.turns != s.turns_sent || s.band != Some(event.view)) {
+                return None;
+            }
             s.ahead[usize::from(!forward)] = Some(buffer);
+            s.ahead_bands[usize::from(!forward)] = Some(event.band);
+            s.ahead_steps[usize::from(!forward)] = event.steps;
             Some(s.ahead.clone())
         })
         .flatten() else {
@@ -1049,29 +1162,79 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
         return;
     }
     // A page for a book closed since is of no use.
-    let Some((lang, reading, echo)) = with_state(|s| {
+    let Some((lang, reading, echo, tell_horizontal, kept, repainted)) = with_state(|s| {
         s.location = Some(event.location);
         s.shown = event.shown;
+        s.fixed_page = event.fixed_page;
+        let tell_horizontal = event.horizontal && !s.told_horizontal;
+        s.told_horizontal |= event.horizontal;
         s.pages_painted += 1;
         if s.measuring {
             s.report.page_latency.push(ms(event.latency));
         }
-        // What was painted ahead was for the page before.
-        s.ahead = [None, None];
-        (s.lang, s.reading.is_some(), s.echo.take())
+        // Scrolling, the view moves on before the worker: the band it sends
+        // for a turn shows already, and while it has turns to catch up
+        // with, its band is behind the view.
+        let kept = event.scroll.is_some()
+            && (event.turns < s.turns_sent || (event.forward.is_some() && s.band == Some(event.band)));
+        // The band at the top painted again, where the worker had it: the
+        // new picture, and the view stays.
+        let repainted = !kept
+            && event.scroll.is_some()
+            && event.forward.is_none()
+            && event.turns == s.turns_sent
+            && s.band == Some(event.band)
+            && event.scroll == s.rest;
+        if repainted {
+            s.page_buffer = Some(buffer.clone());
+        } else if !kept {
+            // What was painted ahead was for the page before.
+            s.ahead = [None, None];
+            s.ahead_bands = [None, None];
+            s.ahead_steps = [None, None];
+            s.band = Some(event.band);
+            s.steps = event.steps;
+            s.page_buffer = Some(buffer.clone());
+            s.rest = event.scroll;
+        }
+        (s.lang, s.reading.is_some(), s.echo.take(), tell_horizontal, kept, repainted)
     }) else {
         return;
     };
     if !reading {
         return;
     }
-    show_ahead(app, [None, None]);
+    if tell_horizontal {
+        notify(
+            app,
+            match lang.is_spanish() {
+                true => "Este libro está escrito en vertical. Por ahora, Colophon lo muestra en horizontal.",
+                false => "This book is written vertically. Colophon shows it horizontally for now.",
+            }
+            .to_string(),
+        );
+    }
+    if !kept && !repainted {
+        show_ahead(app, [None, None]);
+    }
     home::turned(event.place.clone());
     reading::page_arrived(app, &event);
     marks::page_changed(app);
     listen::page_shown(app, event.location);
     let image = Image::from_rgba8_premultiplied(buffer.clone());
-    if event.forward.is_some() && event.forward == echo {
+    app.set_reader_scrolling(event.scroll.is_some());
+    if let Some(offset) = event.scroll {
+        // A band of the column: at the top of the view, scrolled as the
+        // worker says (to the start of a part, a bookmark, a match).
+        app.set_reader_pixel_ratio(app.window().scale_factor());
+        if repainted {
+            app.set_page(image);
+        } else if !kept {
+            app.set_page(image);
+            show_steps(app, event.steps);
+            app.set_reader_scroll_y(-offset);
+        }
+    } else if event.forward.is_some() && event.forward == echo {
         // The turn showed this page already: no second turn. (Several
         // quick turns paint only the last page, which then just shows.)
         app.set_page(image);
@@ -1085,8 +1248,51 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
         }
     }
     app.set_reader_title(connect::reader_title(event.title).into());
-    app.set_reader_location(location_text(lang, event.location, event.shown).into());
+    app.set_reader_fixed(event.fixed.is_some());
+    app.set_reader_fixed_spreads(match event.fixed {
+        Some(colophon_epub::rendition::Spreads::Both) => 2,
+        Some(colophon_epub::rendition::Spreads::Landscape) => 1,
+        _ => 0,
+    });
+    app.set_reader_location(location_text(lang, event.location, event.shown, event.fixed_page).into());
     app.set_reader_progress(event.progress);
+    app.set_reader_rtl(event.rtl);
+}
+
+/// Scrolling, the band at the top of the view left it (`forward`), or the
+/// one before came down to it: the images move along at once, and the page
+/// worker follows.
+fn scrolled(app: &App, forward: bool) {
+    let moved = with_state(|s| {
+        s.reading?;
+        let side = usize::from(!forward);
+        let incoming = s.ahead[side].take()?;
+        let band = s.ahead_bands[side].take();
+        // The band that was at the top is beside the new one, on the
+        // other side.
+        s.ahead[1 - side] = s.page_buffer.replace(incoming.clone());
+        s.ahead_bands[1 - side] = std::mem::replace(&mut s.band, band);
+        let steps = s.ahead_steps[side].take();
+        s.ahead_steps[1 - side] = std::mem::replace(&mut s.steps, steps);
+        s.turns_sent += 1;
+        s.pages.send(PageCommand::Turn(forward));
+        // A turn takes the worker to the top of the band.
+        s.rest = Some(0.0);
+        Some((incoming, s.ahead.clone(), steps))
+    })
+    .flatten();
+    let Some((page, ahead, steps)) = moved else { return };
+    app.set_page(Image::from_rgba8_premultiplied(page));
+    show_steps(app, steps);
+    show_ahead(app, ahead);
+}
+
+/// Scrolling: where the bands beside the one at the top of the view start.
+fn show_steps(app: &App, steps: Option<(f32, f32)>) {
+    let whole = app.get_page_height();
+    let (before, after) = steps.unwrap_or((whole, whole));
+    app.set_reader_previous_at(before);
+    app.set_reader_next_at(after);
 }
 
 /// The pages painted ahead, for the reader to drag in: forward, then back.

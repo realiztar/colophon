@@ -68,6 +68,8 @@ pub fn page_arrived(app: &App, page: &SharedPixelBuffer<Rgba8Pixel>, forward: Op
     let wanted = forward.is_some()
         && app.get_page_turn() == PAGE_TURN_CURL
         && !app.get_reader_spread()
+        // The curl lifts the right edge: a right-to-left book slides instead.
+        && !app.get_reader_rtl()
         && !app.global::<Theme>().get_reduce_motion();
     let started = CURL.with(|c| {
         let mut c = c.borrow_mut();

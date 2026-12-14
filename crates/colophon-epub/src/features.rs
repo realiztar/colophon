@@ -7,8 +7,8 @@
 
 use crate::book::{Book, decode_text, non_empty};
 use crate::lang::primary_subtag;
+use crate::rendition::apple_fixed_layout;
 
-const APPLE_DISPLAY_OPTIONS: &str = "/META-INF/com.apple.ibooks.display-options.xml";
 const FONT_EXTENSIONS: &[&str] = &["ttf", "otf", "woff", "woff2"];
 
 /// What a book uses.
@@ -153,21 +153,6 @@ fn push_language(languages: &mut Vec<String>, language: &str, by_primary: bool) 
     }
 }
 
-/// Apple's `com.apple.ibooks.display-options.xml` with `fixed-layout` set.
-fn apple_fixed_layout(book: &Book) -> bool {
-    if !book.epub().contains_resource(APPLE_DISPLAY_OPTIONS) {
-        return false;
-    }
-    let Ok(bytes) = book.resource(APPLE_DISPLAY_OPTIONS) else { return false };
-    let source = decode_text(bytes);
-    let Ok(doc) = roxmltree::Document::parse(&source) else { return false };
-    doc.descendants().any(|n| {
-        n.has_tag_name("option")
-            && n.attribute("name") == Some("fixed-layout")
-            && n.text().is_some_and(|t| t.trim() == "true")
-    })
-}
-
 /// Start tags in markup, as (byte offset of the `<`, local name): `<m:math …>`
 /// gives `math`. A plain scan: tags inside comments or CDATA count too.
 pub(crate) fn start_tags(source: &str) -> impl Iterator<Item = (usize, &str)> {
@@ -216,7 +201,7 @@ fn root_language(tag: &str) -> Option<String> {
 
 /// Whether CSS (a stylesheet, or a document with `style`) sets a vertical
 /// `writing-mode` (also `-epub-` and `-webkit-` prefixed, and the old `tb-rl`).
-fn has_vertical_writing(css: &str) -> bool {
+pub(crate) fn has_vertical_writing(css: &str) -> bool {
     css.match_indices("writing-mode").any(|(i, name)| {
         let Some(value) = css[i + name.len()..].trim_start().strip_prefix(':') else { return false };
         let value = value.trim_start().trim_start_matches(['"', '\'']);

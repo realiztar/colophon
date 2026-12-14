@@ -60,9 +60,17 @@ impl Chapter {
     /// runs on from the page before or onto the next.
     pub fn page_blocks(&self, index: usize) -> Vec<PageBlock> {
         let Some(page) = self.pages.get(index) else { return Vec::new() };
+        self.blocks_between(page.top, page.bottom)
+    }
+
+    /// The blocks of text of the lines that start between `top` and
+    /// `bottom`, in CSS px down the document, as
+    /// [`page_blocks`](Self::page_blocks) gives them: of a view of
+    /// continuous scrolling.
+    pub fn blocks_between(&self, top: f32, bottom: f32) -> Vec<PageBlock> {
         let mut blocks: Vec<PageBlock> = Vec::new();
         for (atom, source) in self.atoms.iter().zip(&self.sources) {
-            if atom.top < page.top - 0.5 || atom.top >= page.bottom {
+            if atom.top < top - 0.5 || atom.top >= bottom {
                 continue;
             }
             let Some(line) = source.line else { continue };
@@ -161,8 +169,7 @@ impl Chapter {
                 let on_page = self
                     .line_atoms
                     .get(&(root, line))
-                    .map(|&atom| self.atoms[atom].top)
-                    .is_some_and(|atom_top| atom_top >= page.top - 0.5 && atom_top < page.bottom);
+                    .is_some_and(|&atom| self.shows(page, &self.atoms[atom]));
                 if !on_page {
                     continue;
                 }
@@ -460,6 +467,12 @@ pub(crate) mod tests {
 
     /// An EPUB of one document with `body` as its body.
     pub(crate) fn book_of(body: &str) -> Arc<colophon_epub::Book> {
+        book_with("", "", body)
+    }
+
+    /// An EPUB of one document, with `metadata` in its package, `head` in
+    /// the document's head and `body` as its body.
+    pub(crate) fn book_with(metadata: &str, head: &str, body: &str) -> Arc<colophon_epub::Book> {
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let stored =
             zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -471,7 +484,7 @@ pub(crate) mod tests {
             ),
             (
                 "book.opf",
-                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">test</dc:identifier><dc:title>Test</dc:title><dc:language>en</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="c1"/></spine></package>"#.to_string(),
+                format!(r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">test</dc:identifier><dc:title>Test</dc:title><dc:language>en</dc:language>{metadata}</metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="c1"/></spine></package>"#),
             ),
             (
                 "nav.xhtml",
@@ -479,7 +492,7 @@ pub(crate) mod tests {
             ),
             (
                 "c1.xhtml",
-                format!(r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body>{body}</body></html>"#),
+                format!(r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title>{head}</head><body>{body}</body></html>"#),
             ),
         ];
         for (name, text) in files {

@@ -223,6 +223,46 @@ fn spans(atoms: &[Atom], forced: &[f32]) -> Vec<Span> {
     spans
 }
 
+/// Cuts a document `height` tall into bands `band` tall, one after another
+/// with nothing left out or between them: the pages of continuous
+/// scrolling. A line the edge of a band cuts shows in two parts, on the two
+/// bands, which meet on screen. Every band is as tall as the others, so
+/// that the bands after one always fill the screen below it: the last one
+/// ends with the document and takes in the end of the one before it (a
+/// document shorter than a band gets one band, blank below the text).
+pub fn bands(atoms: &[Atom], height: f32, band: f32) -> Vec<Page> {
+    let band = band.max(1.0);
+    let count = ((height / band).ceil() as usize).max(1);
+    (0..count)
+        .map(|i| {
+            let top = if i + 1 == count { (height - band).max(0.0) } else { i as f32 * band };
+            let bottom = top + band;
+            let first_atom = atoms.iter().position(|a| a.top >= top - EPSILON && a.top < bottom);
+            Page { top, bottom, first_atom }
+        })
+        .collect()
+}
+
+/// How far down from the top of band `index` the next band starts: a whole
+/// band, but less before the last band of a document, which takes in the
+/// end of the one before it.
+pub fn band_step(bands: &[Page], index: usize) -> f32 {
+    match (bands.get(index), bands.get(index + 1)) {
+        (Some(band), Some(next)) => next.top - band.top,
+        (Some(band), None) => band.bottom - band.top,
+        _ => 0.0,
+    }
+}
+
+/// Where a point `y` CSS px down a document cut into `bands` is: the band
+/// it is on, and how far below the top of that band. The view of continuous
+/// scrolling that starts at `y` shows that band, scrolled by that much.
+pub fn band_at(bands: &[Page], y: f32) -> (usize, f32) {
+    let index = bands.partition_point(|b| b.top <= y + EPSILON).saturating_sub(1);
+    let top = bands.get(index).map_or(0.0, |b| b.top);
+    (index, (y - top).max(0.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,5 +422,50 @@ mod tests {
     #[test]
     fn empty_document_has_one_page() {
         assert_eq!(paginate(&[], &[], &RULES).len(), 1);
+    }
+
+    #[test]
+    fn bands_cover_the_document_without_gaps() {
+        let atoms = paragraphs(&[6, 9, 4]);
+        // Not a whole number of bands.
+        let height = atoms.last().unwrap().bottom + 5.0;
+        let bands = bands(&atoms, height, 40.0);
+        assert_eq!(bands.len(), (height / 40.0).ceil() as usize);
+        assert_eq!(bands[0].top, 0.0);
+        assert!(bands.iter().all(|b| b.bottom - b.top == 40.0), "all as tall");
+        let count = bands.len();
+        for pair in bands[..count - 1].windows(2) {
+            assert_eq!(pair[0].bottom, pair[1].top, "one after another");
+        }
+        // The last one ends with the document, taking in the end of the
+        // one before.
+        let (before, last) = (bands[count - 2], bands[count - 1]);
+        assert_eq!(last.bottom, height);
+        assert!(last.top < before.bottom && last.top > before.top);
+        assert_eq!(band_step(&bands, count - 2), last.top - before.top);
+        assert_eq!(band_step(&bands, count - 1), 40.0);
+        assert_eq!(band_step(&bands, 0), 40.0);
+        // Each band knows the first line starting on it.
+        for band in &bands {
+            let first = band.first_atom.map(|a| atoms[a].top);
+            assert!(first.is_none_or(|top| top >= band.top - EPSILON && top < band.bottom));
+        }
+        assert_eq!(bands[0].first_atom, Some(0));
+        // A document shorter than a band, or with nothing in it, gets one.
+        let short = super::bands(&atoms[..2], 20.0, 40.0);
+        assert_eq!(short, [Page { top: 0.0, bottom: 40.0, first_atom: Some(0) }]);
+        assert_eq!(super::bands(&[], 0.0, 40.0).len(), 1);
+    }
+
+    #[test]
+    fn a_point_is_found_in_its_band() {
+        let bands = bands(&paragraphs(&[30]), 300.0, 100.0);
+        assert_eq!(bands.len(), 3);
+        assert_eq!(band_at(&bands, 0.0), (0, 0.0));
+        assert_eq!(band_at(&bands, 99.0), (0, 99.0));
+        assert_eq!(band_at(&bands, 100.0), (1, 0.0));
+        assert_eq!(band_at(&bands, 250.0), (2, 50.0));
+        // Past the end: the last band.
+        assert_eq!(band_at(&bands, 350.0).0, 2);
     }
 }

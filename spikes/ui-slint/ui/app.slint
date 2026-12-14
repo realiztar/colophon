@@ -143,6 +143,25 @@ export component App inherits Window {
     callback toggle-full-screen();
     in property <string> reader-location;
     in property <float> reader-progress;
+    // The book's pages run right to left: the next page is to the left.
+    in property <bool> reader-rtl;
+    // A fixed-layout book, and when it wants two pages side by side (0
+    // never, 1 in landscape, 2 whenever there is room).
+    in property <bool> reader-fixed;
+    in property <int> reader-fixed-spreads;
+    // The open book scrolls as one long column (the reader chose it, and
+    // it is no fixed-layout book), and where the band on screen starts.
+    in property <bool> reader-scrolling;
+    in-out property <length> reader-scroll-y;
+    // Device pixels per px, for the size of the bands Rust paints.
+    in property <float> reader-pixel-ratio: 1;
+    // Where the bands before and after the one at the top start.
+    in property <length> reader-previous-at;
+    in property <length> reader-next-at;
+    // The band at the top of the view changed: 1 to the next, -1 back.
+    callback reader-scrolled(int);
+    // The view came to rest, so far down the band at its top.
+    callback reader-scroll-settled(length);
     in property <color> paper: #ffffff;
     in property <color> ink: #1a1a1a;
     // A page turning with a curl (experiment D, desktop only): Rust draws
@@ -193,6 +212,8 @@ export component App inherits Window {
     in-out property <bool> justify: true;
     // 0 automatic, 1 one page, 2 two pages.
     in-out property <int> page-layout;
+    // Continuous scrolling instead of pages.
+    in-out property <bool> reading-scroll;
     in property <[Swatch]> swatches;
     in property <[string]> swatch-names;
     // For Settings: the version, and where the library is kept.
@@ -554,12 +575,24 @@ export component App inherits Window {
         turn = turn-from;
         turn-from = 0;
         // A slide is quick, and quicker still from a drag let go; a leaf
-        // takes its time. The curl draws itself.
-        turn-duration = Theme.reduce-motion || page-turn == 1 || page-turn == 2 ? 0ms
-            : page-turn == 0 ? max(140ms, (reader.desk ? 280ms : 320ms) * (1 - turn))
+        // takes its time. The curl draws itself, but slides in a
+        // right-to-left book.
+        turn-duration = Theme.reduce-motion || page-turn == 1 || (page-turn == 2 && !reader-rtl) ? 0ms
+            : page-turn == 0 || page-turn == 2 ? max(140ms, (reader.desk ? 280ms : 320ms) * (1 - turn))
             : reader.spread ? 560ms
             : 460ms;
         turn = 1;
+    }
+
+    // In continuous scrolling, a screen down (1) or up (-1): what turns a
+    // page otherwise.
+    public function scroll-screen(step: int) {
+        reader.scroll-screen(step);
+    }
+    // In continuous scrolling, read aloud: on to the text below the part
+    // read.
+    public function read-on() {
+        reader.read-on();
     }
 
     public function scroll-library(y: length) {
@@ -721,12 +754,22 @@ export component App inherits Window {
                     reader-jump-back();
                     return accept;
                 }
-                if action == KeyAction.next-page {
+                // A scrolling book: the up and down arrows move it a little.
+                if reader-scrolling && (event.text == Key.DownArrow || event.text == Key.UpArrow)
+                    && (action == KeyAction.next-page || action == KeyAction.previous-page) {
+                    reader-chrome = false;
+                    reader.scroll-lines(event.text == Key.DownArrow ? 1 : -1);
+                    return accept;
+                }
+                // In a right-to-left book the left arrow goes forward, so the
+                // two side arrows swap.
+                let swap = reader-rtl && (event.text == Key.LeftArrow || event.text == Key.RightArrow);
+                if (action == KeyAction.next-page && !swap) || (action == KeyAction.previous-page && swap) {
                     reader-chrome = false;
                     turn-page(1);
                     return accept;
                 }
-                if action == KeyAction.previous-page {
+                if (action == KeyAction.previous-page && !swap) || (action == KeyAction.next-page && swap) {
                     reader-chrome = false;
                     turn-page(-1);
                     return accept;
@@ -1176,6 +1219,7 @@ export component App inherits Window {
                 reading-font <=> root.reading-font;
                 justify <=> root.justify;
                 page-layout <=> root.page-layout;
+                reading-scroll <=> root.reading-scroll;
                 discover-enabled <=> root.discover-enabled;
                 version: root.version;
                 data-folder: root.data-folder;
@@ -1409,6 +1453,17 @@ export component App inherits Window {
             chapter: root.reader-chapter;
             location: root.reader-location;
             progress: root.reader-progress;
+            rtl: root.reader-rtl;
+            fixed: root.reader-fixed;
+            fixed-spreads: root.reader-fixed-spreads;
+            scroll <=> root.reading-scroll;
+            scrolling: root.reader-scrolling;
+            scroll-y <=> root.reader-scroll-y;
+            pixel-ratio: root.reader-pixel-ratio;
+            previous-at: root.reader-previous-at;
+            next-at: root.reader-next-at;
+            scrolled(step) => { root.reader-scrolled(step); }
+            scroll-settled(y) => { root.reader-scroll-settled(y); }
             paper: root.paper;
             ink: root.ink;
             inset-top: inset-top;

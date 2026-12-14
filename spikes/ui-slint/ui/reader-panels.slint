@@ -559,6 +559,10 @@ export component TextPanel inherits Panel {
     in property <bool> curl-available;
     // Two pages fit side by side.
     in property <bool> desk;
+    // A fixed-layout book: the text settings don't apply.
+    in property <bool> fixed;
+    // Continuous scrolling instead of pages.
+    in-out property <bool> scroll;
     in-out property <float> font-size;
     in-out property <int> reading-theme;
     in-out property <int> line-spacing;
@@ -627,230 +631,255 @@ export component TextPanel inherits Panel {
                 }
             }
 
-            Choice {
-                label: @tr("Size");
-                HorizontalLayout {
-                    spacing: 12px;
-                    Step {
-                        icon: @image-url("icons/minus.svg");
-                        label: @tr("Smaller text");
-                        enabled: font-size > 12;
+            if fixed: Text {
+                text: @tr("The publisher laid out this book's pages: they keep their own size, font and spacing, and these settings don't apply.");
+                color: Leaf.text-2;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+
+            if !fixed: VerticalLayout {
+                spacing: 22px;
+
+                Choice {
+                    label: @tr("Size");
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Step {
+                            icon: @image-url("icons/minus.svg");
+                            label: @tr("Smaller text");
+                            enabled: font-size > 12;
+                            clicked => {
+                                font-size = max(12, font-size - 1);
+                                changed-look();
+                            }
+                        }
+                        Rectangle {
+                            height: 46px;
+                            border-radius: 23px;
+                            background: Leaf.text.with-alpha(0.05);
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 10px;
+                                Text {
+                                    text: "A";
+                                    font-family: "Literata";
+                                    font-size: 13px;
+                                    color: Leaf.text-3;
+                                    vertical-alignment: center;
+                                }
+                                // How far between the smallest and the largest.
+                                Rectangle {
+                                    width: 96px;
+                                    Rectangle {
+                                        y: (parent.height - 4px) / 2;
+                                        height: 4px;
+                                        border-radius: 2px;
+                                        background: Leaf.text.with-alpha(0.12);
+                                    }
+                                    Rectangle {
+                                        x: 0;
+                                        y: (parent.height - 4px) / 2;
+                                        width: parent.width * (font-size - 12) / 20;
+                                        height: 4px;
+                                        border-radius: 2px;
+                                        background: Leaf.accent;
+                                        animate width { duration: Theme.short; }
+                                    }
+                                }
+                                Text {
+                                    text: "A";
+                                    font-family: "Literata";
+                                    font-size: 21px;
+                                    color: Leaf.text-2;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: round(font-size);
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    color: Leaf.text;
+                                    vertical-alignment: center;
+                                    min-width: 24px;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                        }
+                        Step {
+                            icon: @image-url("icons/plus.svg");
+                            label: @tr("Larger text");
+                            enabled: font-size < 32;
+                            clicked => {
+                                font-size = min(32, font-size + 1);
+                                changed-look();
+                            }
+                        }
+                    }
+                }
+
+                Choice {
+                    label: @tr("Font");
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FontCard {
+                            name: @tr("The book's");
+                            family: Type.serif;
+                            chosen: font == 0;
+                            clicked => { font = 0; changed-look(); }
+                        }
+                        FontCard {
+                            name: "Literata";
+                            family: "Literata";
+                            chosen: font == 1;
+                            clicked => { font = 1; changed-look(); }
+                        }
+                        FontCard {
+                            name: "Atkinson";
+                            family: "Atkinson Hyperlegible";
+                            chosen: font == 2;
+                            clicked => { font = 2; changed-look(); }
+                        }
+                    }
+                }
+
+                // The fonts the reader brought, and adding one.
+                Choice {
+                    label: @tr("Your fonts");
+                    for own in Fonts.list: OwnFontRow {
+                        family: own.family;
+                        note: own.note;
+                        chosen: font == 3 && Fonts.chosen == own.family;
+                        ink: Leaf.text;
+                        faint: Leaf.text-3;
+                        line: Leaf.line;
+                        accent: Leaf.accent;
+                        raised: Leaf.raised;
                         clicked => {
-                            font-size = max(12, font-size - 1);
+                            Fonts.chosen = own.family;
+                            font = 3;
                             changed-look();
                         }
                     }
-                    Rectangle {
-                        height: 46px;
-                        border-radius: 23px;
-                        background: Leaf.text.with-alpha(0.05);
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 10px;
-                            Text {
-                                text: "A";
-                                font-family: "Literata";
-                                font-size: 13px;
-                                color: Leaf.text-3;
-                                vertical-alignment: center;
-                            }
-                            // How far between the smallest and the largest.
-                            Rectangle {
-                                width: 96px;
-                                Rectangle {
-                                    y: (parent.height - 4px) / 2;
-                                    height: 4px;
-                                    border-radius: 2px;
-                                    background: Leaf.text.with-alpha(0.12);
-                                }
-                                Rectangle {
-                                    x: 0;
-                                    y: (parent.height - 4px) / 2;
-                                    width: parent.width * (font-size - 12) / 20;
-                                    height: 4px;
-                                    border-radius: 2px;
-                                    background: Leaf.accent;
-                                    animate width { duration: Theme.short; }
-                                }
-                            }
-                            Text {
-                                text: "A";
-                                font-family: "Literata";
-                                font-size: 21px;
-                                color: Leaf.text-2;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: round(font-size);
-                                font-size: 14px;
-                                font-weight: 600;
-                                color: Leaf.text;
-                                vertical-alignment: center;
-                                min-width: 24px;
-                                horizontal-alignment: right;
-                            }
-                        }
+                    AddFontButton {
+                        ink: Leaf.text;
+                        line: Leaf.line;
+                        clicked => { Fonts.add(); }
                     }
-                    Step {
-                        icon: @image-url("icons/plus.svg");
-                        label: @tr("Larger text");
-                        enabled: font-size < 32;
-                        clicked => {
-                            font-size = min(32, font-size + 1);
+                    if Fonts.problem != "": Text {
+                        text: Fonts.problem;
+                        color: Leaf.text-3;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Choice {
+                    label: @tr("Line spacing");
+                    Segmented {
+                        options: [@tr("Tight"), @tr("Normal"), @tr("Loose")];
+                        current <=> root.line-spacing;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected => { changed-look(); }
+                    }
+                }
+
+                Choice {
+                    label: @tr("Line length");
+                    Segmented {
+                        options: [@tr("Short"), @tr("Medium"), @tr("Long")];
+                        current <=> root.measure;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected => { changed-look(); }
+                    }
+                }
+
+                Choice {
+                    label: @tr("First line of paragraphs");
+                    Segmented {
+                        options: [@tr("The book's"), @tr("None"), @tr("Small"), @tr("Large")];
+                        current <=> Tools.indent;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected => { Tools.spacing-changed(); }
+                    }
+                }
+
+                Choice {
+                    label: @tr("Space between paragraphs");
+                    Segmented {
+                        options: [@tr("The book's"), @tr("None"), @tr("Some"), @tr("More")];
+                        current <=> Tools.paragraph;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected => { Tools.spacing-changed(); }
+                    }
+                }
+
+                Choice {
+                    label: @tr("Space between letters");
+                    Segmented {
+                        options: [@tr("Normal"), @tr("Wider"), @tr("Wide")];
+                        current <=> Tools.letters;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected => { Tools.spacing-changed(); }
+                    }
+                }
+
+                Choice {
+                    label: @tr("Space between words");
+                    Segmented {
+                        options: [@tr("Normal"), @tr("Wider"), @tr("Wide")];
+                        current <=> Tools.words;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected => { Tools.spacing-changed(); }
+                    }
+                }
+
+                Choice {
+                    label: @tr("Alignment");
+                    Segmented {
+                        options: [@tr("Left"), @tr("Justified")];
+                        current: justify ? 1 : 0;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected(index) => {
+                            justify = index == 1;
                             changed-look();
                         }
                     }
                 }
-            }
 
-            Choice {
-                label: @tr("Font");
-                HorizontalLayout {
-                    spacing: 8px;
-                    FontCard {
-                        name: @tr("The book's");
-                        family: Type.serif;
-                        chosen: font == 0;
-                        clicked => { font = 0; changed-look(); }
-                    }
-                    FontCard {
-                        name: "Literata";
-                        family: "Literata";
-                        chosen: font == 1;
-                        clicked => { font = 1; changed-look(); }
-                    }
-                    FontCard {
-                        name: "Atkinson";
-                        family: "Atkinson Hyperlegible";
-                        chosen: font == 2;
-                        clicked => { font = 2; changed-look(); }
+                Choice {
+                    label: @tr("Reading");
+                    Segmented {
+                        options: [@tr("Pages"), @tr("Scrolling")];
+                        current: scroll ? 1 : 0;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected(index) => {
+                            scroll = index == 1;
+                            changed-look();
+                        }
                     }
                 }
-            }
 
-            // The fonts the reader brought, and adding one.
-            Choice {
-                label: @tr("Your fonts");
-                for own in Fonts.list: OwnFontRow {
-                    family: own.family;
-                    note: own.note;
-                    chosen: font == 3 && Fonts.chosen == own.family;
-                    ink: Leaf.text;
-                    faint: Leaf.text-3;
-                    line: Leaf.line;
-                    accent: Leaf.accent;
-                    raised: Leaf.raised;
-                    clicked => {
-                        Fonts.chosen = own.family;
-                        font = 3;
-                        changed-look();
-                    }
-                }
-                AddFontButton {
-                    ink: Leaf.text;
-                    line: Leaf.line;
-                    clicked => { Fonts.add(); }
-                }
-                if Fonts.problem != "": Text {
-                    text: Fonts.problem;
-                    color: Leaf.text-3;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                }
-            }
-
-            Choice {
-                label: @tr("Line spacing");
-                Segmented {
-                    options: [@tr("Tight"), @tr("Normal"), @tr("Loose")];
-                    current <=> root.line-spacing;
-                    ink: Leaf.text;
-                    ground: Leaf.card;
-                    selected => { changed-look(); }
-                }
-            }
-
-            Choice {
-                label: @tr("Line length");
-                Segmented {
-                    options: [@tr("Short"), @tr("Medium"), @tr("Long")];
-                    current <=> root.measure;
-                    ink: Leaf.text;
-                    ground: Leaf.card;
-                    selected => { changed-look(); }
-                }
-            }
-
-            Choice {
-                label: @tr("First line of paragraphs");
-                Segmented {
-                    options: [@tr("The book's"), @tr("None"), @tr("Small"), @tr("Large")];
-                    current <=> Tools.indent;
-                    ink: Leaf.text;
-                    ground: Leaf.card;
-                    selected => { Tools.spacing-changed(); }
-                }
-            }
-
-            Choice {
-                label: @tr("Space between paragraphs");
-                Segmented {
-                    options: [@tr("The book's"), @tr("None"), @tr("Some"), @tr("More")];
-                    current <=> Tools.paragraph;
-                    ink: Leaf.text;
-                    ground: Leaf.card;
-                    selected => { Tools.spacing-changed(); }
-                }
-            }
-
-            Choice {
-                label: @tr("Space between letters");
-                Segmented {
-                    options: [@tr("Normal"), @tr("Wider"), @tr("Wide")];
-                    current <=> Tools.letters;
-                    ink: Leaf.text;
-                    ground: Leaf.card;
-                    selected => { Tools.spacing-changed(); }
-                }
-            }
-
-            Choice {
-                label: @tr("Space between words");
-                Segmented {
-                    options: [@tr("Normal"), @tr("Wider"), @tr("Wide")];
-                    current <=> Tools.words;
-                    ink: Leaf.text;
-                    ground: Leaf.card;
-                    selected => { Tools.spacing-changed(); }
-                }
-            }
-
-            Choice {
-                label: @tr("Alignment");
-                Segmented {
-                    options: [@tr("Left"), @tr("Justified")];
-                    current: justify ? 1 : 0;
-                    ink: Leaf.text;
-                    ground: Leaf.card;
-                    selected(index) => {
-                        justify = index == 1;
-                        changed-look();
+                if desk && !scroll: Choice {
+                    label: @tr("Pages");
+                    Segmented {
+                        options: [@tr("One"), @tr("Two side by side")];
+                        current <=> root.layout;
+                        ink: Leaf.text;
+                        ground: Leaf.card;
+                        selected => { changed-look(); }
                     }
                 }
             }
 
-            if desk: Choice {
-                label: @tr("Pages");
-                Segmented {
-                    options: [@tr("One"), @tr("Two side by side")];
-                    current <=> root.layout;
-                    ink: Leaf.text;
-                    ground: Leaf.card;
-                    selected => { changed-look(); }
-                }
-            }
-
-            Choice {
+            if fixed || !scroll: Choice {
                 label: @tr("Turning pages");
                 Segmented {
                     options: curl-available
@@ -936,7 +965,8 @@ export component TextPanel inherits Panel {
                 }
             }
 
-            Choice {
+            // Scrolling, taps on the sides do not turn pages.
+            if fixed || !scroll: Choice {
                 label: @tr("Taps on the sides");
                 Segmented {
                     options: [@tr("Back · next"), @tr("Both next"), @tr("Nothing")];

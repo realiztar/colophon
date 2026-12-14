@@ -12,6 +12,7 @@ use colophon_epub::Book;
 use colophon_epub::book::resolve_href;
 use colophon_epub::cfi::dom::DomPoint;
 use colophon_epub::cfi::roxml::xml_compatible;
+use colophon_epub::rendition::choose_stylesheets;
 use kurbo::{Affine, Rect};
 use parley::PositionedLayoutItem;
 use parley_web::Affinity;
@@ -57,6 +58,74 @@ pub struct Link {
     pub text: String,
 }
 
+/// A fixed-layout page: laid out at the size its publisher gave it, then
+/// scaled to fit the reader's page and placed in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Fixed {
+    /// The reader's page in its CSS px, margins included.
+    area: (f32, f32),
+    /// The size the page is laid out at, in the book's CSS px.
+    viewport: (f32, f32),
+    /// The images painted, in device pixels: as large as the reader's pages.
+    size_px: (u32, u32),
+    /// The reader's device pixels per CSS px.
+    scale: f32,
+}
+
+impl Fixed {
+    /// A page of `viewport` (the reader's own page if the book gives no
+    /// size) in the page `settings` describe.
+    pub(crate) fn new(settings: &Settings, viewport: Option<(f32, f32)>) -> Self {
+        let s = settings;
+        let area =
+            (s.page_width + s.margin_left + s.margin_right, s.page_height + s.margin_top + s.margin_bottom);
+        let size_px = ((area.0 * s.scale).round() as u32, (area.1 * s.scale).round() as u32);
+        Self { area, viewport: viewport.unwrap_or(area), size_px, scale: s.scale }
+    }
+
+    /// How much the page is scaled to fit the reader's: as large as it fits whole.
+    pub(crate) fn fit(&self) -> f32 {
+        (self.area.0 / self.viewport.0).min(self.area.1 / self.viewport.1)
+    }
+
+    /// Settings that lay the page out at its own size, and put it in the
+    /// reader's page: `align` 0 against the left edge, 1 against the right
+    /// one (toward the spine of a spread), 0.5 centered. The margins are
+    /// the room around it, in the page's CSS px. The rest is `base`'s.
+    pub(crate) fn settings(&self, base: &Settings, align: f32) -> Settings {
+        let fit = self.fit();
+        let (width, height) = self.viewport;
+        let free_x = (self.area.0 / fit - width).max(0.0);
+        let free_y = (self.area.1 / fit - height).max(0.0);
+        Settings {
+            page_width: width,
+            page_height: height,
+            margin_left: free_x * align,
+            margin_right: free_x * (1.0 - align),
+            margin_top: free_y / 2.0,
+            margin_bottom: free_y / 2.0,
+            scale: self.scale * fit,
+            hyphenate: false,
+            ..base.clone()
+        }
+    }
+}
+
+/// The page a fixed-layout SVG document is shown in.
+fn svg_page(path: &str) -> String {
+    let src = url_for(path).replace('&', "&amp;");
+    format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><style>html, body {{ margin: 0; height: 100%; }}
+        img {{ display: block; width: 100%; height: 100%; }}</style></head><body><img src="{src}" alt=""/></body></html>"#
+    )
+}
+
+/// Lays out a document written vertically as horizontal text: the sizes it
+/// gives the page for vertical lines (a height for the line length) do not
+/// fit horizontal ones.
+const HORIZONTAL_CSS: &str = "html, body, body * { writing-mode: horizontal-tb !important; }
+     html { max-height: none !important; max-width: none !important; }";
+
 /// A content document laid out in pages.
 pub struct Chapter {
     pub(crate) doc: HtmlDocument,
@@ -68,7 +137,13 @@ pub struct Chapter {
     /// Atom of each element drawn as one box (images, rules).
     pub(crate) box_atoms: HashMap<NodeId, usize>,
     pub(crate) hyphenation: Hyphenation,
+    /// The geometry of the pages: the reader's settings, or for a fixed
+    /// layout page, its own size and place (see [`Fixed::settings`]).
     pub(crate) settings: Settings,
+    /// Set for a fixed-layout page.
+    pub(crate) fixed: Option<Fixed>,
+    /// A document in vertical writing, laid out horizontally.
+    horizontal: bool,
     timings: Timings,
 }
 
@@ -79,7 +154,9 @@ impl std::fmt::Debug for Chapter {
 }
 
 impl Chapter {
-    /// Lays out spine item `spine_index` of `book` with `settings`.
+    /// Lays out spine item `spine_index` of `book` with `settings`. A fixed
+    /// layout page (`pre-paginated`) is laid out at its own size, as one
+    /// page scaled to fit, with none of the reader's typography.
     pub fn layout(
         book: &Arc<Book>,
         spine_index: usize,
@@ -88,10 +165,39 @@ impl Chapter {
     ) -> Result<Self, Error> {
         let item = book.spine().get(spine_index).ok_or(Error::NoSuchDocument(spine_index))?;
         let path = item.path.clone();
-        let source = book.document(spine_index)?;
+        let fixed = book.is_fixed(spine_index).then(|| Fixed::new(settings, book.viewport(spine_index)));
+        let reader = settings;
+        let settings = &match fixed {
+            Some(fixed) => fixed.settings(reader, 0.5),
+            // Bands of a scrolling column meet: no margins above and below.
+            None if reader.scroll => Settings {
+                page_height: reader.page_height + reader.margin_top + reader.margin_bottom,
+                margin_top: 0.0,
+                margin_bottom: 0.0,
+                ..reader.clone()
+            },
+            None => reader.clone(),
+        };
+        let source = match fixed.is_some() && item.media_type.contains("svg") {
+            true => svg_page(&path),
+            false => book.document(spine_index)?,
+        };
+        // Blitz cannot lay out vertical text yet: such a document is shown
+        // horizontally, with its horizontal stylesheet if it has one.
+        let horizontal = book.is_vertical(&path, &source);
+        let source = choose_stylesheets(&source, horizontal);
 
         let start = Instant::now();
         let scale = settings.scale;
+        let mut ua_stylesheets = vec![UserAgentStylesheet::default_sheet()];
+        if fixed.is_none() {
+            ua_stylesheets.push(UserAgentStylesheet::parse(&settings.reader_css()));
+        }
+        if horizontal {
+            ua_stylesheets.push(UserAgentStylesheet::parse(HORIZONTAL_CSS));
+        }
+        // Audio and video stand in the page as boxes the app fills.
+        ua_stylesheets.push(UserAgentStylesheet::parse(crate::media::MEDIA_CSS));
         let config = DocumentConfig {
             viewport: Some(Viewport::new(
                 (settings.page_width * scale).round() as u32,
@@ -100,11 +206,7 @@ impl Chapter {
                 ColorScheme::Light,
             )),
             base_url: Some(url_for(&path)),
-            ua_stylesheets: vec![
-                UserAgentStylesheet::default_sheet(),
-                UserAgentStylesheet::parse(&settings.reader_css()),
-                UserAgentStylesheet::parse(crate::media::MEDIA_CSS),
-            ],
+            ua_stylesheets,
             net_provider: Some(Arc::new(EpubNetProvider { book: Arc::clone(book) })),
             font_ctx: Some(fonts.clone()),
             ..Default::default()
@@ -126,8 +228,8 @@ impl Chapter {
         // they reference (all delivered synchronously by the net provider).
         doc.resolve_at_frame_time();
         doc.resolve_at_frame_time();
-        let fixed = compat::fix_pseudo_tables(&mut doc) + compat::fix_list_markers(&mut doc);
-        if fixed > 0 {
+        let repaired = compat::fix_pseudo_tables(&mut doc) + compat::fix_list_markers(&mut doc);
+        if repaired > 0 {
             // Incremental layout would keep the boxes it already built (none,
             // for the children a table dropped): rebuild everything once.
             doc.set_incremental_layout(false);
@@ -142,9 +244,20 @@ impl Chapter {
         let mut sources = Vec::new();
         let root = doc.root_element().id;
         collect_atoms(&doc, root, false, &mut atoms, &mut sources);
-        let forced = forced_break_positions(&doc, book, &path);
-        let rules = Rules { page_height: settings.page_height, orphans: 2, widows: 2 };
-        let pages = paginate::paginate(&atoms, &forced, &rules);
+        let pages = if fixed.is_some() {
+            // One page, whatever overflows it.
+            let first_atom = (!atoms.is_empty()).then_some(0);
+            vec![Page { top: 0.0, bottom: settings.page_height, first_atom }]
+        } else if settings.scroll {
+            // Some room after the end, before the next document.
+            let content = atoms.iter().map(|a| a.trail).fold(0.0, f32::max);
+            let height = doc.root_element().final_layout().size.height.max(content);
+            paginate::bands(&atoms, height + 2.0 * settings.font_size, settings.page_height)
+        } else {
+            let forced = forced_break_positions(&doc, book, &path);
+            let rules = Rules { page_height: settings.page_height, orphans: 2, widows: 2 };
+            paginate::paginate(&atoms, &forced, &rules)
+        };
         let line_atoms =
             sources.iter().enumerate().filter_map(|(i, s)| Some(((s.node, s.line?), i))).collect();
         let box_atoms =
@@ -160,8 +273,38 @@ impl Chapter {
             box_atoms,
             hyphenation,
             settings: settings.clone(),
+            fixed,
+            horizontal,
             timings: Timings { parse, hyphenate, layout, paginate },
         })
+    }
+
+    /// Whether this is a fixed-layout page, laid out by its publisher.
+    pub fn is_fixed(&self) -> bool {
+        self.fixed.is_some()
+    }
+
+    /// Whether this document is written vertically and shown horizontally,
+    /// as Colophon cannot lay out vertical text yet.
+    pub fn shown_horizontally(&self) -> bool {
+        self.horizontal
+    }
+
+    /// Places a fixed-layout page in the reader's page: `align` 0 against
+    /// the left edge, 1 against the right one, 0.5 centered. (In a spread,
+    /// pages sit against the spine.) Nothing to do for other documents.
+    pub fn set_align(&mut self, align: f32) {
+        if let Some(fixed) = self.fixed {
+            self.settings = fixed.settings(&self.settings, align);
+        }
+    }
+
+    /// Size of a page in CSS px, margins included: the unit of the points
+    /// [`link_at`](Self::link_at) and the selection take. For a fixed
+    /// layout page, the page's own px.
+    pub fn page_size_css(&self) -> (f32, f32) {
+        let s = &self.settings;
+        (s.page_width + s.margin_left + s.margin_right, s.page_height + s.margin_top + s.margin_bottom)
     }
 
     pub fn pages(&self) -> &[Page] {
@@ -184,6 +327,9 @@ impl Chapter {
 
     /// Size in device pixels of the images [`render_page`](Self::render_page) produces.
     pub fn page_size_px(&self) -> (u32, u32) {
+        if let Some(fixed) = self.fixed {
+            return fixed.size_px;
+        }
         let s = &self.settings;
         (
             ((s.page_width + s.margin_left + s.margin_right) * s.scale).round() as u32,
@@ -213,17 +359,23 @@ impl Chapter {
         let left = (f64::from(s.margin_left) * scale).round();
         let top = (f64::from(s.margin_top) * scale).round();
         // Only what belongs to this page: not the partial lines above or below.
-        let clip = Rect::new(0.0, top, f64::from(width), top + f64::from(page.bottom - page.top) * scale);
-        let background_rgb = s.theme.background;
-        let [r, g, b] = background_rgb;
+        let mut clip = Rect::new(0.0, top, f64::from(width), top + f64::from(page.bottom - page.top) * scale);
+        let fixed = self.fixed.is_some();
+        if fixed {
+            // A fixed layout page is a white sheet of its own size.
+            clip.x0 = left;
+            clip.x1 = left + f64::from(s.page_width) * scale;
+        }
+        let [r, g, b] = s.theme.background;
         let background = Color::from_rgb8(r, g, b);
+        let background_rgb = if fixed { [0xFF; 3] } else { s.theme.background };
 
         // Lines on this page broken at a soft hyphen.
         let lines: Vec<(NodeId, usize)> = self
             .atoms
             .iter()
             .zip(&self.sources)
-            .filter(|(a, _)| a.top >= page.top - 0.5 && a.top < page.bottom)
+            .filter(|(a, _)| self.shows(&page, a))
             .filter_map(|(_, s)| Some((s.node, s.line?)))
             .filter(|&(node, line)| ends_with_soft_hyphen(&self.doc, node, line))
             .collect();
@@ -234,6 +386,16 @@ impl Chapter {
             |scene| {
                 let full = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
                 scene.fill(Fill::NonZero, Affine::IDENTITY, background, None, &full, Default::default());
+                if fixed {
+                    scene.fill(
+                        Fill::NonZero,
+                        Affine::IDENTITY,
+                        Color::WHITE,
+                        None,
+                        &clip,
+                        Default::default(),
+                    );
+                }
                 scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
                 blitz_paint::paint_scene(scene, doc, scale, width, height, left as u32, top as u32);
                 let origin = Affine::translate((left, top - f64::from(page.top) * scale));
@@ -276,6 +438,17 @@ impl Chapter {
         );
     }
 
+    /// Whether `page` shows atom `atom`: one that starts on it, or in
+    /// continuous scrolling, where lines cut by the edge of a band show on
+    /// both bands, one that reaches into it.
+    pub(crate) fn shows(&self, page: &Page, atom: &Atom) -> bool {
+        if self.settings.scroll && self.fixed.is_none() {
+            atom.bottom > page.top && atom.top < page.bottom
+        } else {
+            atom.top >= page.top - 0.5 && atom.top < page.bottom
+        }
+    }
+
     /// The DOM position where page `index` starts: the first character of the
     /// first line starting on it, or the first image. `None` when nothing starts
     /// on the page (the middle of an image taller than a page).
@@ -286,7 +459,23 @@ impl Chapter {
             // has a position: its body.
             return (index == 0).then(|| DomPoint::Element(self.body()));
         };
-        let AtomSource { node, line } = self.sources[atom];
+        self.atom_start(atom)
+    }
+
+    /// The DOM position at the top of a view that starts `y` CSS px down
+    /// the document: the first line (or image) at least half below `y`.
+    /// What continuous scrolling saves as the place of the view.
+    pub fn point_at(&self, y: f32) -> Option<DomPoint<NodeId>> {
+        match self.atoms.iter().position(|a| (a.top + a.bottom) / 2.0 >= y) {
+            Some(atom) => self.atom_start(atom),
+            None => self.page_start(self.pages.len().saturating_sub(1)),
+        }
+    }
+
+    /// The DOM position where atom `atom` starts: its first visible
+    /// character, or its element.
+    fn atom_start(&self, atom: usize) -> Option<DomPoint<NodeId>> {
+        let AtomSource { node, line } = *self.sources.get(atom)?;
         let Some(line) = line else { return Some(DomPoint::Element(node)) };
         let inline = self.doc.get_node(node)?.element_data()?.inline_layout_data.as_ref()?;
         let start = inline.layout.get(line)?.text_range().start;
@@ -363,11 +552,20 @@ impl Chapter {
     /// The page where the element with this `id` starts: the target of a
     /// link such as a table of contents entry's `#fragment`.
     pub fn page_of_id(&self, id: &str) -> Option<usize> {
+        self.page_of(DomPoint::Element(self.node_of_id(id)?))
+    }
+
+    /// Where the element with this `id` starts, in document CSS px.
+    pub fn top_of_id(&self, id: &str) -> Option<f32> {
+        Some(self.extent_of(DomPoint::Element(self.node_of_id(id)?))?.0)
+    }
+
+    fn node_of_id(&self, id: &str) -> Option<NodeId> {
         let mut stack = vec![self.doc.root_element().id];
         while let Some(current) = stack.pop() {
             let node = self.doc.get_node(current)?;
             if node.element_data().and_then(|e| e.attr(blitz_dom::local_name!("id"))) == Some(id) {
-                return self.page_of(DomPoint::Element(current));
+                return Some(current);
             }
             stack.extend(node.children.iter().rev().copied());
         }
@@ -433,11 +631,18 @@ impl Chapter {
     /// assistant when the reader asks.
     pub fn page_text(&self, index: usize) -> String {
         let Some(page) = self.pages.get(index) else { return String::new() };
+        self.text_between(page.top, page.bottom)
+    }
+
+    /// The text of the lines that start between `top` and `bottom`, in CSS
+    /// px down the document, as [`page_text`](Self::page_text) gives it: of
+    /// a view of continuous scrolling.
+    pub fn text_between(&self, top: f32, bottom: f32) -> String {
         let mut text = String::new();
         // The last line broke a word at a soft hyphen: the next goes on.
         let mut joined = true;
         for (atom, source) in self.atoms.iter().zip(&self.sources) {
-            if atom.top < page.top - 0.5 || atom.top >= page.bottom {
+            if atom.top < top - 0.5 || atom.top >= bottom {
                 continue;
             }
             let Some(line) = source.line else { continue };
@@ -841,4 +1046,131 @@ fn inside_table(doc: &BaseDocument, node: &Node) -> bool {
         parent = p.parent.and_then(|id| doc.get_node(id));
     }
     false
+}
+
+#[cfg(test)]
+mod fixed_layout {
+    use crate::selection::tests::book_with;
+    use crate::{Chapter, Settings, Theme};
+
+    const FIXED: &str = r#"<meta property="rendition:layout">pre-paginated</meta>"#;
+    const VIEWPORT: &str = r#"<meta name="viewport" content="width=600, height=800"/>"#;
+
+    fn chapter(settings: &Settings) -> Chapter {
+        let body = r#"<p style="margin: 0; position: absolute; left: 100px; top: 200px; font-size: 40px">Hello fixed world</p>"#;
+        let book = book_with(FIXED, VIEWPORT, body);
+        Chapter::layout(&book, 0, settings, &crate::font_context()).expect("layout")
+    }
+
+    #[test]
+    fn a_fixed_page_is_scaled_into_the_page() {
+        let reader = Settings { theme: Theme::SEPIA, font_size: 30.0, ..Settings::default() };
+        let mut chapter = chapter(&reader);
+        assert!(chapter.is_fixed());
+        assert_eq!(chapter.pages().len(), 1, "one page, whatever the reader's");
+        let reader_page = Chapter::layout(
+            &book_with("", "", "<p>Text</p>"),
+            0,
+            &Settings { hyphenate: false, ..reader.clone() },
+            &crate::font_context(),
+        )
+        .expect("layout");
+        assert_eq!(chapter.page_size_px(), reader_page.page_size_px(), "as large as the reader's pages");
+        // 600×800 into 412×915: as wide as the page, centered top to bottom.
+        let fit = 412.0 / 600.0;
+        let s = &chapter.settings;
+        assert_eq!((s.page_width, s.page_height), (600.0, 800.0));
+        assert!((s.scale - Settings::default().scale * fit).abs() < 1e-4);
+        assert!(s.margin_left.abs() < 0.01 && s.margin_right.abs() < 0.01);
+        let free = 915.0 / fit - 800.0;
+        assert!((s.margin_top - free / 2.0).abs() < 0.01 && (s.margin_bottom - free / 2.0).abs() < 0.01);
+        let (width, height) = chapter.page_size_css();
+        assert!((width - 600.0).abs() < 0.01 && (height - 915.0 / fit).abs() < 0.01);
+
+        // The book's own size, not the reader's 30 px: a 40 px line, where
+        // the book put it.
+        let top = s.margin_top;
+        let (start, end) = chapter.word_at(0, 110.0, top + 220.0).expect("a word");
+        assert_eq!(chapter.range_text(start, end), "Hello");
+        let rects = chapter.range_rects(0, start, end);
+        assert_eq!(rects.len(), 1);
+        let r = rects[0];
+        assert!((r.x - 100.0).abs() < 2.0 && r.y > top + 195.0 && r.y < top + 215.0, "{r:?}");
+        assert!(r.height > 38.0 && r.height < 60.0, "{r:?}");
+
+        // A white sheet on the reader's paper.
+        let (w, h) = chapter.page_size_px();
+        let mut renderer =
+            <anyrender_vello_cpu::VelloCpuImageRenderer as anyrender::ImageRenderer>::new(w, h);
+        let mut rgba = Vec::new();
+        chapter.render_page(0, &mut renderer, &mut rgba);
+        let at = |x: u32, y: u32| rgba[((y * w + x) * 4) as usize..][..3].to_vec();
+        assert_eq!(at(w / 2, 2), Theme::SEPIA.background, "above the sheet");
+        assert_eq!(at(w / 2, h / 2 + 30), [255, 255, 255], "on the sheet");
+
+        // In a spread, against the spine: the room on the other side.
+        chapter.set_align(1.0);
+        let s = &chapter.settings;
+        assert!(s.margin_right.abs() < 0.01 && s.margin_left.abs() < 0.01, "as wide as the page");
+    }
+
+    #[test]
+    fn a_page_without_a_size_takes_the_readers() {
+        let book = book_with(FIXED, "", "<p>No viewport</p>");
+        let reader = Settings::default();
+        let chapter = Chapter::layout(&book, 0, &reader, &crate::font_context()).expect("layout");
+        let s = &chapter.settings;
+        assert_eq!((s.page_width, s.page_height), (412.0, 915.0));
+        assert_eq!(s.scale, reader.scale);
+    }
+}
+
+#[cfg(test)]
+mod scrolling {
+    use crate::selection::tests::book_with;
+    use crate::{Chapter, Settings};
+
+    #[test]
+    fn a_scrolling_column_is_cut_in_bands_that_meet() {
+        let body = "<p>A line of text, and another one after it, long enough to wrap twice.</p>".repeat(40);
+        let reader = Settings { scroll: true, hyphenate: false, ..Settings::default() };
+        let chapter =
+            Chapter::layout(&book_with("", "", &body), 0, &reader, &crate::font_context()).expect("layout");
+        // A band is the whole page, margins included, and none are left.
+        let whole = reader.page_height + reader.margin_top + reader.margin_bottom;
+        assert_eq!(chapter.page_size_css().1, whole);
+        assert_eq!(
+            chapter.page_size_px(),
+            Chapter::layout(
+                &book_with("", "", "<p>x</p>"),
+                0,
+                &Settings { scroll: false, ..reader.clone() },
+                &crate::font_context(),
+            )
+            .expect("layout")
+            .page_size_px()
+        );
+        let pages = chapter.pages();
+        assert!(pages.len() > 2, "{} bands", pages.len());
+        assert!(pages.iter().all(|b| b.bottom - b.top == whole));
+        for pair in pages[..pages.len() - 1].windows(2) {
+            assert_eq!(pair[0].bottom, pair[1].top, "bands meet");
+        }
+        let last = chapter.atoms().iter().map(|a| a.bottom).fold(0.0, f32::max);
+        assert!(pages.last().unwrap().bottom > last, "the last band ends after the text");
+
+        // The top of a view in the middle of a band is the first line at
+        // least half below it.
+        let y = pages[1].top + 100.0;
+        let point = chapter.point_at(y).expect("a line");
+        let (top, bottom) = chapter.extent_of(point).expect("its line");
+        assert!((top + bottom) / 2.0 >= y && top < y + (bottom - top), "{top}..{bottom} for {y}");
+        assert_eq!(chapter.page_of(point), Some(1));
+
+        // The text of a view: the lines starting in it.
+        assert_eq!(chapter.text_between(pages[0].top, pages[0].bottom), chapter.page_text(0));
+        assert_eq!(chapter.text_between(0.0, f32::MAX).matches("A line of text").count(), 40);
+        let lines = |top: f32, bottom: f32| chapter.text_between(top, bottom).lines().count();
+        assert_eq!(lines(y, y + whole), lines(y, pages[1].bottom) + lines(pages[1].bottom, y + whole));
+    }
 }
