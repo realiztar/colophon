@@ -8,7 +8,7 @@ use blitz_dom::FontContext;
 use colophon_layout::Error;
 pub use colophon_layout::MediaKind;
 
-use super::{BookPages, Mark};
+use super::{BookPages, Cfi, Mark, band_at, resolve, spread_offset};
 
 /// What the app asks of the pages about narration and media.
 #[derive(Debug)]
@@ -70,9 +70,14 @@ impl BookPages {
                 Ok(None)
             }
             MediaCommand::Follow { document, fragment, start, end, reply } => {
-                let moved = self.follow(document, &fragment, fonts)?;
                 let mark = Mark { id: 0, document, start, end, color: [0; 3], underline: false };
-                let share = if self.document == document { self.share_shown(&mark) } else { None };
+                let moved = self.follow(document, &fragment, &mark, fonts)?;
+                // Scrolling, the view has moved to the element already.
+                let share = if self.document == document && !self.scrolling() {
+                    self.share_shown(&mark)
+                } else {
+                    None
+                };
                 let (document, _, page, _) = self.location();
                 let _ = reply.send(Followed { at: (document, page), moved, share });
                 Ok(moved)
@@ -82,32 +87,84 @@ impl BookPages {
                 Ok(None)
             }
             MediaCommand::At { x, y, ids, reply } => {
-                let (page, x, y) = self.on_page(x, y);
-                let found = self.chapter.id_at(page, x, y, &|id| ids.iter().any(|i| i == id));
+                let found = self.on_page(x, y).filter(|(document, ..)| *document == self.document).and_then(
+                    |(_, page, x, y)| self.chapter.id_at(page, x, y, &|id| ids.iter().any(|i| i == id)),
+                );
                 let _ = reply.send(found.and_then(|id| ids.iter().position(|i| *i == id)));
                 Ok(None)
             }
         }
     }
 
-    /// The pages on screen: the first and the one past the last.
+    /// The pages of the document on screen that show: the first and the
+    /// one past the last. Scrolling, the bands the view reaches.
     fn view_pages(&self) -> std::ops::Range<usize> {
-        self.page..self.page + self.shown().max(1)
+        if self.scrolling() {
+            let (mut end, mut top) =
+                (self.page + 1, self.step_after(self.document, self.page).unwrap_or(0.0));
+            while top < self.offset + self.whole() && end < self.chapter.pages().len() {
+                top += self.step_after(self.document, end).unwrap_or(f32::MAX);
+                end += 1;
+            }
+            return self.page..end;
+        }
+        let pages = self.slots().into_iter().flatten().filter(|(d, _)| *d == self.document).map(|(_, p)| p);
+        let (first, last) = pages.fold((usize::MAX, 0), |(a, b), p| (a.min(p), b.max(p)));
+        if first == usize::MAX { self.page..self.page + 1 } else { first..last + 1 }
     }
 
-    /// Turns to element `fragment` of `document` unless it starts on screen.
+    /// Where element `id` of the document on screen starts against what
+    /// shows: before it, on it or after it.
+    fn against_view(&self, id: &str) -> Option<std::cmp::Ordering> {
+        use std::cmp::Ordering;
+        if let Some((top, _)) = self.view_span() {
+            let y = self.chapter.top_of_id(id)?;
+            return Some(if y < top {
+                Ordering::Less
+            } else if y < top + self.whole() {
+                Ordering::Equal
+            } else {
+                Ordering::Greater
+            });
+        }
+        let page = self.chapter.page_of_id(id)?;
+        let view = self.view_pages();
+        Some(if page < view.start {
+            Ordering::Less
+        } else if view.contains(&page) {
+            Ordering::Equal
+        } else {
+            Ordering::Greater
+        })
+    }
+
+    /// Turns to element `fragment` of `document` unless it starts on
+    /// screen. Scrolling, the view moves to it unless it shows whole.
     fn follow(
         &mut self,
         document: usize,
         fragment: &str,
+        mark: &Mark,
         fonts: &FontContext,
     ) -> Result<Option<bool>, Error> {
         if document >= self.book.spine().len() {
             return Ok(None);
         }
         if document != self.document {
+            // The other page of a spread of fixed-layout pages is on screen.
+            let before = self.slots();
             let forward = document > self.document;
             self.go_to(document, Some(fragment), fonts)?;
+            return Ok((self.slots() != before || self.scrolling()).then_some(forward));
+        }
+        if let Some((top, _)) = self.view_span() {
+            let Some(y) = self.chapter.top_of_id(fragment) else { return Ok(None) };
+            let bottom = self.line_of(&mark.end).map_or(y, |(_, below)| below);
+            if (y >= top && bottom <= top + self.whole()) || (y - top).abs() < 1.0 {
+                return Ok(None);
+            }
+            let forward = y > top;
+            self.show(band_at(self.chapter.pages(), y));
             return Ok(Some(forward));
         }
         let Some(page) = self.chapter.page_of_id(fragment) else { return Ok(None) };
@@ -115,8 +172,17 @@ impl BookPages {
             return Ok(None);
         }
         let forward = page > self.page;
-        self.page = self.aligned(page);
+        self.show((page, 0.0));
         Ok(Some(forward))
+    }
+
+    /// The top and bottom of the line a CFI of the document on screen is
+    /// on, in CSS px down the document.
+    fn line_of(&self, cfi: &str) -> Option<(f32, f32)> {
+        let cfi = cfi.parse::<Cfi>().ok()?;
+        let steps = cfi.path.segments.first()?;
+        let point = resolve(&self.chapter.cfi_dom(), steps, cfi.path.offset.as_ref()).ok()?;
+        self.chapter.extent_of(point)
     }
 
     /// The share of `mark`'s lines on the pages on screen, when it runs on
@@ -137,43 +203,66 @@ impl BookPages {
     }
 
     fn first_shown(&self, ids: &[String]) -> Option<usize> {
-        let view = self.view_pages();
+        use std::cmp::Ordering;
         let mut before = None;
         for (index, id) in ids.iter().enumerate() {
-            let Some(page) = self.chapter.page_of_id(id) else { continue };
-            if view.contains(&page) {
-                return Some(index);
-            }
-            if page < view.start {
-                before = Some(index);
+            match self.against_view(id) {
+                Some(Ordering::Equal) => return Some(index),
+                Some(Ordering::Less) => before = Some(index),
+                _ => {}
             }
         }
         before
     }
 
+    /// The audio and video on screen. Scrolling, down from the top of the
+    /// band at the top of the view, in fractions of the page area (beyond
+    /// 1 on the bands below), as the reader places what it draws over the
+    /// text.
     fn media_elements(&self) -> Vec<MediaElement> {
-        let (width, height) = self.page_css();
-        let pages = self.shown().max(if self.spread { 2 } else { 1 });
-        let base = &self.book.spine()[self.document].path;
-        // A file of the book: never one on the web.
-        let in_book = |href: &str| {
-            let (path, _) = colophon_epub::book::resolve_href(base, href)?;
-            self.book.has_resource(&path).then_some(path)
-        };
         let mut found = Vec::new();
-        for side in 0..self.shown() {
-            for media in self.chapter.media_on_page(self.page + side) {
+        let mut add = |document: usize, page: usize, place: &dyn Fn([f32; 4]) -> [f32; 4]| {
+            let Some(chapter) = self.chapter_of(document) else { return };
+            let base = &self.book.spine()[document].path;
+            // A file of the book: never one on the web.
+            let in_book = |href: &str| {
+                let (path, _) = colophon_epub::book::resolve_href(base, href)?;
+                self.book.has_resource(&path).then_some(path)
+            };
+            let (width, height) = chapter.page_size_css();
+            for media in chapter.media_on_page(page) {
                 let r = media.rect;
-                let (x, w) = (r.x / width, r.width / width);
-                let (x, w) = if pages > 1 { (x / 2.0 + side as f32 * 0.5, w / 2.0) } else { (x, w) };
                 found.push(MediaElement {
                     kind: media.kind,
-                    document: self.document,
-                    rect: [x, r.y / height, w, r.height / height],
+                    document,
+                    rect: place([r.x / width, r.y / height, r.width / width, r.height / height]),
                     src: media.src.as_deref().and_then(in_book),
                     poster: media.poster.as_deref().and_then(in_book),
                     title: media.title,
                 });
+            }
+        };
+        if self.scrolling() {
+            let whole = self.whole();
+            let (mut document, mut page, mut top) = (self.document, self.page, 0.0);
+            while top < self.offset + whole {
+                let down = top / whole;
+                add(document, page, &|[x, y, w, h]| [x, y + down, w, h]);
+                top += self.step_after(document, page).unwrap_or(whole);
+                match self.view_after(document, page) {
+                    Ok(Some(next)) => (document, page) = next,
+                    _ => break,
+                }
+            }
+            return found;
+        }
+        for (side, slot) in self.slots().into_iter().enumerate() {
+            let Some((document, page)) = slot else { continue };
+            if self.spread {
+                let left = spread_offset(side, self.rtl);
+                add(document, page, &|[x, y, w, h]| [x / 2.0 + left, y, w / 2.0, h]);
+            } else {
+                add(document, page, &|rect| rect);
             }
         }
         found

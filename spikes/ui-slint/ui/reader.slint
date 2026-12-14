@@ -962,6 +962,8 @@ export component Reader inherits Rectangle {
         // The book's audio and video, under the app's own players.
         if !turning && !pulling-next && !pulling-back && !sliding && !flipping: MediaLayer {
             x: give;
+            // Scrolling, the boxes move with the column.
+            y: scrolling ? scroll-y : 0;
             width: parent.width;
             height: parent.height;
         }
