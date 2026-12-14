@@ -539,12 +539,15 @@ fn save_document(app: &App, name: String, extension: &'static str, bytes: Vec<u8
         _ => "text/plain",
     };
     let spanish = spanish();
-    let message = match colophon_spike_ui::android_bridge::save_document(&name, mime, &bytes) {
-        Ok(()) => return,
-        Err(e) if spanish => format!("No se pudo guardar: {e}"),
-        Err(e) => format!("Could not save: {e}"),
-    };
-    crate::notify(app, message);
+    let weak = app.as_weak();
+    colophon_spike_ui::android_bridge::save_document(&name, mime, bytes, move |saved| {
+        let message = match (saved, spanish) {
+            (true, true) => "Guardado",
+            (true, false) => "Saved",
+            (false, _) => return,
+        };
+        let _ = weak.upgrade_in_event_loop(move |app| crate::notify(&app, message.into()));
+    });
 }
 
 /// Shows picture `path` of the book large, to zoom in.

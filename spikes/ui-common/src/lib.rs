@@ -4,6 +4,8 @@
 //! texts in Spanish and English.
 
 pub mod accent;
+#[cfg(any(target_os = "android", test))]
+pub mod android_bridge;
 pub mod assistant;
 pub mod catalog;
 pub mod covers;

@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Phase 0, experiment B: the test app in Slint. A NativeActivity with no
      Java code of its own: Slint compiles its small Java helper (keyboard,
-     text selection, system bars) into the library and loads it from memory.
+     text selection, system bars) into the library and loads it from memory,
+     and so does ui-common for its own (files in and out, sharing, screen).
      tools/android/build-apk.sh builds the APK and sets its version. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.colophon.app">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
-    <!-- No permissions: the books travel inside the APK and nothing goes
-         to the network. -->
+    <!-- No permissions: the books travel inside the APK or come through
+         the system's file picker, which needs none, and nothing goes to the
+         network. -->
 
     <application
         android:label="Colophon"
@@ -40,6 +42,50 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Open with": EPUB and the formats the app converts, the types
+                 of ui-common's android_bridge::BOOK_MIME_TYPES (a test there
+                 checks this list). octet-stream is what some file managers
+                 call FB2 or MOBI files. The activity reads only the intent it
+                 starts with: one that comes while it runs goes to
+                 onNewIntent, which NativeActivity drops. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- Books shared to the app, one or several. Not text/plain or
+                 text/html, which apps also share links and quotes as: the
+                 app would show in every share sheet. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
     </application>

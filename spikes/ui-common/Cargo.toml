@@ -31,8 +31,9 @@ sys-locale = "0.3"
 libc = "0.2"
 
 [target.'cfg(target_os = "android")'.dependencies]
-# The version Slint and Dioxus Native use; they choose its activity kind.
-android-activity = { version = "0.6", default-features = false }
+# The version Slint and Dioxus Native use. Both apps are a NativeActivity,
+# which src/android_bridge.rs counts on.
+android-activity = { version = "0.6", default-features = false, features = ["native-activity"] }
 jni = "0.22"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -51,6 +52,11 @@ windows = { version = "0.62", features = [
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
 ] }
+
+[build-dependencies]
+# Compiles the Java half of src/android_bridge.rs to DEX on Android, as Slint
+# does with its own helper.
+android-build = "0.1.4"
 
 [lints]
 workspace = true

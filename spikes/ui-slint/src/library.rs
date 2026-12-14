@@ -204,6 +204,7 @@ impl Library {
     /// Puts the EPUB at `path` in place of the book with `key`'s copy. The
     /// book keeps its key, so its progress, notes and place in the library
     /// stay; it takes the new file's title, author and language.
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn replace(&self, key: &str, path: &Path) -> Result<Book, String> {
         let mut entries = self.entries();
         let Some(at) = entries.iter().position(|e| e.key == key) else {

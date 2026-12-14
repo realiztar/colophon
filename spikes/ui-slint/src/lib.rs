@@ -13,17 +13,14 @@ mod curate;
 mod curl;
 mod discover;
 mod home;
-#[cfg(not(target_os = "android"))]
 mod import;
+mod library;
+mod lookup;
+mod marks;
 mod organize;
 mod prefs;
 mod reading;
 mod secrets;
-// Android cannot bring books in yet (that is experiment E).
-#[cfg_attr(target_os = "android", allow(dead_code))]
-mod library;
-mod lookup;
-mod marks;
 
 pub use library::data_dir;
 #[cfg(not(target_os = "android"))]
@@ -260,12 +257,9 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     curate::connect(&app, launch.cache.join("discover"));
     curate::refresh(&app);
     connect::connect(&app, &data, launch.cache.join("connect"), !app.get_test_library());
-    #[cfg(not(target_os = "android"))]
-    {
-        import::connect(&app);
-        if !launch.open.is_empty() {
-            import::import(&app, launch.open.clone());
-        }
+    import::connect(&app);
+    if !launch.open.is_empty() {
+        import::import(&app, launch.open.clone());
     }
     watch_frames(&app);
     show_covers(&app);
@@ -1249,11 +1243,19 @@ fn android_main(android: slint::android::AndroidApp) {
             ),
     );
     std::panic::set_hook(Box::new(|info| log::error!("{info}")));
+    // Before Slint: the system's picker, "Open with", brightness and the
+    // like, through the app's own Java helper.
+    colophon_spike_ui::android_bridge::init(&android);
 
     let books = device::android::bundled_books(&android);
     let cache = device::android::cache_dir(&android);
     let accent = colophon_spike_ui::accent::android::accent(&android);
     log::info!("{} bundled books; system accent {accent:?}", books.len());
+    // The reader's own library, in the app's private storage.
+    let library = android.internal_data_path().map(|dir| dir.join("colophon"));
+    if library.is_none() {
+        log::error!("no private storage: the test library instead");
+    }
     let listener_app = android.clone();
     let init = slint::android::init_with_event_listener(android, move |event| {
         // A new wallpaper changes the palette; the manifest keeps the
@@ -1267,9 +1269,20 @@ fn android_main(android: slint::android::AndroidApp) {
         log::error!("Slint on Android: {e}");
         device::android::exit();
     }
+    // Books the app was opened with: copied on a thread of their own, so a
+    // large file does not hold the start.
+    std::thread::spawn(|| {
+        let paths = colophon_spike_ui::android_bridge::opened_with();
+        if !paths.is_empty() {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(app) = APP.with(|weak| weak.borrow().upgrade()) {
+                    import::import_copies(&app, paths);
+                }
+            });
+        }
+    });
     let launch = Launch {
-        // Android has no way to bring books in yet: the test library.
-        library: None,
+        library,
         open: Vec::new(),
         books,
         cache,
