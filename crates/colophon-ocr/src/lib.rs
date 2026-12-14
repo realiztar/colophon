@@ -52,9 +52,11 @@
 //! Printed text in the Latin alphabet, as the ocrs models know it: the
 //! unaccented letters A to Z and a to z, digits and ASCII punctuation. So
 //! English reads well; Spanish, French, German, Portuguese, Italian and
-//! the like come out without their accents and special letters (á, ñ, ç,
-//! ü, ß... become the nearest plain letter or a wrong one), still mostly
-//! findable by a search that ignores accents. No other script (Greek,
+//! the like lose their accents and special letters: á, ñ, ç, ü, ß... most
+//! often come out as `?`, sometimes as the plain letter or a wrong one
+//! ("rocín" reads "roc?n"), and now and then a plain letter comes out as
+//! `?` too. A search that ignores accents and lets `?` stand for any
+//! letter still finds most words. No other script (Greek,
 //! Cyrillic, CJK, Arabic, Hebrew...), no vertical text, no handwriting.
 //! The euro sign comes out as "E" (ocrs's alphabet has an "E" in its
 //! place). Text should be upright; a slight skew is fine. Typical slips are
