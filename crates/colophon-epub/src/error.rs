@@ -9,6 +9,9 @@ pub enum Error {
     /// The book is encrypted with a DRM scheme. Colophon only opens DRM-free books.
     #[error("the book is protected with DRM ({scheme})")]
     DrmProtected { scheme: String },
+    /// The passphrase does not open this Readium LCP book (see [`crate::Book::open_lcp`]).
+    #[error("wrong passphrase for this Readium LCP book")]
+    WrongPassphrase,
     #[error("resource not found in the EPUB: {0}")]
     MissingResource(String),
     #[error("malformed XML in {path}: {message}")]

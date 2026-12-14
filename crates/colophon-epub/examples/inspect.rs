@@ -62,6 +62,33 @@ fn inspect(path: &str, check_cfi: bool) -> Result<(), Box<dyn std::error::Error>
         book.cover_path()
     );
     println!("   cfi prefix: {}", CfiPath::new(vec![book.cfi_spine_steps(0)], None));
+    let landmarks: Vec<String> = book.landmarks().into_iter().map(|l| l.kind).collect();
+    let pages = book.page_list();
+    println!(
+        "   epub {}:   landmarks [{}]; page list {} pages ({}…)",
+        book.version(),
+        landmarks.join(", "),
+        pages.len(),
+        pages.iter().take(3).map(|p| p.label.as_str()).collect::<Vec<_>>().join(", ")
+    );
+    let start = Instant::now();
+    let features = book.features();
+    let features_time = start.elapsed();
+    println!("   features:   {features:?} ({features_time:.1?})");
+    let start = Instant::now();
+    let figures = book.figures();
+    let figures_time = start.elapsed();
+    let mut kinds: Vec<(colophon_epub::FigureKind, usize)> = Vec::new();
+    for figure in &figures {
+        match kinds.iter_mut().find(|(k, _)| *k == figure.kind) {
+            Some((_, n)) => *n += 1,
+            None => kinds.push((figure.kind, 1)),
+        }
+    }
+    println!("   figures:    {} {kinds:?} ({figures_time:.1?})", figures.len());
+    for figure in figures.iter().take(5) {
+        println!("      {:?} {:?} in {} at {}", figure.kind, figure.label, figure.spine_index, figure.cfi);
+    }
 
     let start = Instant::now();
     let stats = book.text_stats();

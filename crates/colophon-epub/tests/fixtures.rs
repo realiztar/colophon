@@ -3,7 +3,7 @@
 
 use std::io::{Cursor, Write};
 
-use colophon_epub::{Book, Error};
+use colophon_epub::{Book, Error, FigureKind};
 use sha1::{Digest, Sha1};
 use zip::write::SimpleFileOptions;
 
@@ -166,4 +166,140 @@ fn refuses_drm_protected_books() {
             other => panic!("expected DRM error, got {other:?}"),
         }
     }
+}
+
+/// A long book: `chapters` chapters of about 1000 words; every fourth one has
+/// a captioned figure, a table and a displayed equation, and every chapter ends
+/// with the same ornament.
+fn long_book(chapters: usize) -> Vec<u8> {
+    const WORDS: &[&str] = &[
+        "en",
+        "un",
+        "lugar",
+        "de",
+        "la",
+        "Mancha",
+        "cuyo",
+        "nombre",
+        "no",
+        "quiero",
+        "acordarme",
+        "hidalgo",
+        "lanza",
+        "astillero",
+        "adarga",
+        "antigua",
+        "rocín",
+        "flaco",
+        "galgo",
+        "corredor",
+    ];
+    let mut manifest = String::from(
+        r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="css" href="style.css" media-type="text/css"/>"#,
+    );
+    let mut spine = String::new();
+    let mut toc = String::new();
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for c in 0..chapters {
+        manifest.push_str(&format!(
+            r#"<item id="c{c}" href="Text/c{c}.xhtml" media-type="application/xhtml+xml" properties="mathml"/>"#
+        ));
+        spine.push_str(&format!(r#"<itemref idref="c{c}"/>"#));
+        toc.push_str(&format!(r#"<li><a href="Text/c{c}.xhtml">Capítulo {c}</a></li>"#));
+        let mut body = format!("<section id=\"ch{c}\"><h1>Capítulo {c}</h1>");
+        for p in 0..20 {
+            body.push_str(&format!("<p id=\"c{c}p{p}\">"));
+            for w in 0..50 {
+                body.push_str(WORDS[(c * 7 + p * 13 + w) % WORDS.len()]);
+                body.push(' ');
+            }
+            body.push_str("</p>\n");
+            if c % 4 == 0 && p == 10 {
+                body.push_str(&format!(
+                    r#"<figure id="f{c}"><img src="../Images/i{c}.png" alt="Lámina {c}"/><figcaption>Lámina {c}. El hidalgo</figcaption></figure>
+<table><caption>Tabla {c}</caption><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block" alttext="x^{c}"><mi>x</mi></math>"#
+                ));
+            }
+        }
+        body.push_str(r#"<p class="center"><img src="../Images/ornament.png" alt=""/></p></section>"#);
+        let chapter = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="es"><head><title>{c}</title><link rel="stylesheet" href="../style.css"/></head>
+<body>{body}</body></html>"#
+        );
+        files.push((format!("OEBPS/Text/c{c}.xhtml"), chapter.into_bytes()));
+    }
+    let opf = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">{UID}</dc:identifier><dc:title>Largo</dc:title><dc:language>es</dc:language>
+  </metadata>
+  <manifest>{manifest}</manifest>
+  <spine>{spine}</spine>
+</package>"#
+    );
+    let nav = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Índice</title></head>
+<body><nav epub:type="toc"><ol>{toc}</ol></nav></body></html>"#
+    );
+    files.push(("OEBPS/content.opf".into(), opf.into_bytes()));
+    files.push(("OEBPS/nav.xhtml".into(), nav.into_bytes()));
+    files.push(("OEBPS/style.css".into(), b"p { text-indent: 1em } .center { text-align: center }".to_vec()));
+    let files: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+    let mut all = vec![("META-INF/container.xml", CONTAINER.as_bytes().to_vec())];
+    all.extend(files);
+    build(&all)
+}
+
+fn check_long_book(book: &Book, chapters: usize) {
+    let illustrated = chapters.div_ceil(4);
+    let features = book.features();
+    assert!(features.has_mathml && !features.has_svg && !features.fixed_layout);
+    assert_eq!(features.languages, ["es"]);
+    let figures = book.figures();
+    assert_eq!(figures.len(), 3 * illustrated, "figure, table and equation; the ornament is left out");
+    assert_eq!(book.figures_of(FigureKind::Figure).len(), illustrated);
+    assert_eq!(figures[0].label, "Lámina 0. El hidalgo");
+    assert_eq!(figures[0].id.as_deref(), Some("f0"));
+}
+
+#[test]
+fn indexes_a_long_book() {
+    let book = Book::from_bytes(long_book(24)).unwrap();
+    check_long_book(&book, 24);
+}
+
+/// `cargo test --release -p colophon-epub --test fixtures -- --ignored --nocapture`
+#[test]
+#[ignore = "timing; run in release"]
+fn measures_figures_and_features_on_a_1000_page_book() {
+    use std::time::Instant;
+    let bytes = long_book(300);
+    let (size, start) = (bytes.len(), Instant::now());
+    let book = Book::from_bytes(bytes).unwrap();
+    let open = start.elapsed();
+    let words: usize = book.text_stats().iter().map(|s| s.words).sum();
+    let xhtml: usize = (0..book.spine().len()).map(|i| book.document(i).unwrap().len()).sum();
+    let start = Instant::now();
+    let features = book.features();
+    let features_time = start.elapsed();
+    let start = Instant::now();
+    let figures = book.figures();
+    let figures_time = start.elapsed();
+    let start = Instant::now();
+    let tables = book.figures_of(FigureKind::Table);
+    let cached = start.elapsed();
+    println!(
+        "{} chapters, {words} words (~{} pages), {xhtml} bytes of XHTML, {size} zipped: open {open:.1?}, features {features_time:.1?}, \
+         figures {figures_time:.1?} ({} found), figures_of(Table) cached {cached:.1?} ({} tables); {features:?}",
+        book.spine().len(),
+        words / 300,
+        figures.len(),
+        tables.len(),
+    );
+    check_long_book(&book, 300);
 }

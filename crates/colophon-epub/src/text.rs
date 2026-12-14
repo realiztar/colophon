@@ -16,7 +16,7 @@ use crate::error::{Error, Result};
 const SKIPPED: &[&str] = &["head", "script", "style", "template", "rp", "rt"];
 
 /// Elements that start a new line in the extracted text.
-const BLOCKS: &[&str] = &[
+pub(crate) const BLOCKS: &[&str] = &[
     "address",
     "article",
     "aside",
@@ -93,7 +93,8 @@ pub fn plain_text(xhtml: &str) -> std::result::Result<String, roxmltree::Error> 
     Ok(lines.join("\n"))
 }
 
-fn collect(node: Node<'_, '_>, preformatted: bool, out: &mut String) {
+/// Appends the text of `node` to `out`, one line per block.
+pub(crate) fn collect(node: Node<'_, '_>, preformatted: bool, out: &mut String) {
     for child in node.children() {
         if child.is_text() {
             let text = child.text().unwrap_or_default();

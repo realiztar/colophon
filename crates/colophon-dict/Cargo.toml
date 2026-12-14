@@ -1,0 +1,28 @@
+[package]
+name = "colophon-dict"
+description = "Dictionaries for Colophon: StarDict lookups and installs, Wiktionary and Wikipedia parsing"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bzip2 = "0.6"
+flate2 = "1"
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
+serde = "1"
+serde_json = "1"
+tar = { version = "0.4", default-features = false }
+thiserror.workspace = true
+unicode-normalization = "0.1"
+zip.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz", "encoder"] }
+tempfile = "3"
+
+[lints]
+workspace = true

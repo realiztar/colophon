@@ -5,14 +5,18 @@
 //! documents are resolved with [`resolve_href`].
 
 use std::fmt;
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 use rbook::Epub;
 
 use crate::cfi::Step;
 use crate::encryption::{Encryption, percent_decode};
 use crate::error::{Error, Result};
+use crate::features::Features;
+use crate::figures::Figure;
+use crate::navigation::PageTarget;
 
 /// Book-level metadata, as declared by the publisher in the package document.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -85,6 +89,9 @@ pub struct TocEntry {
 /// An opened, DRM-free EPUB.
 pub struct Book {
     epub: Epub,
+    /// For a Readium LCP book: a copy of the package with its navigation
+    /// documents decrypted, which rbook parsed (see [`navigation_copy`]).
+    navigation: Option<Epub>,
     metadata: Metadata,
     spine: Vec<SpineItem>,
     toc: Vec<TocEntry>,
@@ -92,6 +99,10 @@ pub struct Book {
     cover: Option<String>,
     /// CFI step of `<spine>` inside `<package>` (`/6` in most books).
     spine_step: u32,
+    // Read on first use: each needs a pass over the book's documents.
+    pub(crate) page_list: OnceLock<Vec<PageTarget>>,
+    pub(crate) figures: OnceLock<Vec<Figure>>,
+    pub(crate) features: OnceLock<Features>,
 }
 
 impl fmt::Debug for Book {
@@ -103,22 +114,50 @@ impl fmt::Debug for Book {
     }
 }
 
+/// An EPUB held in memory, which can be opened more than once without a copy.
+#[derive(Clone)]
+pub(crate) struct SharedBytes(Arc<Vec<u8>>);
+
+impl SharedBytes {
+    pub(crate) fn new(bytes: Vec<u8>) -> Self {
+        Self(Arc::new(bytes))
+    }
+}
+
+impl AsRef<[u8]> for SharedBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 impl Book {
     /// Opens an `.epub` file (or a directory with an unzipped EPUB).
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let epub = Epub::options().open(path.as_ref()).map_err(invalid)?;
-        Self::from_epub(epub)
+        let path = path.as_ref();
+        match Epub::options().open(path) {
+            Ok(epub) => Self::build(epub, None),
+            Err(e) => Err(encrypted_or_invalid(Epub::options().skip_toc(true).open(path), e)),
+        }
     }
 
     /// Opens an EPUB held in memory (e.g. read through an Android content URI).
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
-        let epub = Epub::options().read(Cursor::new(bytes)).map_err(invalid)?;
-        Self::from_epub(epub)
+        Self::from_shared_bytes(SharedBytes::new(bytes))
     }
 
-    fn from_epub(epub: Epub) -> Result<Self> {
+    pub(crate) fn from_shared_bytes(bytes: SharedBytes) -> Result<Self> {
+        match Epub::options().read(Cursor::new(bytes.clone())) {
+            Ok(epub) => Self::build(epub, None),
+            Err(e) => Err(encrypted_or_invalid(Epub::options().skip_toc(true).read(Cursor::new(bytes)), e)),
+        }
+    }
+
+    /// Builds the book from what rbook read. With `lcp_key`, the content key of
+    /// a Readium LCP book, `epub` was opened without its navigation documents
+    /// (they are encrypted): they are read from a decrypted copy.
+    pub(crate) fn build(epub: Epub, lcp_key: Option<[u8; 32]>) -> Result<Self> {
         let metadata = read_metadata(&epub);
-        let encryption = read_encryption(&epub, &metadata)?;
+        let encryption = read_encryption(&epub, &metadata, lcp_key)?;
 
         let spine: Vec<SpineItem> = epub
             .spine()
@@ -140,7 +179,13 @@ impl Book {
             return Err(Error::Invalid("the reading order (spine) is empty".into()));
         }
 
-        let toc = epub
+        let navigation = match lcp_key {
+            Some(_) => Some(navigation_copy(&epub, &encryption)?),
+            None => None,
+        };
+        let toc = navigation
+            .as_ref()
+            .unwrap_or(&epub)
             .toc()
             .contents()
             .map(|root| root.iter().map(|e| toc_entry(&e, &spine)).collect())
@@ -148,7 +193,35 @@ impl Book {
         let cover = epub.manifest().cover_image().map(|c| c.href().path().decode().into_owned());
         let spine_step = spine_step(&epub)?;
 
-        Ok(Self { epub, metadata, spine, toc, encryption, cover, spine_step })
+        Ok(Self {
+            epub,
+            navigation,
+            metadata,
+            spine,
+            toc,
+            encryption,
+            cover,
+            spine_step,
+            page_list: OnceLock::new(),
+            figures: OnceLock::new(),
+            features: OnceLock::new(),
+        })
+    }
+
+    /// The package as rbook read it.
+    pub(crate) fn epub(&self) -> &Epub {
+        &self.epub
+    }
+
+    /// The package whose navigation documents (nav, NCX, guide) rbook parsed:
+    /// the book itself, or a decrypted copy for an LCP book.
+    pub(crate) fn navigation_epub(&self) -> &Epub {
+        self.navigation.as_ref().unwrap_or(&self.epub)
+    }
+
+    /// The EPUB version the package declares: `2.0`, `3.0`, `3.3`…
+    pub fn version(&self) -> String {
+        self.epub.package().version_str().trim().to_string()
     }
 
     pub fn metadata(&self) -> &Metadata {
@@ -173,14 +246,14 @@ impl Book {
         self.spine.iter().position(|item| item.path == path)
     }
 
-    /// Reads a resource by absolute decoded path. Obfuscated fonts are returned usable.
+    /// Reads a resource by absolute decoded path. Obfuscated fonts are returned
+    /// usable (and resources of an LCP book opened with its passphrase, decrypted).
     pub fn resource(&self, path: &str) -> Result<Vec<u8>> {
-        let mut bytes = self
+        let bytes = self
             .epub
             .read_resource_bytes(encode_for_rbook(path).as_str())
             .map_err(|_| Error::MissingResource(path.to_string()))?;
-        self.encryption.deobfuscate(path, &mut bytes);
-        Ok(bytes)
+        self.encryption.decode(path, bytes)
     }
 
     /// Source of a content document of the spine, as text.
@@ -273,7 +346,7 @@ fn encode_for_rbook(path: &str) -> String {
 }
 
 /// Content documents must be UTF-8 or UTF-16 (OCF); tolerate stray bytes.
-fn decode_text(bytes: Vec<u8>) -> String {
+pub(crate) fn decode_text(bytes: Vec<u8>) -> String {
     match bytes.as_slice() {
         [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
         [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
@@ -287,13 +360,30 @@ fn utf16(bytes: &[u8], from: fn([u8; 2]) -> u16) -> String {
     String::from_utf16_lossy(&units)
 }
 
-fn invalid(error: impl fmt::Display) -> Error {
+pub(crate) fn invalid(error: impl fmt::Display) -> Error {
     Error::Invalid(error.to_string())
 }
 
-fn non_empty(s: &str) -> Option<String> {
+/// rbook parses the navigation documents while opening, and fails on encrypted
+/// ones: a book that fails that way is reported as DRM-protected, not as
+/// malformed. `without_toc` is the same book opened without them.
+fn encrypted_or_invalid<E>(without_toc: std::result::Result<Epub, E>, error: impl fmt::Display) -> Error {
+    if let Ok(epub) = without_toc
+        && let Err(drm @ Error::DrmProtected { .. }) = read_encryption(&epub, &read_metadata(&epub), None)
+    {
+        return drm;
+    }
+    invalid(error)
+}
+
+pub(crate) fn non_empty(s: &str) -> Option<String> {
     let s = s.trim();
     (!s.is_empty()).then(|| s.to_string())
+}
+
+/// Whitespace runs collapsed to one space, trimmed.
+pub(crate) fn collapse_whitespace(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn read_metadata(epub: &Epub) -> Metadata {
@@ -350,7 +440,7 @@ const DRM_MARKERS: &[(&str, &str)] = &[
     ("/META-INF/sinf.xml", "Apple FairPlay"),
 ];
 
-fn read_encryption(epub: &Epub, metadata: &Metadata) -> Result<Encryption> {
+fn read_encryption(epub: &Epub, metadata: &Metadata, lcp_key: Option<[u8; 32]>) -> Result<Encryption> {
     let marker = DRM_MARKERS.iter().find(|(path, _)| epub.contains_resource(*path));
     let path = "/META-INF/encryption.xml";
     if !epub.contains_resource(path) {
@@ -359,17 +449,61 @@ fn read_encryption(epub: &Epub, metadata: &Metadata) -> Result<Encryption> {
     }
     let xml = decode_text(epub.read_resource_bytes(path).map_err(invalid)?);
     let identifiers: Vec<String> = epub.metadata().identifiers().map(|i| i.value().to_string()).collect();
-    Encryption::parse(&xml, metadata.identifier.as_deref(), &identifiers).map_err(|e| match (e, marker) {
-        (Error::DrmProtected { .. }, Some((_, scheme))) => Error::DrmProtected { scheme: scheme.to_string() },
-        (e, _) => e,
+    Encryption::parse(&xml, metadata.identifier.as_deref(), &identifiers, lcp_key).map_err(|e| {
+        match (e, marker) {
+            (Error::DrmProtected { .. }, Some((_, scheme))) => {
+                Error::DrmProtected { scheme: scheme.to_string() }
+            }
+            (e, _) => e,
+        }
     })
+}
+
+const NAV_PROPERTY: &str = "nav";
+pub(crate) const NCX_MEDIA_TYPE: &str = "application/x-dtbncx+xml";
+
+/// rbook reads the navigation documents (nav, NCX) itself while opening, and
+/// can't decrypt them. For an LCP book it parses them from this: a small
+/// in-memory copy of the container, the package document and those documents,
+/// decrypted.
+fn navigation_copy(epub: &Epub, encryption: &Encryption) -> Result<Epub> {
+    let mut paths =
+        vec!["/META-INF/container.xml".to_string(), epub.package().location().decode().into_owned()];
+    paths.extend(
+        epub.manifest()
+            .iter()
+            .filter(|e| e.properties().has_property(NAV_PROPERTY) || e.media_type() == NCX_MEDIA_TYPE)
+            .map(|e| e.href().path().decode().into_owned()),
+    );
+    let mut files = Vec::new();
+    for path in paths {
+        // A missing navigation document leaves the book without that navigation.
+        let Ok(bytes) = epub.read_resource_bytes(encode_for_rbook(&path).as_str()) else { continue };
+        files.push((path.trim_start_matches('/').to_string(), encryption.decode(&path, bytes)?));
+    }
+    let zip = stored_zip(&files).map_err(invalid)?;
+    Epub::options().read(Cursor::new(zip)).map_err(invalid)
+}
+
+/// An EPUB container with `files` stored uncompressed.
+fn stored_zip(files: &[(String, Vec<u8>)]) -> zip::result::ZipResult<Vec<u8>> {
+    use zip::write::{SimpleFileOptions, ZipWriter};
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("mimetype", options)?;
+    zip.write_all(b"application/epub+zip")?;
+    for (name, data) in files {
+        zip.start_file(name.as_str(), options)?;
+        zip.write_all(data)?;
+    }
+    Ok(zip.finish()?.into_inner())
 }
 
 fn toc_entry(entry: &rbook::epub::toc::EpubTocEntry<'_>, spine: &[SpineItem]) -> TocEntry {
     let href = entry.href();
     let path = href.map(|h| h.path().decode().into_owned());
     TocEntry {
-        label: entry.label().split_whitespace().collect::<Vec<_>>().join(" "),
+        label: collapse_whitespace(entry.label()),
         fragment: href.and_then(|h| h.fragment()).map(percent_decode),
         spine_index: path.as_deref().and_then(|p| spine.iter().position(|s| s.path == p)),
         path,
@@ -396,6 +530,7 @@ fn spine_step(epub: &Epub) -> Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{epub, package, xhtml};
 
     #[test]
     fn resolves_relative_links() {
@@ -428,5 +563,77 @@ mod tests {
     #[test]
     fn escapes_literal_characters_for_rbook() {
         assert_eq!(encode_for_rbook("/a/100% #1?.xhtml"), "/a/100%25 %231%3F.xhtml");
+    }
+
+    #[test]
+    fn book_can_be_shared_between_threads() {
+        fn shareable<T: Send + Sync>() {}
+        shareable::<Book>();
+    }
+
+    const NCX: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head><meta name="dtb:uid" content="x"/></head><docTitle><text>T</text></docTitle>
+  <navMap><navPoint id="n1" playOrder="1"><navLabel><text>Uno</text></navLabel><content src="c1.xhtml"/></navPoint></navMap>
+</ncx>"#;
+
+    const NAV: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>N</title></head>
+<body><nav epub:type="toc"><ol><li><a href="c1.xhtml">Uno</a></li></ol></nav></body></html>"#;
+
+    fn open(version: &str, metadata: &str, ncx_only: bool) -> Book {
+        let (manifest, spine, nav_file) = if ncx_only {
+            (
+                r#"<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>"#,
+                r#"<spine toc="ncx"><itemref idref="c1"/></spine>"#,
+                ("OEBPS/toc.ncx", NCX),
+            )
+        } else {
+            (
+                r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>"#,
+                r#"<spine><itemref idref="c1"/></spine>"#,
+                ("OEBPS/nav.xhtml", NAV),
+            )
+        };
+        let opf = package(version, metadata, manifest, spine);
+        let chapter = xhtml("<p>Texto</p>");
+        let files = [
+            ("OEBPS/content.opf", opf.as_bytes()),
+            (nav_file.0, nav_file.1.as_bytes()),
+            ("OEBPS/c1.xhtml", chapter.as_bytes()),
+        ];
+        Book::from_bytes(epub(&files)).unwrap()
+    }
+
+    #[test]
+    fn opens_epub2_with_only_an_ncx() {
+        let book = open("2.0", "", true);
+        assert_eq!(book.version(), "2.0");
+        assert_eq!(book.toc()[0].label, "Uno");
+        assert_eq!(book.toc()[0].spine_index, Some(0));
+        assert_eq!(book.text(0).unwrap(), "Texto");
+    }
+
+    #[test]
+    fn opens_epub_3_3() {
+        let book = open("3.3", "", false);
+        assert_eq!(book.version(), "3.3");
+        assert_eq!(book.toc()[0].label, "Uno");
+        assert!(!book.features().fixed_layout);
+    }
+
+    #[test]
+    fn opens_fixed_layout_books() {
+        let metadata = r#"<meta property="rendition:layout">pre-paginated</meta>
+    <meta property="rendition:orientation">landscape</meta>"#;
+        let book = open("3.0", metadata, false);
+        assert_eq!(book.version(), "3.0");
+        assert_eq!(book.text(0).unwrap(), "Texto");
+        assert!(book.features().fixed_layout);
+        // EPUB 2 fixed layout (Kobo, Amazon).
+        let book = open("2.0", r#"<meta name="fixed-layout" content="true"/>"#, true);
+        assert!(book.features().fixed_layout);
     }
 }

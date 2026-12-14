@@ -4,7 +4,9 @@
 //! bytes of embedded fonts with a key derived from the book identifier, so the
 //! font can't be trivially extracted. Reading systems must undo it to use the
 //! font. It is not DRM. Any other algorithm in `encryption.xml` means real
-//! encryption, i.e. DRM, which Colophon refuses to open.
+//! encryption, i.e. DRM, which Colophon refuses to open. The one exception is
+//! a Readium LCP book of the public basic test profile opened with its
+//! passphrase (see [`crate::lcp`]): its resources are decrypted on read.
 
 use std::collections::HashMap;
 
@@ -31,15 +33,28 @@ pub(crate) struct Encryption {
     resources: HashMap<String, Obfuscation>,
     idpf_key: Option<[u8; 20]>,
     adobe_key: Option<[u8; 16]>,
+    /// Resources encrypted with Readium LCP, and whether they were deflated
+    /// before encryption.
+    lcp_resources: HashMap<String, bool>,
+    /// The content key of an LCP basic-profile book opened with its passphrase.
+    lcp_key: Option<[u8; 32]>,
 }
 
 impl Encryption {
     /// Parses `encryption.xml`. Fails with [`Error::DrmProtected`] when a
-    /// resource uses anything other than font obfuscation.
-    pub(crate) fn parse(xml: &str, unique_identifier: Option<&str>, identifiers: &[String]) -> Result<Self> {
+    /// resource uses anything other than font obfuscation, except that with
+    /// `lcp_key`, the content key of a Readium LCP book, its AES-256-CBC
+    /// resources are accepted and decrypted on read.
+    pub(crate) fn parse(
+        xml: &str,
+        unique_identifier: Option<&str>,
+        identifiers: &[String],
+        lcp_key: Option<[u8; 32]>,
+    ) -> Result<Self> {
         let doc = roxmltree::Document::parse(xml)
             .map_err(|e| Error::Xml { path: "META-INF/encryption.xml".into(), message: e.to_string() })?;
         let mut resources = HashMap::new();
+        let mut lcp_resources = HashMap::new();
         for data in doc.descendants().filter(|n| n.has_tag_name((XMLENC_NS, "EncryptedData"))) {
             let algorithm = data
                 .descendants()
@@ -54,6 +69,10 @@ impl Encryption {
             let kind = match algorithm {
                 IDPF_OBFUSCATION => Obfuscation::Idpf,
                 ADOBE_OBFUSCATION => Obfuscation::Adobe,
+                crate::lcp::AES256_CBC if lcp_key.is_some() => {
+                    lcp_resources.insert(normalize_uri(uri), deflated(data));
+                    continue;
+                }
                 other => {
                     return Err(Error::DrmProtected { scheme: describe_scheme(other) });
                 }
@@ -66,7 +85,18 @@ impl Encryption {
             Sha1::digest(cleaned.as_bytes()).into()
         });
         let adobe_key = identifiers.iter().find_map(|id| adobe_key_from_identifier(id));
-        Ok(Self { resources, idpf_key, adobe_key })
+        Ok(Self { resources, idpf_key, adobe_key, lcp_resources, lcp_key })
+    }
+
+    /// The bytes of resource `path` as published: font obfuscation undone and,
+    /// in an LCP book opened with its passphrase, decrypted.
+    pub(crate) fn decode(&self, path: &str, mut bytes: Vec<u8>) -> Result<Vec<u8>> {
+        if let (Some(&deflated), Some(key)) = (self.lcp_resources.get(path), &self.lcp_key) {
+            return crate::lcp::decrypt_resource(key, &bytes, deflated)
+                .ok_or_else(|| Error::Invalid(format!("could not decrypt {path}")));
+        }
+        self.deobfuscate(path, &mut bytes);
+        Ok(bytes)
     }
 
     /// Undoes obfuscation in place if `path` is an obfuscated resource.
@@ -90,6 +120,12 @@ impl Encryption {
     pub(crate) fn obfuscation_of(&self, path: &str) -> Option<Obfuscation> {
         self.resources.get(path).copied()
     }
+}
+
+/// Whether an `EncryptedData` declares its resource deflated before encryption
+/// (`<Compression Method="8"/>`, as LCP does for text).
+fn deflated(data: roxmltree::Node<'_, '_>) -> bool {
+    data.descendants().any(|n| n.tag_name().name() == "Compression" && n.attribute("Method") == Some("8"))
 }
 
 fn xor_prefix(bytes: &mut [u8], key: &[u8], len: usize) {
@@ -158,7 +194,7 @@ mod tests {
 
     #[test]
     fn idpf_obfuscation_round_trips() {
-        let enc = Encryption::parse(ENCRYPTION_XML, Some(" urn:uuid:1234 \n"), &[]).unwrap();
+        let enc = Encryption::parse(ENCRYPTION_XML, Some(" urn:uuid:1234 \n"), &[], None).unwrap();
         assert_eq!(enc.obfuscation_of("/OEBPS/fonts/Some Font.otf"), Some(Obfuscation::Idpf));
         let original: Vec<u8> = (0..3000u32).map(|i| (i % 251) as u8).collect();
         let mut data = original.clone();
@@ -171,8 +207,8 @@ mod tests {
 
     #[test]
     fn idpf_key_ignores_whitespace_in_identifier() {
-        let a = Encryption::parse(ENCRYPTION_XML, Some("urn:uuid:1234"), &[]).unwrap();
-        let b = Encryption::parse(ENCRYPTION_XML, Some(" urn:uuid:\t1234\n"), &[]).unwrap();
+        let a = Encryption::parse(ENCRYPTION_XML, Some("urn:uuid:1234"), &[], None).unwrap();
+        let b = Encryption::parse(ENCRYPTION_XML, Some(" urn:uuid:\t1234\n"), &[], None).unwrap();
         assert_eq!(a.idpf_key, b.idpf_key);
     }
 
@@ -188,7 +224,7 @@ mod tests {
     fn real_encryption_is_reported_as_drm() {
         let xml = ENCRYPTION_XML
             .replace("http://www.idpf.org/2008/embedding", "http://www.w3.org/2001/04/xmlenc#aes128-cbc");
-        let err = Encryption::parse(&xml, Some("id"), &[]).unwrap_err();
+        let err = Encryption::parse(&xml, Some("id"), &[], None).unwrap_err();
         assert!(matches!(err, Error::DrmProtected { .. }));
     }
 }
