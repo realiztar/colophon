@@ -75,11 +75,11 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Fit, zoom, two pages, thumbnails, rotation | Done | |
-| Search and text selection | Done | In PDFs that have text. |
+| Search and text selection | Done | In PDFs and DjVu books that have text. |
 | Trimming margins | Done | |
-| Highlights and notes on PDFs | Planned | |
+| Highlights and notes on PDFs | Done | Five colors and a note, listed by page and exported with the others. DjVu books with text too. |
 | OCR for scanned PDFs | Planned | |
-| Password-protected PDFs | Planned | Today Colophon says the PDF needs a password. |
+| Password-protected PDFs | Done | Colophon asks for it and can keep it in the system's safe for that book. |
 
 ## Comics and manga
 
@@ -100,9 +100,9 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Language of the voice | Done | From the book's language, else detected from the text. |
 | Sentence highlighted as it is read, pages turning | Done | |
 | Pace | Done | 0.8x to 2x for the voice. |
-| Local voice engines and voices from a service | Partly | The audio library supports Piper and OpenAI-compatible voices with your own key; choosing them in Settings is next. |
-| Pitch and voice choice | Planned | |
+| Local voice engines and voices from a service | Done | Settings > Reading: the device's voices, Piper (a downloaded voice, on the desktop) or an OpenAI-compatible service with your own key, kept in the system's safe. |
+| Pitch and voice choice | Done | Any of the system's voices, or Automatic by the book's language; lower, normal or higher pitch. |
 | Audiobooks: M4B, MP3, M4A, Ogg | Done | A file, or a folder of tracks. |
 | Chapters, bookmarks, speed, sleep timer | Done | Speed 0.75x to 3x, kept between books. |
-| Playing in the background, media controls | Planned | Today the sound stops when the player closes. |
+| Playing in the background, media controls | Done | A mini player while you browse; the system's media controls (MPRIS on Linux, the media overlay on Windows, the notification on Android) with a foreground service on Android. Tested on Linux; Windows and Android are built but not yet tried on a device. |
 | EPUBs with synchronized audio | Planned | See media overlays. |
