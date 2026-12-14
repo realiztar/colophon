@@ -1,7 +1,7 @@
 //! DjVu documents as pages, from colophon-djvu: painted for the viewer,
 //! searched in their hidden text, and that text picked out where the
-//! reader drags. Scans without hidden text show the same; searching them
-//! finds nothing.
+//! reader drags. Pages without hidden text can have it recognized (see
+//! `recognized`).
 
 use std::path::{Path, PathBuf};
 
@@ -112,6 +112,18 @@ impl Text for DjvuPages {
             }
         }
     }
+
+    /// A page without hidden text has none to search: its text can be
+    /// recognized. A page whose text can't be read is left alone.
+    fn has_text(&self, index: usize) -> bool {
+        if !self.0.has_text() {
+            return false;
+        }
+        match self.0.text(index) {
+            Ok(runs) => runs.iter().flat_map(|r| r.text.chars()).any(|c| !c.is_whitespace()),
+            Err(_) => true,
+        }
+    }
 }
 
 /// A rectangle in page pixels as fractions of the page.
@@ -159,8 +171,10 @@ mod tests {
         assert!(picked.starts_with("Colophon reads DjVu\nhid"), "{picked:?}");
         assert_eq!(rects.len(), 2);
 
-        // Nothing to find where there is no text.
+        // Nothing to find where there is no text: that page can have its
+        // text recognized.
         assert!(text.boxes(0, "hidden").is_empty());
+        assert!(!text.has_text(0) && text.has_text(1) && text.has_text(2));
     }
 
     #[test]

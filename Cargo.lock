@@ -1438,6 +1438,7 @@ dependencies = [
  "colophon-djvu",
  "colophon-epub",
  "colophon-media",
+ "colophon-ocr",
  "colophon-pdf",
  "colophon-spike-books3d",
  "colophon-spike-ui",
