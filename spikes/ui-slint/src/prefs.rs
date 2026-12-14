@@ -82,6 +82,8 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("connect-friends", app.global::<Connect>().get_friends_on().to_string()),
         ("connect-activity", app.global::<Connect>().get_activity_on().to_string()),
         ("connect-together", app.global::<Connect>().get_together_on().to_string()),
+        // The keys set in Settings, where they differ from the defaults.
+        ("shortcuts", crate::shortcuts::text()),
     ])
 }
 
@@ -133,6 +135,7 @@ pub fn load(app: &App, dir: &Path) -> Lang {
             // 3: one the reader brought, "own-font".
             "font" => int().into_iter().for_each(|v| app.set_reading_font(v.clamp(0, 3))),
             "own-font" => app.global::<Fonts>().set_chosen(value.into()),
+            "shortcuts" => crate::shortcuts::load(value),
             "justify" => bool().into_iter().for_each(|v| app.set_justify(v)),
             // "pages" once meant 0 automatic, 1 one, 2 two: one page is the
             // default now, and two pages a choice of their own.

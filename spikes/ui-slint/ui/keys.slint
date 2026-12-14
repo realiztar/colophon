@@ -1,0 +1,61 @@
+// Keyboard shortcuts (shortcuts.rs): what a key does in the reader, the
+// page viewer and the audiobook player, as the reader set them in
+// Settings. A key handler asks `Keys.action` what the key pressed means
+// where it is, and does that.
+
+export enum KeyAction {
+    none,
+    next-page,
+    previous-page,
+    first-page,
+    last-page,
+    contents,
+    search,
+    bookmark,
+    notes,
+    text-panel,
+    read-aloud,
+    full-screen,
+    show-controls,
+    jump-back,
+    larger-text,
+    smaller-text,
+    default-size,
+    zoom-in,
+    zoom-out,
+    zoom-reset,
+    play-pause,
+    skip-forward,
+    skip-back,
+    back,
+}
+
+// An action as Settings lists it.
+export struct ShortcutRow {
+    name: string,
+    // "Ctrl+T", or "Not set".
+    keys: string,
+    // The other actions that a key of this one also does where both work,
+    // or empty.
+    conflict: string,
+    // More words that should find it in the search.
+    also: string,
+}
+
+export global Keys {
+    // The action of a key pressed in a place: 0 the reader, 1 the page
+    // viewer, 2 the audiobook player, 3 anywhere else. Then the key's text
+    // and its modifiers: control, alt, shift, meta.
+    pure callback action(int, string, bool, bool, bool, bool) -> KeyAction;
+
+    // For Settings: the actions, and whether keys can be set at all (not
+    // on Android).
+    in property <[ShortcutRow]> rows;
+    in property <bool> available: true;
+    // The row waiting for its new key, or -1.
+    in-out property <int> capturing: -1;
+    // The key pressed for row `capturing`, as for `action`. False when it
+    // was only a modifier: the row keeps waiting.
+    callback set(int, string, bool, bool, bool, bool) -> bool;
+    callback reset();
+}

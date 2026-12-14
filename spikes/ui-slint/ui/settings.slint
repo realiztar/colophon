@@ -9,6 +9,7 @@ import { Assistant } from "assistant.slint";
 import { Connect } from "social.slint";
 import { Aloud } from "leaf.slint";
 import { Fonts } from "fonts.slint";
+import { Keys, ShortcutRow } from "keys.slint";
 
 export struct Swatch {
     paper: color,
@@ -384,6 +385,77 @@ component RowButton inherits Rectangle {
     }
 }
 
+// A keyboard shortcut: what it does, and its keys on a button that waits
+// for a new one. A key it shares with another action says so under it.
+component KeyRow inherits Rectangle {
+    in property <ShortcutRow> shortcut;
+    in property <bool> capturing;
+    callback clicked;
+
+    property <bool> shown: SettingsSearch.query == ""
+        || SettingsSearch.matches(shortcut.name + " " + shortcut.keys + " " + shortcut.also, SettingsSearch.query);
+    property <length> button-width: min(250px, root.width * 0.45);
+
+    height: shown ? max(60px, words.preferred-height + 24px) : 0px;
+    visible: shown;
+
+    words := VerticalLayout {
+        x: 18px;
+        y: (root.height - self.height) / 2;
+        width: root.width - button-width - 52px;
+        height: self.preferred-height;
+        spacing: 3px;
+        Text {
+            text: shortcut.name;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+        if shortcut.conflict != "": Text {
+            text: shortcut.conflict;
+            color: #e5484d;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+
+    Rectangle {
+        x: root.width - self.width - 18px;
+        y: (root.height - self.height) / 2;
+        width: button-width;
+        height: 36px;
+        border-radius: 10px;
+        background: capturing ? Theme.accent : touch.has-hover ? Theme.text.with-alpha(0.1) : Theme.raised;
+        border-width: shortcut.conflict != "" && !capturing ? 1.5px : 0px;
+        border-color: #e5484d;
+        accessible-role: button;
+        accessible-label: shortcut.name + ": " + shortcut.keys;
+        accessible-action-default => { root.clicked(); }
+        Text {
+            width: parent.width - 16px;
+            text: capturing ? @tr("Press a key…") : shortcut.keys;
+            color: capturing ? Theme.on-accent : Theme.text;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    Rectangle {
+        x: 18px;
+        y: root.height - 1px;
+        width: root.width - 36px;
+        height: 1px;
+        background: Theme.hairline;
+    }
+}
+
 export component Settings inherits Rectangle {
     in property <[Swatch]> swatches;
     in property <[string]> swatch-names;
@@ -478,6 +550,34 @@ export component Settings inherits Rectangle {
         { icon: @image-url("icons/shield.svg"), label: @tr("Privacy and data") },
         { icon: @image-url("icons/info.svg"), label: @tr("About") },
     ];
+
+    // Keyboard shortcuts: takes the next key for the row that waits for
+    // one. Escape, or the keyboard going elsewhere, stops the wait.
+    key-catcher := FocusScope {
+        x: 0;
+        y: 0;
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if Keys.capturing < 0 {
+                return reject;
+            }
+            if event.text == Key.Escape {
+                Keys.capturing = -1;
+                return accept;
+            }
+            if Keys.set(Keys.capturing, event.text, event.modifiers.control, event.modifiers.alt,
+                event.modifiers.shift, event.modifiers.meta) {
+                Keys.capturing = -1;
+            }
+            accept
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                Keys.capturing = -1;
+            }
+        }
+    }
 
     property <length> pad: wide ? 32px : 16px;
     property <length> nav-width: wide ? 272px : 0px;
@@ -1024,6 +1124,36 @@ export component Settings inherits Rectangle {
                             color: Theme.text-2;
                             font-size: 13px;
                             vertical-alignment: center;
+                        }
+                    }
+                    // What each key does while reading, looking at pages
+                    // or listening. Not on Android, where a keyboard is rare.
+                    if Keys.available: Section {
+                        title: @tr("Keyboard shortcuts");
+                        for row[index] in Keys.rows: KeyRow {
+                            shortcut: row;
+                            capturing: Keys.capturing == index;
+                            clicked => {
+                                Keys.capturing = Keys.capturing == index ? -1 : index;
+                                if Keys.capturing >= 0 {
+                                    key-catcher.focus();
+                                }
+                            }
+                        }
+                        Row {
+                            title: @tr("Reset to defaults");
+                            hint: @tr("Click an action, then press its new key, with Ctrl, Alt or Shift if you like. Escape leaves it as it was.");
+                            also: "keyboard teclado shortcuts atajos keys teclas";
+                            control-width: 150px;
+                            control-height: 36px;
+                            last: true;
+                            RowButton {
+                                text: @tr("Reset");
+                                clicked => {
+                                    Keys.capturing = -1;
+                                    Keys.reset();
+                                }
+                            }
                         }
                     }
                 }

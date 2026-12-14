@@ -30,6 +30,7 @@ mod prefs;
 mod reading;
 mod secrets;
 mod series;
+mod shortcuts;
 mod tools;
 
 pub use library::data_dir;
@@ -279,6 +280,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     curate::connect(&app, launch.cache.join("discover"));
     series::connect(&app);
     fonts::connect(&app);
+    shortcuts::connect(&app);
     curate::refresh(&app);
     series::scan(&app);
     connect::connect(&app, &data, launch.cache.join("connect"), !app.get_test_library());
@@ -479,6 +481,7 @@ fn connect(app: &App) {
             app.set_version(version_text(lang).into());
             refresh_texts(&app);
             fonts::show(&app);
+            shortcuts::show(&app);
             discover::language_changed(&app);
             connect::language_changed(&app);
         }

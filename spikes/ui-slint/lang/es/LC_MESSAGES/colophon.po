@@ -1814,3 +1814,15 @@ msgstr "Leyendo con esta"
 
 msgid "TrueType, OpenType or WOFF files of your own. Colophon keeps a copy and comes with none: make sure each font's license lets you use it."
 msgstr "Archivos TrueType, OpenType o WOFF tuyos. Colophon guarda una copia y no trae ninguna: fijate que la licencia de cada fuente te deje usarla."
+
+msgid "Keyboard shortcuts"
+msgstr "Atajos de teclado"
+
+msgid "Press a key…"
+msgstr "Apretá una tecla…"
+
+msgid "Reset to defaults"
+msgstr "Volver a las teclas de siempre"
+
+msgid "Click an action, then press its new key, with Ctrl, Alt or Shift if you like. Escape leaves it as it was."
+msgstr "Hacé clic en una acción y después apretá su tecla nueva, con Ctrl, Alt o Mayús si querés. Escape la deja como estaba."
