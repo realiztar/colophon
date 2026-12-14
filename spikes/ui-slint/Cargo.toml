@@ -24,6 +24,8 @@ colophon-comic = { path = "../../crates/colophon-comic" }
 colophon-pdf = { path = "../../crates/colophon-pdf" }
 colophon-djvu = { path = "../../crates/colophon-djvu" }
 colophon-audio = { path = "../../crates/colophon-audio" }
+# The system's media controls for audiobooks, and playing on in the background.
+colophon-media = { path = "../../crates/colophon-media" }
 # The library's keys: a hash of each imported file.
 sha2 = "0.10"
 log.workspace = true

@@ -19,7 +19,11 @@ export struct AudioMark {
 }
 
 export global Listening {
+    // A book is loaded into the player.
     in-out property <bool> open;
+    // The player fills the window; otherwise a mini player stands for it
+    // and the book goes on playing.
+    in-out property <bool> shown;
     in property <string> title;
     in property <string> author;
     in property <string> narrator;
@@ -48,6 +52,7 @@ export global Listening {
     // 0 none, 1 chapters, 2 bookmarks, 3 the sleep timer.
     in-out property <int> sheet;
 
+    // Stops the book and puts it away.
     callback close();
     callback toggle();
     callback skip(float);
@@ -169,7 +174,7 @@ export component AudioPlayer inherits Rectangle {
                 if Listening.sheet != 0 {
                     Listening.sheet = 0;
                 } else {
-                    Listening.close();
+                    Listening.shown = false;
                 }
                 return accept;
             }
@@ -206,7 +211,7 @@ export component AudioPlayer inherits Rectangle {
             icon: @image-url("icons/back.svg");
             label: @tr("Back");
             tint: #f2f0ec;
-            clicked => { Listening.close(); }
+            clicked => { Listening.shown = false; }
         }
         Rectangle { horizontal-stretch: 1; }
         IconButton {
@@ -546,5 +551,86 @@ export component AudioPlayer inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+// The book that plays while the player is put away: its cover, its chapter,
+// play and pause, and stop. A tap brings the player back.
+export component MiniPlayer inherits Rectangle {
+    height: 64px;
+    border-radius: 16px;
+    background: Listening.tint.darker(0.55);
+    border-width: 1px;
+    border-color: #ffffff14;
+    drop-shadow-color: #00000070;
+    drop-shadow-blur: 20px;
+    drop-shadow-offset-y: 6px;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: @tr("Now playing: {}", Listening.title);
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Listening.shown = true; }
+    }
+
+    HorizontalLayout {
+        padding: 10px;
+        padding-right: 6px;
+        spacing: 12px;
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            border-radius: 8px;
+            background: #ffffff14;
+            clip: true;
+            if Listening.cover.width > 0: Image {
+                source: Listening.cover;
+                width: parent.width;
+                height: parent.height;
+                image-fit: cover;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: Listening.title;
+                color: #f2f0ec;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: Listening.chapter;
+                color: #f2f0ecb0;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Listening.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+            label: Listening.playing ? @tr("Pause") : @tr("Play");
+            tint: #f2f0ec;
+            clicked => { Listening.toggle(); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/close.svg");
+            label: @tr("Stop");
+            tint: #f2f0ecb0;
+            clicked => { Listening.close(); }
+        }
+    }
+
+    // How far into the chapter.
+    Rectangle {
+        x: 0;
+        y: parent.height - self.height;
+        width: parent.width * clamp(Listening.knob / max(Listening.length, 1), 0, 1);
+        height: 2px;
+        background: Theme.ribbon;
     }
 }

@@ -127,6 +127,9 @@ mod cpal_output {
     struct Ring {
         samples: VecDeque<f32>,
         error: Option<String>,
+        /// Paused, on a device that can't pause its stream: the callback
+        /// plays silence and keeps the samples for later.
+        held: bool,
     }
 
     /// The system's default output device, through cpal: ALSA on Linux,
@@ -171,7 +174,7 @@ mod cpal_output {
                 config,
                 move |data: &mut [T], _| {
                     let mut ring = ring.lock().unwrap_or_else(PoisonError::into_inner);
-                    let n = data.len().min(ring.samples.len());
+                    let n = if ring.held { 0 } else { data.len().min(ring.samples.len()) };
                     for (out, sample) in data.iter_mut().zip(ring.samples.drain(..n)) {
                         *out = T::from_sample(sample);
                     }
@@ -236,9 +239,15 @@ mod cpal_output {
         }
 
         fn set_paused(&mut self, paused: bool) {
-            if let Some(stream) = &self.stream {
-                let result = if paused { stream.pause() } else { stream.play() };
-                if let Err(e) = result {
+            let Some(stream) = &self.stream else { return };
+            if paused {
+                // Some devices can't pause (ALSA's without the hardware's
+                // pause): the stream goes on, silent, holding the samples.
+                let held = stream.pause().is_err();
+                self.ring().held = held;
+            } else {
+                self.ring().held = false;
+                if let Err(e) = stream.play() {
                     self.ring().error = Some(e.to_string());
                 }
             }

@@ -2,6 +2,12 @@
 //! colophon-audio's player. The place is kept as the share of the book
 //! heard, as for any book; bookmarks are kept in `audio-bookmarks.json` in
 //! the library's folder, as seconds from the start of the book.
+//!
+//! Putting the player away leaves the book playing, with a mini player in
+//! the window. The system's media controls (colophon-media) show the book
+//! outside the app as long as it is loaded: the media keys, the lock
+//! screen, and on Android the notification and the service that keep it
+//! playing in the background.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,6 +17,7 @@ use std::time::Duration;
 
 use colophon_audio::player::Progress;
 use colophon_audio::{Audiobook, Player, PlayerEvent, Position, SleepTimer};
+use colophon_media::{Action, MediaControls, Metadata, Playback};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
 use crate::ui::{App, AudioChapter, AudioMark, Listening};
@@ -34,6 +41,10 @@ struct State {
     marks: HashMap<String, Vec<f64>>,
     file: Option<PathBuf>,
     chapters: Option<Rc<VecModel<AudioChapter>>>,
+    /// The system's media controls, while a book is loaded.
+    controls: Option<MediaControls>,
+    /// The cover the controls show, as an image file's bytes.
+    cover: Option<Vec<u8>>,
 }
 
 thread_local! {
@@ -100,8 +111,18 @@ fn speed_text(speed: f32) -> String {
     if spanish() { text.replace('.', ",") } else { text }
 }
 
-/// Opens the audiobook at `index` of the library, where it was left.
+/// Opens the audiobook at `index` of the library, where it was left. The
+/// book already playing just shows its player again.
 pub fn open(app: &App, index: usize) {
+    let listening = app.global::<Listening>();
+    if listening.get_open() {
+        if STATE.with(|s| s.borrow().index) == index {
+            app.set_reading(false);
+            listening.set_shown(true);
+            return;
+        }
+        close(app);
+    }
     let Some((path, key, cover)) = with_state(|s| {
         let book = s.books.get(index)?;
         let cover = s.model.row_data(index).filter(|item| item.has_cover).map(|item| item.cover);
@@ -134,6 +155,7 @@ pub fn open(app: &App, index: usize) {
     listening.set_author(book.author.clone().unwrap_or_default().into());
     listening.set_narrator(book.narrator.clone().unwrap_or_default().into());
     let cover = cover.or_else(|| book.cover.as_ref().and_then(|c| decode(&c.data)));
+    let cover_file = book.cover.as_ref().map(|c| c.data.clone()).or_else(|| cover.as_ref().and_then(encode));
     listening.set_tint(cover.as_ref().map_or(slint::Color::from_rgb_u8(42, 38, 34), tint));
     listening.set_cover(cover.unwrap_or_default());
     listening.set_playing(false);
@@ -163,12 +185,123 @@ pub fn open(app: &App, index: usize) {
         s.last = None;
         s.sleep = SleepTimer::Off;
         s.chapters = Some(chapters);
+        s.cover = cover_file;
+        s.controls = None;
     });
     show_marks(app);
     show_place(app, at.chapter, at.seconds);
     app.set_reading(false);
     listening.set_open(true);
+    listening.set_shown(true);
     crate::home::started(&key, true);
+    start_controls(app);
+    show_chapter(at.chapter);
+}
+
+/// Puts the book in the system's media controls.
+fn start_controls(app: &App) {
+    let mut config = colophon_media::Config::new(if spanish() { "es" } else { "en" });
+    config.window = window_handle(app);
+    let weak = app.as_weak();
+    let controls = MediaControls::new(&config, move |action| {
+        let _ = weak.upgrade_in_event_loop(move |app| act(&app, action));
+    });
+    match controls {
+        Ok(mut controls) => {
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                controls.set_speed(SPEEDS[s.speed]);
+                s.controls = Some(controls);
+            });
+        }
+        Err(e) => log::info!("no media controls: {e}"),
+    }
+}
+
+/// The window's handle, which Windows' media controls belong to.
+#[cfg(windows)]
+fn window_handle(app: &App) -> Option<isize> {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    app.window()
+        .with_winit_window(|window| match window.window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+            _ => None,
+        })
+        .flatten()
+}
+
+#[cfg(not(windows))]
+fn window_handle(_app: &App) -> Option<isize> {
+    None
+}
+
+/// What the system's controls asked for.
+fn act(app: &App, action: Action) {
+    if !app.global::<Listening>().get_open() {
+        return;
+    }
+    match action {
+        Action::Play => with_player(Player::play),
+        Action::Pause | Action::Stop => with_player(Player::pause),
+        Action::Toggle => toggle(),
+        Action::Next => with_player(Player::next_chapter),
+        Action::Previous => with_player(Player::previous_chapter),
+        Action::SeekBy(seconds) => with_player(|p| p.skip(seconds)),
+        Action::SetPosition(at) => {
+            let chapter = STATE.with(|s| s.borrow().last.map_or(0, |p| p.position.chapter));
+            with_player(|p| p.seek_to(Position { chapter, seconds: at.as_secs_f64() }));
+            show_place(app, chapter, at.as_secs_f64());
+        }
+    }
+}
+
+/// The chapter at `index`, as the system's controls show it.
+fn show_chapter(index: usize) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let s = &mut *s;
+        let (Some(book), Some(controls)) = (&s.book, &mut s.controls) else { return };
+        let length = book.chapters.get(index).map(|c| c.end - c.start).filter(|l| *l > 0.0);
+        controls.set_metadata(&Metadata {
+            title: chapter_title(book, index),
+            author: book.author.clone(),
+            album: Some(book.title.clone()),
+            cover: s.cover.clone(),
+            duration: length.map(Duration::from_secs_f64),
+        });
+    });
+}
+
+/// Playing or paused, and where in the chapter, for the system's controls.
+fn show_playback() {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let position = Duration::from_secs_f64(s.last.map_or(0.0, |p| p.position.seconds.max(0.0)));
+        let playback = if s.playing { Playback::Playing { position } } else { Playback::Paused { position } };
+        if let Some(controls) = &mut s.controls {
+            controls.set_playback(playback);
+        }
+    });
+}
+
+/// Plays if paused, pauses if playing.
+fn toggle() {
+    STATE.with(|s| {
+        let s = s.borrow();
+        if let Some(player) = &s.player {
+            if s.playing { player.pause() } else { player.play() }
+        }
+    });
+}
+
+/// A cover drawn in the app, as a PNG for the system's controls.
+fn encode(image: &Image) -> Option<Vec<u8>> {
+    let buffer = image.to_rgba8()?;
+    let image = image::RgbaImage::from_raw(buffer.width(), buffer.height(), buffer.as_bytes().to_vec())?;
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).ok()?;
+    Some(bytes)
 }
 
 fn decode(bytes: &[u8]) -> Option<Image> {
@@ -253,6 +386,7 @@ fn heard(app: &App, event: PlayerEvent) {
             if was && !playing {
                 keep(app);
             }
+            show_playback();
         }
         PlayerEvent::Progress(progress) => {
             STATE.with(|s| s.borrow_mut().last = Some(progress));
@@ -260,6 +394,7 @@ fn heard(app: &App, event: PlayerEvent) {
             if !listening.get_held() {
                 show_place(app, progress.position.chapter, progress.position.seconds);
             }
+            show_playback();
             let sleep = match (STATE.with(|s| s.borrow().sleep), progress.sleep_remaining) {
                 (SleepTimer::Off, _) => String::new(),
                 (SleepTimer::EndOfChapter, _) => tr("Fin del capítulo", "End of chapter"),
@@ -268,7 +403,7 @@ fn heard(app: &App, event: PlayerEvent) {
             };
             listening.set_sleep(sleep.into());
         }
-        PlayerEvent::Chapter(_) => {}
+        PlayerEvent::Chapter(index) => show_chapter(index),
         PlayerEvent::Ended => {
             listening.set_playing(false);
             STATE.with(|s| {
@@ -286,6 +421,7 @@ fn heard(app: &App, event: PlayerEvent) {
                 }
             });
             keep(app);
+            show_playback();
         }
         PlayerEvent::SleepTimerEnded => {
             STATE.with(|s| s.borrow_mut().sleep = SleepTimer::Off);
@@ -326,10 +462,12 @@ fn close(app: &App) {
         let mut s = s.borrow_mut();
         s.chapters = None;
         s.book = None;
-        s.player.take()
+        s.cover = None;
+        (s.player.take(), s.controls.take())
     });
     drop(state);
     listening.set_open(false);
+    listening.set_shown(false);
     listening.set_playing(false);
     listening.set_cover(Image::default());
     listening.set_chapters(ModelRc::default());
@@ -385,14 +523,7 @@ pub fn connect(app: &App) {
             close(&app);
         }
     });
-    listening.on_toggle(|| {
-        STATE.with(|s| {
-            let s = s.borrow();
-            if let Some(player) = &s.player {
-                if s.playing { player.pause() } else { player.play() }
-            }
-        });
-    });
+    listening.on_toggle(toggle);
     listening.on_skip(|seconds| with_player(|p| p.skip(f64::from(seconds))));
     listening.on_previous(|| with_player(Player::previous_chapter));
     listening.on_next(|| with_player(Player::next_chapter));
@@ -418,7 +549,11 @@ pub fn connect(app: &App) {
         let speed = STATE.with(|s| {
             let mut s = s.borrow_mut();
             s.speed = (s.speed + 1) % SPEEDS.len();
-            s.speed
+            let speed = s.speed;
+            if let Some(controls) = &mut s.controls {
+                controls.set_speed(SPEEDS[speed]);
+            }
+            speed
         });
         with_player(|p| p.set_speed(SPEEDS[speed]));
         if let Some(app) = weak.upgrade() {
@@ -493,6 +628,13 @@ pub fn connect(app: &App) {
             show_marks(&app);
         }
     });
+}
+
+/// Pauses the book, if one plays: reading aloud is about to start.
+pub fn pause() {
+    if STATE.with(|s| s.borrow().playing) {
+        with_player(Player::pause);
+    }
 }
 
 /// The speed chosen, as prefs keeps it: an index into the speeds.

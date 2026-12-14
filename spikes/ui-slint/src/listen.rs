@@ -183,6 +183,8 @@ fn piper_missing() -> String {
 
 /// Starts reading the pages on screen, finding a voice first.
 fn start(app: &App) {
+    // One voice at a time: an audiobook playing waits.
+    crate::listening::pause();
     let aloud = app.global::<Aloud>();
     aloud.set_on(true);
     aloud.set_playing(true);

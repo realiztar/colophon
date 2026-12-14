@@ -1787,3 +1787,6 @@ msgstr "Guardado."
 
 msgid "By the book's language"
 msgstr "Según el idioma del libro"
+
+msgid "Now playing: {}"
+msgstr "Sonando: {}"

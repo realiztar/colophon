@@ -1437,6 +1437,7 @@ dependencies = [
  "colophon-dict",
  "colophon-djvu",
  "colophon-epub",
+ "colophon-media",
  "colophon-pdf",
  "colophon-spike-books3d",
  "colophon-spike-ui",

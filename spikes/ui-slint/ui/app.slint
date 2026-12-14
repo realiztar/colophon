@@ -19,7 +19,7 @@ import { Detail, BookPage, Fact } from "detail.slint";
 import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom } from "reader.slint";
 import { Finder, Tools, Guide, GuideEntry, Aloud } from "leaf.slint";
 import { Pictures, PasswordPrompt, Viewer, StripPage, PageHit, PageBox, PageMark, PageNote } from "pictures.slint";
-import { AudioPlayer, Listening, AudioChapter, AudioMark } from "listening.slint";
+import { AudioPlayer, MiniPlayer, Listening, AudioChapter, AudioMark } from "listening.slint";
 import { Settings, Swatch, SettingsSearch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
@@ -566,11 +566,11 @@ export component App inherits Window {
 
     // Back (Android) or Escape: closes what is open; false when nothing is.
     public function go-back() -> bool {
-        if Listening.open {
+        if Listening.open && Listening.shown {
             if Listening.sheet != 0 {
                 Listening.sheet = 0;
             } else {
-                Listening.close();
+                Listening.shown = false;
             }
         } else if Viewer.asking-password {
             Viewer.asking-password = false;
@@ -631,7 +631,10 @@ export component App inherits Window {
             keys.focus();
         }
     }
-    property <bool> player-open: Listening.open;
+    property <bool> player-open: Listening.open && Listening.shown;
+    // The mini player: a book plays, its player is put away, and no book
+    // is open in front.
+    property <bool> mini-shown: Listening.open && !Listening.shown && !reading && !Viewer.open;
     changed player-open => {
         if !player-open {
             keys.focus();
@@ -1422,7 +1425,7 @@ export component App inherits Window {
         if Viewer.asking-password: PasswordPrompt {}
 
         // Audiobooks: the player.
-        if Listening.open: AudioPlayer {
+        if Listening.open && Listening.shown: AudioPlayer {
             inset-top: inset-top;
             inset-bottom: inset-bottom;
             desk: !compact && root.height >= 480px;
@@ -1490,12 +1493,22 @@ export component App inherits Window {
             sign-in => { show-sign-in(); }
         }
 
+        // The audiobook playing while its player is put away.
+        if mini-shown: MiniPlayer {
+            width: compact ? root.width - inset-left - inset-right - 16px : min(420px, content.width - 32px);
+            x: compact ? inset-left + 8px : content.x + content.width - self.width - 16px;
+            y: compact ? root.height - inset-bottom - bar-height - self.height - 8px
+                : content.y + content.height - self.height - 16px;
+            opacity: app-in;
+        }
+
         // What just happened, in a word.
         if notice != "": Rectangle {
             property <float> shown: notice-shown ? 1 : 0;
             animate shown { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             x: (root.width - self.width) / 2;
-            y: root.height - inset-bottom - (compact ? bar-height : 0) - self.height - 20px + 16px * (1 - shown);
+            y: root.height - inset-bottom - (compact ? bar-height : 0) - (mini-shown ? 72px : 0) - self.height - 20px
+                + 16px * (1 - shown);
             width: min(root.width - 32px, notice-text.preferred-width + 40px);
             height: max(44px, notice-text.preferred-height + 22px);
             opacity: shown;
