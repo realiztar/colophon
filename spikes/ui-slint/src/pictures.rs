@@ -15,7 +15,7 @@ use image::RgbaImage;
 use image::imageops;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
-use crate::ui::{App, PageBox, PageHit, StripPage, Viewer};
+use crate::ui::{App, PageBox, PageHit, PageMark, PageNote, StripPage, Viewer};
 use crate::with_state;
 
 /// What the viewer needs of a book of pages.
@@ -79,15 +79,31 @@ impl Pages for ComicPages {
     }
 }
 
-/// Opens the book at `path` as pages, by its kind.
-fn open_pages(path: &std::path::Path) -> Result<Box<dyn Pages>, String> {
+/// Why a book of pages didn't open.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refused {
+    /// It needs a password; `wrong` when the one given didn't open it.
+    Password {
+        wrong: bool,
+    },
+    Other(String),
+}
+
+/// Opens the book at `path` as pages, by its kind; `password` for a PDF
+/// that has one.
+fn open_pages(path: &std::path::Path, password: Option<&str>) -> Result<Box<dyn Pages>, Refused> {
     match colophon_spike_ui::catalog::Kind::of(path) {
         colophon_spike_ui::catalog::Kind::Comic => colophon_comic::Comic::open(path)
             .map(|c| Box::new(ComicPages(c)) as Box<dyn Pages>)
-            .map_err(|e| e.to_string()),
-        colophon_spike_ui::catalog::Kind::Pdf => crate::pdf::open(path),
-        _ => Err("not a book of pages".into()),
+            .map_err(|e| Refused::Other(e.to_string())),
+        colophon_spike_ui::catalog::Kind::Pdf => crate::pdf::open(path, password),
+        _ => Err(Refused::Other("not a book of pages".into())),
     }
+}
+
+/// The name a PDF's password is kept under in the system's safe.
+fn password_name(key: &str) -> String {
+    format!("pdf-password-{key}")
 }
 
 /// How pages show: what the settings sheet sets.
@@ -147,6 +163,15 @@ struct State {
     query: String,
     hits: Vec<(usize, String)>,
     pdf: bool,
+    /// The password the PDF opened with, for the thread of small pictures.
+    password: Option<String>,
+    title: String,
+    author: String,
+    /// The words selected: their page, text and boxes.
+    selection: Option<(usize, String, Vec<[f32; 4]>)>,
+    /// The highlight being changed, and the list's highlights in order.
+    editing: Option<u64>,
+    listed: Vec<(u64, usize)>,
 }
 
 thread_local! {
@@ -189,24 +214,54 @@ thread_local! {
     static ROOM: RefCell<(f32, f32)> = const { RefCell::new((800.0, 1000.0)) };
 }
 
+thread_local! {
+    /// The book waiting for its password.
+    static LOCKED: RefCell<Option<usize>> = const { RefCell::new(None) };
+}
+
 /// Opens the book at `index` of the library in the viewer.
 pub fn open(app: &App, index: usize) {
-    let Some((path, title, key)) = with_state(|s| {
+    let key = with_state(|s| s.books.get(index).map(|b| b.key.clone())).flatten().unwrap_or_default();
+    let kept = crate::secrets::load(&password_name(&key));
+    open_with(app, index, kept, false);
+}
+
+/// Opens the book at `index` with `password`; `remember` keeps the
+/// password in the system's safe once it opens the PDF.
+fn open_with(app: &App, index: usize, password: Option<String>, remember: bool) {
+    let Some((path, title, author, key)) = with_state(|s| {
         let book = s.books.get(index)?;
-        Some((book.epub()?.to_path_buf(), book.title.clone(), book.key.clone()))
+        Some((book.epub()?.to_path_buf(), book.title.clone(), book.author.clone(), book.key.clone()))
     })
     .flatten() else {
         return;
     };
-    let pages = match open_pages(&path) {
+    let viewer = app.global::<Viewer>();
+    let pages = match open_pages(&path, password.as_deref()) {
         Ok(pages) => pages,
-        Err(e) => {
+        Err(Refused::Password { wrong }) => {
+            // A kept password that no longer opens it is forgotten.
+            if wrong && !viewer.get_asking_password() {
+                crate::secrets::forget(&password_name(&key));
+            }
+            LOCKED.with(|l| *l.borrow_mut() = Some(index));
+            viewer.set_password_title(title.into());
+            viewer.set_password_wrong(wrong && viewer.get_asking_password());
+            viewer.set_asking_password(true);
+            return;
+        }
+        Err(Refused::Other(e)) => {
             let text =
                 if spanish() { format!("No se pudo abrir: {e}") } else { format!("Couldn't open it: {e}") };
             crate::notify(app, text);
             return;
         }
     };
+    viewer.set_asking_password(false);
+    LOCKED.with(|l| *l.borrow_mut() = None);
+    if remember && let Some(password) = &password {
+        crate::secrets::save(&password_name(&key), password);
+    }
     let count = pages.count();
     if count == 0 {
         return;
@@ -225,8 +280,7 @@ pub fn open(app: &App, index: usize) {
     let weak = app.as_weak();
     std::thread::Builder::new().name("pictures".into()).spawn(move || paint(pages, inbox, weak, opened)).ok();
 
-    let viewer = app.global::<Viewer>();
-    viewer.set_title(title.into());
+    viewer.set_title(title.as_str().into());
     viewer.set_count(count as i32);
     viewer.set_index(start as i32);
     viewer.set_pdf(pdf);
@@ -237,6 +291,8 @@ pub fn open(app: &App, index: usize) {
     viewer.set_selected("".into());
     viewer.set_hits(ModelRc::default());
     viewer.set_marks(ModelRc::default());
+    viewer.set_highlights(ModelRc::default());
+    viewer.set_editing(false);
     viewer.set_thumbs(ModelRc::default());
     // Manga say they read from the right.
     let rtl = colophon_comic::Comic::open(&path)
@@ -253,9 +309,13 @@ pub fn open(app: &App, index: usize) {
             ratios,
             path,
             pdf,
+            password,
+            title,
+            author,
             ..State::default()
         }
     });
+    list_notes(app);
     viewer.set_open(true);
     crate::tools::opened(app);
     crate::home::started(&key, true);
@@ -298,6 +358,8 @@ fn arrived(app: &App, shown: Shown) {
     viewer.set_knob(knob as f32);
     viewer.set_where(where_text(&shown.pages, shown.panel, count).into());
     viewer.set_selected("".into());
+    STATE.with(|s| s.borrow_mut().selection = None);
+    show_highlights(app);
     // The matches of the search on this page, where they line up with it.
     let query = STATE.with(|s| s.borrow().query.clone());
     if query.is_empty() || !plain(&viewer) {
@@ -305,6 +367,101 @@ fn arrived(app: &App, shown: Shown) {
     } else {
         send(Ask::Boxes { index: shown.index, query });
     }
+}
+
+/// The highlights on the page shown, where they line up with it.
+fn show_highlights(app: &App) {
+    let viewer = app.global::<Viewer>();
+    let (key, pages, pdf) = STATE.with(|s| {
+        let s = s.borrow();
+        (s.key.clone(), s.pages.clone(), s.pdf)
+    });
+    let [page] = pages[..] else {
+        viewer.set_highlights(ModelRc::default());
+        return;
+    };
+    if !pdf || !plain(&viewer) {
+        viewer.set_highlights(ModelRc::default());
+        return;
+    }
+    let rows: Vec<PageMark> = crate::marks::page_marks(&key)
+        .into_iter()
+        .filter(|m| m.page == page)
+        .flat_map(|m| {
+            let [r, g, b] = m.rgb;
+            let color = slint::Color::from_rgb_u8(r, g, b);
+            let (underline, id) = (m.underline, m.id as i32);
+            m.boxes.into_iter().map(move |b| PageMark {
+                x: b[0],
+                y: b[1],
+                width: b[2],
+                height: b[3],
+                color,
+                underline,
+                id,
+            })
+        })
+        .collect();
+    viewer.set_highlights(ModelRc::new(VecModel::from(rows)));
+}
+
+/// The book's highlights, page by page, for the list.
+fn list_notes(app: &App) {
+    let key = STATE.with(|s| s.borrow().key.clone());
+    let marks = crate::marks::page_marks(&key);
+    let rows: Vec<PageNote> = marks
+        .iter()
+        .map(|m| {
+            let [r, g, b] = m.rgb;
+            PageNote {
+                page: m.page as i32,
+                text: m.text.as_str().into(),
+                note: m.note.as_str().into(),
+                color: slint::Color::from_rgb_u8(r, g, b),
+                underline: m.underline,
+            }
+        })
+        .collect();
+    STATE.with(|s| s.borrow_mut().listed = marks.iter().map(|m| (m.id, m.page)).collect());
+    app.global::<Viewer>().set_notes(ModelRc::new(VecModel::from(rows)));
+}
+
+/// Keeps the words selected as a highlight; its id.
+fn mark_selection(app: &App, color: usize, underline: bool) -> Option<u64> {
+    let (key, selection, count) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        (s.key.clone(), s.selection.take(), s.count)
+    });
+    let (page, text, boxes) = selection?;
+    let progress = if count <= 1 { 0.0 } else { page as f32 / (count - 1) as f32 };
+    let id = crate::marks::add_page_mark(&key, page, boxes, text, color, underline, progress);
+    let viewer = app.global::<Viewer>();
+    viewer.set_last_color(color as i32);
+    viewer.set_last_underline(underline);
+    viewer.set_selected("".into());
+    viewer.set_marks(ModelRc::default());
+    show_highlights(app);
+    list_notes(app);
+    Some(id)
+}
+
+/// Opens highlight `id` to change it.
+fn edit(app: &App, id: u64) {
+    let key = STATE.with(|s| s.borrow().key.clone());
+    let Some(mark) = crate::marks::page_marks(&key).into_iter().find(|m| m.id == id) else { return };
+    STATE.with(|s| s.borrow_mut().editing = Some(id));
+    let viewer = app.global::<Viewer>();
+    viewer.set_edit_quote(mark.text.as_str().into());
+    viewer.set_edit_note(mark.note.as_str().into());
+    viewer.set_edit_color(mark.color as i32);
+    viewer.set_edit_underline(mark.underline);
+    viewer.set_editing(true);
+}
+
+/// The highlights changed: on the page and in the list.
+fn marks_changed(app: &App) {
+    show_highlights(app);
+    list_notes(app);
 }
 
 /// One page as it is, not turned, trimmed or cut to a panel: where text
@@ -452,8 +609,12 @@ fn handle_other(pages: &dyn Pages, ask: Ask, weak: &slint::Weak<App>, opened: u6
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if !late() {
                     let viewer = app.global::<Viewer>();
-                    viewer.set_selected(text.trim().to_string().into());
+                    let text = text.trim().to_string();
+                    viewer.set_selected(text.as_str().into());
                     viewer.set_marks(boxes_model(&boxes));
+                    STATE.with(|s| {
+                        s.borrow_mut().selection = (!text.is_empty()).then_some((index, text, boxes));
+                    });
                 }
             });
         }
@@ -700,13 +861,13 @@ fn strip_painted(app: &App, index: usize, picture: RgbaImage) {
 
 /// The small pictures of every page, painted on a thread of their own.
 fn start_thumbs(app: &App) {
-    let Some((path, count)) = STATE.with(|s| {
+    let Some((path, count, password)) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         if s.thumbs_started {
             return None;
         }
         s.thumbs_started = true;
-        Some((s.path.clone(), s.count))
+        Some((s.path.clone(), s.count, s.password.clone()))
     }) else {
         return;
     };
@@ -718,7 +879,7 @@ fn start_thumbs(app: &App) {
     std::thread::Builder::new()
         .name("thumbnails".into())
         .spawn(move || {
-            let Ok(pages) = open_pages(&path) else { return };
+            let Ok(pages) = open_pages(&path, password.as_deref()) else { return };
             for index in 0..count {
                 if OPENED.load(Ordering::Relaxed) != opened {
                     return;
@@ -760,6 +921,9 @@ fn close(app: &App) {
     viewer.set_page(Image::default());
     viewer.set_strip(ModelRc::default());
     viewer.set_thumbs(ModelRc::default());
+    viewer.set_highlights(ModelRc::default());
+    viewer.set_notes(ModelRc::default());
+    viewer.set_editing(false);
     OPENED.fetch_add(1, Ordering::Relaxed);
     let state = STATE.with(|s| std::mem::take(&mut *s.borrow_mut()));
     crate::tools::closed(app);
@@ -896,6 +1060,99 @@ pub fn connect(app: &App) {
         if let Some(app) = weak.upgrade() {
             let text = if spanish() { "Copiado." } else { "Copied." };
             crate::notify(&app, text.into());
+        }
+    });
+    connect_marks(app);
+}
+
+/// Highlights and notes on PDF pages, and the password of a locked PDF.
+fn connect_marks(app: &App) {
+    let viewer = app.global::<Viewer>();
+    let weak = app.as_weak();
+    viewer.on_mark(move |color, underline| {
+        if let Some(app) = weak.upgrade() {
+            mark_selection(&app, color.max(0) as usize, underline);
+        }
+    });
+    let weak = app.as_weak();
+    viewer.on_note(move || {
+        if let Some(app) = weak.upgrade() {
+            let viewer = app.global::<Viewer>();
+            let (color, underline) = (viewer.get_last_color().max(0) as usize, viewer.get_last_underline());
+            if let Some(id) = mark_selection(&app, color, underline) {
+                edit(&app, id);
+            }
+        }
+    });
+    let weak = app.as_weak();
+    viewer.on_tapped_mark(move |id| {
+        if let Some(app) = weak.upgrade() {
+            edit(&app, id.max(0) as u64);
+        }
+    });
+    let weak = app.as_weak();
+    viewer.on_restyle(move |color, underline| {
+        let Some(app) = weak.upgrade() else { return };
+        let Some(id) = STATE.with(|s| s.borrow().editing) else { return };
+        let viewer = app.global::<Viewer>();
+        // The line again on a line: back to a highlight.
+        let underline = underline && !(viewer.get_edit_underline() && viewer.get_edit_color() == color);
+        crate::marks::restyle(id, color.max(0) as usize, underline);
+        viewer.set_edit_color(color);
+        viewer.set_edit_underline(underline);
+        viewer.set_last_color(color);
+        viewer.set_last_underline(underline);
+        marks_changed(&app);
+    });
+    let weak = app.as_weak();
+    viewer.on_save_note(move |text| {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(id) = STATE.with(|s| s.borrow_mut().editing.take()) {
+            crate::marks::set_note(id, &text);
+        }
+        app.global::<Viewer>().set_editing(false);
+        list_notes(&app);
+    });
+    let weak = app.as_weak();
+    viewer.on_remove_mark(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(id) = STATE.with(|s| s.borrow_mut().editing.take()) {
+            crate::marks::forget_mark(id);
+        }
+        app.global::<Viewer>().set_editing(false);
+        marks_changed(&app);
+    });
+    let weak = app.as_weak();
+    viewer.on_go_to_note(move |at| {
+        let Some(app) = weak.upgrade() else { return };
+        let page = STATE.with(|s| s.borrow().listed.get(at.max(0) as usize).map(|(_, page)| *page));
+        if let Some(page) = page {
+            go_to(&app, page);
+        }
+    });
+    let weak = app.as_weak();
+    viewer.on_remove_note(move |at| {
+        let Some(app) = weak.upgrade() else { return };
+        let id = STATE.with(|s| s.borrow().listed.get(at.max(0) as usize).map(|(id, _)| *id));
+        if let Some(id) = id {
+            crate::marks::forget_mark(id);
+            marks_changed(&app);
+        }
+    });
+    let weak = app.as_weak();
+    viewer.on_export_notes(move |format| {
+        let Some(app) = weak.upgrade() else { return };
+        let (key, title, author) = STATE.with(|s| {
+            let s = s.borrow();
+            (s.key.clone(), s.title.clone(), s.author.clone())
+        });
+        crate::marks::export_pages(&app, &key, &title, &author, format);
+    });
+    let weak = app.as_weak();
+    viewer.on_unlock(move |password, remember| {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(index) = LOCKED.with(|l| *l.borrow()) {
+            open_with(&app, index, Some(password.to_string()), remember);
         }
     });
 }

@@ -55,6 +55,12 @@ struct Saved {
     /// When it was made, in seconds since 1970.
     #[serde(default)]
     created: i64,
+    /// On a book of pages (a PDF): the page, counted from 0, and the boxes
+    /// the words cover, in fractions of the page. EPUB highlights have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    page: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    boxes: Vec<[f32; 4]>,
 }
 
 impl Saved {
@@ -364,6 +370,8 @@ fn mark(app: &App, color: usize, underline: bool) -> Option<u64> {
             chapter,
             progress,
             created: chrono::Utc::now().timestamp(),
+            page: None,
+            boxes: Vec::new(),
         });
         save(&m);
         Some(id)
@@ -448,63 +456,89 @@ fn export_text(format: i32) -> Option<(String, &'static str)> {
         Some((book.title.clone(), book.author.clone()))
     })
     .flatten()?;
-    let spanish = spanish();
     MARKS.with(|m| {
         let m = m.borrow();
         let mine: Vec<&Saved> = m.shown.iter().filter_map(|id| m.all.iter().find(|s| s.id == *id)).collect();
-        if mine.is_empty() {
-            return None;
+        listed(&title, &author, &mine, format, spanish())
+    })
+}
+
+/// Where a highlight is, for the exports: its chapter, or its page.
+fn place_of(s: &Saved, spanish: bool) -> String {
+    match s.page {
+        Some(page) if spanish => format!("Página {}", page + 1),
+        Some(page) => format!("Page {}", page + 1),
+        None => s.chapter.clone(),
+    }
+}
+
+/// Highlights written out in `format`: 0 Markdown, 1 JSON, 2 text.
+fn listed(
+    title: &str,
+    author: &str,
+    mine: &[&Saved],
+    format: i32,
+    spanish: bool,
+) -> Option<(String, &'static str)> {
+    if mine.is_empty() {
+        return None;
+    }
+    Some(match format {
+        1 => {
+            let list: Vec<serde_json::Value> = mine
+                .iter()
+                .map(|s| {
+                    let mut entry = serde_json::json!({
+                        "text": s.text,
+                        "note": s.note,
+                        "chapter": s.chapter,
+                        "progress": (s.progress * 1000.0).round() / 1000.0,
+                        "color": COLORS[s.color.min(COLORS.len() - 1)].1,
+                        "style": if s.underline { "underline" } else { "highlight" },
+                        "document": s.document,
+                        "start": s.start,
+                        "end": s.end,
+                        "created": chrono::DateTime::from_timestamp(s.created, 0)
+                            .map(|t| t.to_rfc3339())
+                            .unwrap_or_default(),
+                    });
+                    if let Some(page) = s.page {
+                        entry["page"] = serde_json::json!(page + 1);
+                        entry["boxes"] = serde_json::json!(s.boxes);
+                    }
+                    entry
+                })
+                .collect();
+            let all = serde_json::json!({ "title": title, "author": author, "highlights": list });
+            (serde_json::to_string_pretty(&all).unwrap_or_default(), "json")
         }
-        Some(match format {
-            1 => {
-                let list: Vec<serde_json::Value> = mine
-                    .iter()
-                    .map(|s| {
-                        serde_json::json!({
-                            "text": s.text,
-                            "note": s.note,
-                            "chapter": s.chapter,
-                            "progress": (s.progress * 1000.0).round() / 1000.0,
-                            "color": COLORS[s.color.min(COLORS.len() - 1)].1,
-                            "style": if s.underline { "underline" } else { "highlight" },
-                            "document": s.document,
-                            "start": s.start,
-                            "end": s.end,
-                            "created": chrono::DateTime::from_timestamp(s.created, 0)
-                                .map(|t| t.to_rfc3339())
-                                .unwrap_or_default(),
-                        })
-                    })
-                    .collect();
-                let all = serde_json::json!({ "title": title, "author": author, "highlights": list });
-                (serde_json::to_string_pretty(&all).unwrap_or_default(), "json")
-            }
-            2 => {
-                let mut out = format!("{title}\n{author}\n");
-                for s in &mine {
-                    out.push_str(&format!("\n[{}, {:.0} %]\n“{}”\n", s.chapter, s.progress * 100.0, s.text));
-                    if !s.note.is_empty() {
-                        out.push_str(&format!("{}: {}\n", if spanish { "Nota" } else { "Note" }, s.note));
-                    }
+        2 => {
+            let mut out = format!("{title}\n{author}\n");
+            for s in mine {
+                let place = place_of(s, spanish);
+                out.push_str(&format!("\n[{place}, {:.0} %]\n“{}”\n", s.progress * 100.0, s.text));
+                if !s.note.is_empty() {
+                    out.push_str(&format!("{}: {}\n", if spanish { "Nota" } else { "Note" }, s.note));
                 }
-                (out, "txt")
             }
-            _ => {
-                let mut out = format!("# {title}\n\n*{author}*\n");
-                let mut part = None;
-                for s in &mine {
-                    if part != Some(&s.chapter) && !s.chapter.is_empty() {
-                        out.push_str(&format!("\n## {}\n", s.chapter));
-                        part = Some(&s.chapter);
-                    }
-                    out.push_str(&format!("\n> {}\n", s.text.replace('\n', "\n> ")));
-                    if !s.note.is_empty() {
-                        out.push_str(&format!("\n{}\n", s.note));
-                    }
+            (out, "txt")
+        }
+        _ => {
+            let mut out = format!("# {title}\n\n*{author}*\n");
+            let mut part = None;
+            for s in mine {
+                let place = place_of(s, spanish);
+                if part.as_ref() != Some(&place) && !place.is_empty() {
+                    out.push_str(&format!("\n## {place}\n"));
+                    part = Some(place);
                 }
-                (out, "md")
+                out.push_str(&format!("\n> {}\n", s.text.replace('\n', "\n> ")));
+                if !s.note.is_empty() {
+                    out.push_str(&format!("\n{}\n", s.note));
+                }
             }
-        })
+            (out, "md")
+        }
     })
 }
 
@@ -517,8 +551,13 @@ fn export(app: &App, format: i32) {
         return;
     };
     let title = with_state(|s| s.reading.and_then(|i| s.books.get(i)).map(|b| b.title.clone())).flatten();
+    save_list(app, &title.unwrap_or_default(), text, extension);
+}
+
+/// Saves a list of highlights of the book called `title`.
+fn save_list(app: &App, title: &str, text: String, extension: &'static str) {
+    let spanish = spanish();
     let stem: String = title
-        .unwrap_or_default()
         .chars()
         .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { ' ' })
         .collect::<String>()
@@ -574,6 +613,123 @@ fn save_document(app: &App, name: String, extension: &'static str, bytes: Vec<u8
         };
         let _ = weak.upgrade_in_event_loop(move |app| crate::notify(&app, message.into()));
     });
+}
+
+/// A highlight on a page of a book of pages (a PDF), for the viewer.
+#[derive(Debug, Clone)]
+pub struct PageMark {
+    pub id: u64,
+    pub page: usize,
+    pub boxes: Vec<[f32; 4]>,
+    pub text: String,
+    pub note: String,
+    pub color: usize,
+    pub rgb: [u8; 3],
+    pub underline: bool,
+}
+
+/// The highlights on the pages of the book with `key`, in page order.
+pub fn page_marks(key: &str) -> Vec<PageMark> {
+    MARKS.with(|m| {
+        let m = m.borrow();
+        let mut mine: Vec<&Saved> = m.all.iter().filter(|s| s.key == key && s.page.is_some()).collect();
+        mine.sort_by_key(|s| (s.page, s.created, s.id));
+        mine.iter()
+            .map(|s| PageMark {
+                id: s.id,
+                page: s.page.unwrap_or(0),
+                boxes: s.boxes.clone(),
+                text: s.text.clone(),
+                note: s.note.clone(),
+                color: s.color.min(COLORS.len() - 1),
+                rgb: s.rgb(),
+                underline: s.underline,
+            })
+            .collect()
+    })
+}
+
+/// Keeps a highlight on page `page` of the book with `key`.
+pub fn add_page_mark(
+    key: &str,
+    page: usize,
+    boxes: Vec<[f32; 4]>,
+    text: String,
+    color: usize,
+    underline: bool,
+    progress: f32,
+) -> u64 {
+    MARKS.with(|m| {
+        let mut m = m.borrow_mut();
+        let id = m.all.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        m.all.push(Saved {
+            id,
+            key: key.to_string(),
+            document: 0,
+            start: String::new(),
+            end: String::new(),
+            text,
+            note: String::new(),
+            color: color.min(COLORS.len() - 1),
+            underline,
+            chapter: String::new(),
+            progress,
+            created: chrono::Utc::now().timestamp(),
+            page: Some(page),
+            boxes,
+        });
+        save(&m);
+        id
+    })
+}
+
+/// Changes highlight `id`'s color or line, its note, or removes it.
+pub fn restyle(id: u64, color: usize, underline: bool) {
+    change(id, |s| {
+        s.color = color.min(COLORS.len() - 1);
+        s.underline = underline;
+    });
+}
+
+pub fn set_note(id: u64, note: &str) {
+    change(id, |s| s.note = note.trim().to_string());
+}
+
+pub fn forget_mark(id: u64) {
+    MARKS.with(|m| {
+        let mut m = m.borrow_mut();
+        m.all.retain(|s| s.id != id);
+        save(&m);
+    });
+}
+
+fn change(id: u64, f: impl FnOnce(&mut Saved)) {
+    MARKS.with(|m| {
+        let mut m = m.borrow_mut();
+        if let Some(saved) = m.all.iter_mut().find(|s| s.id == id) {
+            f(saved);
+            save(&m);
+        }
+    });
+}
+
+/// Saves the page highlights of the book with `key` where the reader
+/// chooses, in `format`: 0 Markdown, 1 JSON, 2 text.
+pub fn export_pages(app: &App, key: &str, title: &str, author: &str, format: i32) {
+    let listed = MARKS.with(|m| {
+        let m = m.borrow();
+        let mut mine: Vec<&Saved> = m.all.iter().filter(|s| s.key == key && s.page.is_some()).collect();
+        mine.sort_by_key(|s| (s.page, s.created, s.id));
+        listed(title, author, &mine, format, spanish())
+    });
+    match listed {
+        Some((text, extension)) => save_list(app, title, text, extension),
+        None => {
+            let message =
+                if spanish() { "No hay subrayados para exportar." } else { "No highlights to export." };
+            crate::notify(app, message.into());
+        }
+    }
 }
 
 /// Shows picture `path` of the book large, to zoom in.
@@ -719,4 +875,69 @@ pub fn connect(app: &App) {
             crate::assistant::act_on_passage(&app, false, text);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn on_page(page: usize, text: &str, note: &str) -> Saved {
+        Saved {
+            id: page as u64 + 1,
+            key: "book".into(),
+            document: 0,
+            start: String::new(),
+            end: String::new(),
+            text: text.into(),
+            note: note.into(),
+            color: 2,
+            underline: false,
+            chapter: String::new(),
+            progress: 0.5,
+            created: 0,
+            page: Some(page),
+            boxes: vec![[0.1, 0.2, 0.3, 0.04]],
+        }
+    }
+
+    #[test]
+    fn page_highlights_list_by_page_in_markdown() {
+        let a = on_page(0, "The keeper watched the sea.", "It matters later.");
+        let b = on_page(4, "The fog came in.", "");
+        let (text, extension) = listed("Lighthouse", "Ana", &[&a, &b], 0, false).unwrap();
+        assert_eq!(extension, "md");
+        assert!(text.starts_with("# Lighthouse\n\n*Ana*\n"));
+        assert!(text.contains("\n## Page 1\n\n> The keeper watched the sea.\n\nIt matters later.\n"));
+        assert!(text.contains("\n## Page 5\n\n> The fog came in.\n"));
+        let (spanish, _) = listed("Lighthouse", "Ana", &[&a], 2, true).unwrap();
+        assert!(spanish.contains("[Página 1, 50 %]"));
+        assert!(spanish.contains("Nota: It matters later."));
+    }
+
+    #[test]
+    fn page_highlights_keep_their_page_and_boxes_in_json() {
+        let a = on_page(2, "The fog came in.", "");
+        let (text, extension) = listed("Lighthouse", "Ana", &[&a], 1, false).unwrap();
+        assert_eq!(extension, "json");
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let entry = &value["highlights"][0];
+        assert_eq!(entry["page"], 3);
+        assert_eq!(entry["color"], "blue");
+        assert_eq!(entry["boxes"][0].as_array().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn nothing_to_list_is_nothing() {
+        assert!(listed("Lighthouse", "Ana", &[], 0, false).is_none());
+    }
+
+    #[test]
+    fn epub_highlights_read_without_pages() {
+        let old = r#"{"id":1,"key":"k","document":3,"start":"/4/2","end":"/4/4","text":"Hi"}"#;
+        let saved: Saved = serde_json::from_str(old).unwrap();
+        assert_eq!(saved.page, None);
+        assert!(saved.boxes.is_empty());
+        let again = serde_json::to_string(&saved).unwrap();
+        assert!(!again.contains("page") && !again.contains("boxes"));
+    }
 }

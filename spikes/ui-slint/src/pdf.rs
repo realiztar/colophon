@@ -6,17 +6,23 @@ use std::path::Path;
 use colophon_pdf::{Pdf, Rect, RenderOptions, SearchOptions, TextRun};
 use image::RgbaImage;
 
-use crate::pictures::{Pages, Text};
+use crate::pictures::{Pages, Refused, Text};
 
 /// A PDF, open.
 struct PdfPages(Pdf);
 
-/// Opens the PDF at `path` for the viewer.
-pub fn open(path: &Path) -> Result<Box<dyn Pages>, String> {
-    match Pdf::open(path) {
+/// Opens the PDF at `path` for the viewer, with its password if it has one.
+pub fn open(path: &Path, password: Option<&str>) -> Result<Box<dyn Pages>, Refused> {
+    let opened = match password {
+        Some(password) => Pdf::open_with_password(path, password),
+        None => Pdf::open(path),
+    };
+    match opened {
         Ok(pdf) if pdf.page_count() > 0 => Ok(Box::new(PdfPages(pdf))),
-        Ok(_) => Err("the PDF has no pages".into()),
-        Err(e) => Err(e.to_string()),
+        Ok(_) => Err(Refused::Other("the PDF has no pages".into())),
+        Err(colophon_pdf::Error::PasswordRequired) => Err(Refused::Password { wrong: false }),
+        Err(colophon_pdf::Error::WrongPassword) => Err(Refused::Password { wrong: true }),
+        Err(e) => Err(Refused::Other(e.to_string())),
     }
 }
 

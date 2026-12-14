@@ -1706,3 +1706,24 @@ msgstr "Seguir escuchando"
 
 msgid "Start listening"
 msgstr "Empezar a escuchar"
+
+msgid "Highlights and notes"
+msgstr "Subrayados y notas"
+
+msgid "Select words on a page to highlight them or add a note."
+msgstr "Seleccioná palabras en una página para subrayarlas o agregarles una nota."
+
+msgid "Export"
+msgstr "Exportar"
+
+msgid "Your note"
+msgstr "Tu nota"
+
+msgid "This PDF has a password"
+msgstr "Este PDF tiene contraseña"
+
+msgid "That password doesn't open it."
+msgstr "Esa contraseña no lo abre."
+
+msgid "Remember it on this device"
+msgstr "Recordarla en este dispositivo"

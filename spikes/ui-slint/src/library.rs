@@ -211,7 +211,8 @@ impl Library {
             let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("cbz").to_ascii_lowercase();
             return self.keep(path, &bytes, &key, &extension, id);
         }
-        // PDFs too, once they open: locked ones stay out.
+        // PDFs too, once they open. A password asks for it when the PDF
+        // opens; DRM keeps it out.
         if Kind::of(path) == Kind::Pdf {
             match colophon_pdf::Pdf::from_bytes(bytes.clone()) {
                 Ok(pdf) if pdf.page_count() > 0 => {}
@@ -220,9 +221,7 @@ impl Library {
                     let scheme = why.split("DRM (").nth(1).and_then(|s| s.split(')').next()).unwrap_or("DRM");
                     return Imported::Locked(path.to_path_buf(), scheme.to_string());
                 }
-                Err(colophon_pdf::Error::PasswordRequired) => {
-                    return failed("the PDF needs a password to open".into());
-                }
+                Err(colophon_pdf::Error::PasswordRequired) => {}
                 Err(e) => return failed(e.to_string()),
             }
             return self.keep(path, &bytes, &key, "pdf", id);

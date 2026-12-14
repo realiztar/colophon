@@ -3,8 +3,9 @@
 // its height, zoomed, two side by side, or all in one long strip.
 
 import { Theme, Type } from "theme.slint";
-import { IconButton, Segmented, Switch, Slider } from "widgets.slint";
+import { IconButton, Segmented, Switch, Slider, FilledButton } from "widgets.slint";
 import { Tools } from "leaf.slint";
+import { Marking } from "marking.slint";
 
 // A page of the long strip: its picture once painted, and its height for
 // each unit of width.
@@ -25,6 +26,26 @@ export struct PageBox {
     y: float,
     width: float,
     height: float,
+}
+
+// A highlight on the page shown, in fractions of it.
+export struct PageMark {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    color: color,
+    underline: bool,
+    id: int,
+}
+
+// A highlight in the list of a PDF's highlights.
+export struct PageNote {
+    page: int,
+    text: string,
+    note: string,
+    color: color,
+    underline: bool,
 }
 
 export global Viewer {
@@ -89,6 +110,39 @@ export global Viewer {
     callback copied();
     // A sheet opened or closed.
     callback sheet-changed(int);
+
+    // Highlights on the page shown (one page as it is), and the book's
+    // list of them.
+    in property <[PageMark]> highlights;
+    in property <[PageNote]> notes;
+    // The color and line new highlights take: the last ones used.
+    in-out property <int> last-color;
+    in-out property <bool> last-underline;
+    // A highlight tapped, being changed: its words, note, color and line.
+    in-out property <bool> editing;
+    in property <string> edit-quote;
+    in property <string> edit-note;
+    in property <int> edit-color;
+    in property <bool> edit-underline;
+    // The selection kept as a highlight in a color, or with a line under it.
+    callback mark(int, bool);
+    // The selection kept, and its note opened.
+    callback note();
+    callback tapped-mark(int);
+    callback restyle(int, bool);
+    callback save-note(string);
+    callback remove-mark();
+    callback go-to-note(int);
+    callback remove-note(int);
+    // 0 Markdown, 1 JSON, 2 text.
+    callback export-notes(int);
+
+    // A PDF locked with a password: asked for before it opens.
+    in-out property <bool> asking-password;
+    in property <string> password-title;
+    in property <bool> password-wrong;
+    // The password, and whether to keep it on this device.
+    callback unlock(string, bool);
 }
 
 component Bar inherits Rectangle {
@@ -176,7 +230,9 @@ export component Pictures inherits Rectangle {
     keys := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Escape || event.text == Key.Back {
-                if Viewer.sheet != 0 {
+                if Viewer.editing {
+                    Viewer.editing = false;
+                } else if Viewer.sheet != 0 {
                     Viewer.sheet = 0;
                 } else if Viewer.selected != "" {
                     Viewer.selected = "";
@@ -186,7 +242,7 @@ export component Pictures inherits Rectangle {
                 }
                 return accept;
             }
-            if Viewer.sheet == 3 {
+            if Viewer.sheet == 3 || Viewer.editing {
                 return reject;
             }
             if event.modifiers.control && (event.text == "c" || event.text == "C") && Viewer.selected != "" {
@@ -246,6 +302,16 @@ export component Pictures inherits Rectangle {
             source: Viewer.page;
             image-fit: fill;
             image-rendering: smooth;
+        }
+
+        // The reader's highlights: a wash of color, or a line under.
+        for mark in Viewer.highlights: Rectangle {
+            x: (parent.content-width - shown-width) / 2 + mark.x * shown-width;
+            y: (parent.content-height - shown-height) / 2
+                + (mark.underline ? (mark.y + mark.height) * shown-height - 2px : mark.y * shown-height);
+            width: mark.width * shown-width;
+            height: mark.underline ? 2px : mark.height * shown-height;
+            background: mark.underline ? mark.color : mark.color.with-alpha(0.42);
         }
 
         // Matches of a search, and selected text, over the page.
@@ -315,6 +381,16 @@ export component Pictures inherits Rectangle {
                 }
                 accept
             }
+        }
+
+        // A tap on a highlight opens it: its note, color, removing it.
+        for mark in Viewer.highlights: TouchArea {
+            x: (parent.content-width - shown-width) / 2 + mark.x * shown-width;
+            y: (parent.content-height - shown-height) / 2 + mark.y * shown-height;
+            width: mark.width * shown-width;
+            height: mark.height * shown-height;
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { Viewer.tapped-mark(mark.id); }
         }
     }
 
@@ -389,6 +465,12 @@ export component Pictures inherits Rectangle {
                 label: @tr("Search");
                 tint: #f2f0ec;
                 clicked => { Viewer.sheet = Viewer.sheet == 3 ? 0 : 3; }
+            }
+            if Viewer.pdf: IconButton {
+                icon: @image-url("icons/highlight.svg");
+                label: @tr("Highlights and notes");
+                tint: #f2f0ec;
+                clicked => { Viewer.sheet = Viewer.sheet == 4 ? 0 : 4; }
             }
             if Viewer.pdf: IconButton {
                 icon: @image-url("icons/rotate.svg");
@@ -687,6 +769,112 @@ export component Pictures inherits Rectangle {
         }
     }
 
+    // The PDF's highlights and notes, page by page, to go to or export.
+    if Viewer.sheet == 4: Bar {
+        x: sheet-x;
+        y: sheet-y;
+        width: sheet-width;
+        height: sheet-height;
+        border-radius: desk ? 22px : 0;
+        TouchArea {}
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Label {
+                text: @tr("Highlights and notes");
+                font-family: Type.serif;
+                font-size: 24px;
+                height: 36px;
+            }
+            if Viewer.notes.length == 0: Label {
+                text: @tr("Select words on a page to highlight them or add a note.");
+                color: #f2f0ec99;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: note-list.preferred-height;
+                note-list := VerticalLayout {
+                    for entry[i] in Viewer.notes: Rectangle {
+                        height: max(56px, entry-text.preferred-height + 20px);
+                        background: entry-touch.has-hover ? #ffffff10 : transparent;
+                        border-radius: 10px;
+                        entry-touch := TouchArea {
+                            clicked => {
+                                Viewer.go-to-note(i);
+                                if !desk {
+                                    Viewer.sheet = 0;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 2px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            spacing: 10px;
+                            Rectangle {
+                                width: 4px;
+                                border-radius: 2px;
+                                background: entry.color;
+                            }
+                            entry-text := VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Label {
+                                    text: @tr("p. {}", entry.page + 1);
+                                    font-size: 12px;
+                                    color: Theme.ribbon;
+                                }
+                                Label {
+                                    text: entry.text;
+                                    font-family: Type.serif;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                                if entry.note != "": Label {
+                                    text: entry.note;
+                                    font-size: 13px;
+                                    color: #f2f0ecbb;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: start;
+                                IconButton {
+                                    icon: @image-url("icons/trash.svg");
+                                    label: @tr("Remove highlight");
+                                    tint: #f2f0ec99;
+                                    clicked => { Viewer.remove-note(i); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if Viewer.notes.length > 0: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Label { text: @tr("Export"); color: #f2f0ec99; font-size: 13px; }
+                for format[f] in ["Markdown", "JSON", @tr("Text")]: Rectangle {
+                    width: format-label.preferred-width + 24px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: format-touch.has-hover ? #ffffff26 : #ffffff14;
+                    format-label := Label {
+                        text: format;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                    }
+                    format-touch := TouchArea {
+                        clicked => { Viewer.export-notes(f); }
+                    }
+                }
+            }
+        }
+    }
+
     function copy() {
         copy-clip.select-all();
         copy-clip.copy();
@@ -710,14 +898,38 @@ export component Pictures inherits Rectangle {
             read-only: true;
         }
         copy-row := HorizontalLayout {
-            padding-left: 18px;
-            padding-right: 8px;
-            spacing: 6px;
-            Label {
-                max-width: 360px;
-                text: Viewer.selected;
-                overflow: elide;
-                font-size: 13px;
+            padding-left: 10px;
+            padding-right: 6px;
+            spacing: 0px;
+            for c[i] in Marking.colors: Rectangle {
+                width: 32px;
+                accessible-role: button;
+                accessible-label: @tr("Highlight");
+                accessible-action-default => { Viewer.mark(i, false); }
+                Rectangle {
+                    width: swatch.has-hover ? 24px : 22px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: c;
+                    border-width: 1px;
+                    border-color: #00000033;
+                }
+                swatch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { Viewer.mark(i, false); }
+                }
+            }
+            IconButton {
+                icon: @image-url("icons/underline.svg");
+                label: @tr("Underline");
+                tint: #f2f0ec;
+                clicked => { Viewer.mark(Viewer.last-color, true); }
+            }
+            IconButton {
+                icon: @image-url("icons/note.svg");
+                label: @tr("Add a note");
+                tint: #f2f0ec;
+                clicked => { Viewer.note(); }
             }
             IconButton {
                 icon: @image-url("icons/copy.svg");
@@ -734,5 +946,199 @@ export component Pictures inherits Rectangle {
     }
     if !Tools.android && Tools.brightness < 0.999: Rectangle {
         background: #000000.with-alpha((1 - Tools.brightness) * 0.85);
+    }
+
+    // A highlight tapped: its color, its note, or removing it.
+    if Viewer.editing: Rectangle {
+        background: #00000070;
+        TouchArea {
+            clicked => { Viewer.save-note(note-box.text); }
+        }
+        Bar {
+            x: (root.width - self.width) / 2;
+            y: root.height - inset-bottom - self.height - 12px;
+            width: min(root.width - 24px, 560px);
+            height: editor.preferred-height;
+            TouchArea {}
+            editor := VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                Label {
+                    text: "“" + Viewer.edit-quote + "”";
+                    font-family: Type.serif;
+                    font-size: 15px;
+                    color: #f2f0eccc;
+                    wrap: word-wrap;
+                    max-height: 120px;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 0px;
+                    for c[i] in Marking.colors: Rectangle {
+                        property <bool> chosen: Viewer.edit-color == i && !Viewer.edit-underline;
+                        width: 36px;
+                        height: 40px;
+                        accessible-role: button;
+                        accessible-label: @tr("Highlight");
+                        accessible-action-default => { Viewer.restyle(i, false); }
+                        Rectangle {
+                            width: chosen ? 28px : 24px;
+                            height: self.width;
+                            border-radius: self.width / 2;
+                            background: c;
+                            border-width: chosen ? 3px : 1px;
+                            border-color: chosen ? #f2f0ec : #00000033;
+                        }
+                        TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { Viewer.restyle(i, false); }
+                        }
+                    }
+                    IconButton {
+                        icon: @image-url("icons/underline.svg");
+                        label: @tr("Underline");
+                        tint: Viewer.edit-underline ? Theme.ribbon : #f2f0ec;
+                        clicked => { Viewer.restyle(Viewer.edit-color, true); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    IconButton {
+                        icon: @image-url("icons/trash.svg");
+                        label: @tr("Remove highlight");
+                        tint: #f2f0ec;
+                        clicked => { Viewer.remove-mark(); }
+                    }
+                }
+                Rectangle {
+                    height: 104px;
+                    border-radius: 12px;
+                    background: #2a2a2c;
+                    note-box := TextInput {
+                        x: 12px;
+                        y: 10px;
+                        width: parent.width - 24px;
+                        height: parent.height - 20px;
+                        text: Viewer.edit-note;
+                        color: #f2f0ec;
+                        font-size: 15px;
+                        single-line: false;
+                        wrap: word-wrap;
+                        accessible-label: @tr("Your note");
+                    }
+                    if note-box.text == "": Label {
+                        x: 12px;
+                        y: 10px;
+                        height: 22px;
+                        text: @tr("Your note");
+                        color: #f2f0ec66;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    FilledButton {
+                        text: @tr("Done");
+                        container: Theme.ribbon;
+                        content: #1a1408;
+                        clicked => { Viewer.save-note(note-box.text); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A PDF locked with a password, asked for before it opens.
+export component PasswordPrompt inherits Rectangle {
+    background: #000000a0;
+    TouchArea {
+        clicked => { Viewer.asking-password = false; }
+    }
+    Bar {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: min(root.width - 32px, 440px);
+        height: prompt.preferred-height;
+        TouchArea {}
+        prompt := VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            Label {
+                text: @tr("This PDF has a password");
+                font-family: Type.serif;
+                font-size: 22px;
+                wrap: word-wrap;
+            }
+            Label {
+                text: Viewer.password-title;
+                color: #f2f0ecaa;
+                font-size: 13px;
+                overflow: elide;
+            }
+            Rectangle {
+                height: 46px;
+                border-radius: 12px;
+                background: #2a2a2c;
+                border-width: Viewer.password-wrong ? 1px : 0;
+                border-color: #f28b82;
+                secret := TextInput {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    color: #f2f0ec;
+                    font-size: 15px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    input-type: password;
+                    accessible-label: @tr("Password");
+                    init => { self.focus(); }
+                    accepted => { Viewer.unlock(self.text, keep.checked); }
+                }
+                if secret.text == "": Label {
+                    x: 14px;
+                    text: @tr("Password");
+                    color: #f2f0ec66;
+                }
+            }
+            if Viewer.password-wrong: Label {
+                text: @tr("That password doesn't open it.");
+                color: #f28b82;
+                font-size: 13px;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                keep := Switch {
+                    ink: #f2f0ec;
+                    ground: #2a2a2c;
+                    label: @tr("Remember it on this device");
+                }
+                Label {
+                    horizontal-stretch: 1;
+                    text: @tr("Remember it on this device");
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                Rectangle {
+                    width: cancel-label.preferred-width + 32px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: cancel-touch.has-hover ? #ffffff14 : transparent;
+                    cancel-label := Label {
+                        text: @tr("Cancel");
+                        horizontal-alignment: center;
+                    }
+                    cancel-touch := TouchArea {
+                        clicked => { Viewer.asking-password = false; }
+                    }
+                }
+                FilledButton {
+                    text: @tr("Open");
+                    container: Theme.ribbon;
+                    content: #1a1408;
+                    clicked => { Viewer.unlock(secret.text, keep.checked); }
+                }
+            }
+        }
     }
 }
