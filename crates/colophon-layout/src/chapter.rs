@@ -108,7 +108,7 @@ impl Chapter {
             font_ctx: Some(fonts.clone()),
             ..Default::default()
         };
-        let mut doc = HtmlDocument::from_xml(&xml_compatible(&source), config);
+        let mut doc = HtmlDocument::from_xml(&crate::math::draw_equations(xml_compatible(&source)), config);
         let parse = start.elapsed();
 
         let start = Instant::now();

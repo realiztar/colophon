@@ -188,6 +188,8 @@ The Colophon Connect server in `server/` is under the [GNU Affero General Public
 
 The [Instrument Sans](https://github.com/Instrument/instrument-sans) and Instrument Serif typefaces are by Instrument, under the [SIL Open Font License 1.1](assets/fonts/OFL-InstrumentSans.txt).
 
+Equations are drawn with [Libertinus Math](https://github.com/alerque/libertinus), by the Libertinus Project Authors, under the [SIL Open Font License 1.1](crates/colophon-math/fonts/OFL-LibertinusMath.txt).
+
 The PDF reader, [hayro](https://github.com/LaurenzV/hayro), carries stand-ins for the 14 standard PDF fonts from [PDFium](https://pdfium.googlesource.com/pdfium/) (by Foxit, under PDFium's BSD-style license) and Adobe's CMap resources (under the BSD 3-Clause license).
 
 <p align="center"><sub>A colophon is the note at the end of a book that tells how it was made.</sub></p>

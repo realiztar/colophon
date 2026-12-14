@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 colophon-epub = { path = "../colophon-epub" }
+colophon-math = { path = "../colophon-math" }
 blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["svg", "woff", "system-fonts", "text-transform-icu", "floats"] }
 blitz-html = "=0.3.0-beta.7"
 blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg"] }

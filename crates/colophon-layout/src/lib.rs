@@ -12,6 +12,7 @@ mod chapter;
 mod compat;
 mod dom;
 pub mod hyphenate;
+mod math;
 mod net;
 pub mod paginate;
 mod selection;

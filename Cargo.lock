@@ -1591,6 +1591,7 @@ dependencies = [
  "blitz-paint",
  "blitz-traits",
  "colophon-epub",
+ "colophon-math",
  "fontique 0.14.0",
  "hypher",
  "kurbo",
@@ -1604,6 +1605,16 @@ dependencies = [
  "stylo",
  "thiserror 2.0.21",
  "zip",
+]
+
+[[package]]
+name = "colophon-math"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "roxmltree",
+ "skrifa 0.50.0",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
