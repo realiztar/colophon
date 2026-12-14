@@ -8,6 +8,7 @@ import { FilledButton, Segmented, Switch, Picker } from "widgets.slint";
 import { Assistant } from "assistant.slint";
 import { Connect } from "social.slint";
 import { Aloud } from "leaf.slint";
+import { Fonts } from "fonts.slint";
 
 export struct Swatch {
     paper: color,
@@ -808,6 +809,48 @@ export component Settings inherits Rectangle {
                                 label: @tr("Justified text");
                                 checked <=> root.justify;
                                 toggled => { reading-changed(); }
+                            }
+                        }
+                    }
+                    // The fonts the reader brought.
+                    Section {
+                        title: @tr("Your fonts");
+                        for font in Fonts.list: Row {
+                            title: font.family;
+                            hint: font.note;
+                            also: "font fuente typeface tipografía";
+                            control-width: 240px;
+                            control-height: 36px;
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 8px;
+                                RowButton {
+                                    text: root.reading-font == 3 && Fonts.chosen == font.family ? @tr("Reading in it") : @tr("Read in it");
+                                    primary: root.reading-font == 3 && Fonts.chosen == font.family;
+                                    clicked => {
+                                        Fonts.chosen = font.family;
+                                        root.reading-font = 3;
+                                        reading-changed();
+                                    }
+                                }
+                                RowButton {
+                                    text: @tr("Remove");
+                                    clicked => { Fonts.remove(font.family); }
+                                }
+                            }
+                        }
+                        Row {
+                            title: @tr("Add a font…");
+                            hint: Fonts.problem != "" ? Fonts.problem
+                                : @tr("TrueType, OpenType or WOFF files of your own. Colophon keeps a copy and comes with none: make sure each font's license lets you use it.");
+                            also: "font fuente ttf otf woff woff2 import importar agregar";
+                            control-width: 150px;
+                            control-height: 36px;
+                            last: true;
+                            RowButton {
+                                text: Fonts.adding ? @tr("Adding…") : @tr("Add a font…");
+                                enabled: !Fonts.adding;
+                                clicked => { Fonts.add(); }
                             }
                         }
                     }

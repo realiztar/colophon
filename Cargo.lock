@@ -1604,6 +1604,7 @@ dependencies = [
  "skrifa 0.50.0",
  "stylo",
  "thiserror 2.0.21",
+ "wuff",
  "zip",
 ]
 

@@ -23,6 +23,8 @@ parley = { version = "0.14", default-features = false, features = ["system"] }
 # development package to build, and one binary for every distribution.
 fontique = { version = "0.14", default-features = false, features = ["fontconfig-dlopen"] }
 parley_web = "0.1"
+# Fonts the reader brings in WOFF or WOFF2, unwrapped to TrueType or OpenType.
+wuff = "0.2"
 percent-encoding = "2"
 hypher.workspace = true
 skrifa = "0.50"

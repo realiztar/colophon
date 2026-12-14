@@ -13,6 +13,7 @@ mod curate;
 mod curl;
 mod discover;
 mod djvu;
+mod fonts;
 mod guide;
 mod home;
 mod import;
@@ -165,6 +166,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
         Lang::ALL.iter().map(|l| slint::SharedString::from(l.native_name())).collect::<Vec<_>>(),
     )));
     select_language(lang);
+    fonts::load(&app, &data);
     for book in &mut books {
         if let Some(progress) = home::progress(&book.key) {
             book.progress = progress;
@@ -276,6 +278,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     discover::connect(&app, launch.cache.join("discover"));
     curate::connect(&app, launch.cache.join("discover"));
     series::connect(&app);
+    fonts::connect(&app);
     curate::refresh(&app);
     series::scan(&app);
     connect::connect(&app, &data, launch.cache.join("connect"), !app.get_test_library());
@@ -475,6 +478,7 @@ fn connect(app: &App) {
             app.set_swatch_names(swatch_names(lang));
             app.set_version(version_text(lang).into());
             refresh_texts(&app);
+            fonts::show(&app);
             discover::language_changed(&app);
             connect::language_changed(&app);
         }
@@ -974,6 +978,8 @@ pub(crate) fn reading_settings(app: &App) -> colophon_spike_ui::Settings {
     settings.font_family = match app.get_reading_font() {
         1 => Some(colophon_spike_ui::READING_FONTS[0].to_string()),
         2 => Some(colophon_spike_ui::READING_FONTS[1].to_string()),
+        // One the reader brought.
+        3 => Some(app.global::<ui::Fonts>().get_chosen().to_string()).filter(|f| !f.is_empty()),
         _ => None,
     };
     settings.justify = app.get_justify();

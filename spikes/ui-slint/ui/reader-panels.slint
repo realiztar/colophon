@@ -10,6 +10,7 @@ import { ChatLine } from "assistant.slint";
 export { Leaf } from "leaf.slint";
 import { Leaf, Finder, Tools, Guide, GuideEntry } from "leaf.slint";
 import { Marking, MarksList } from "marking.slint";
+import { Fonts, OwnFontRow, AddFontButton } from "fonts.slint";
 
 export struct ContentsEntry {
     label: string,
@@ -724,6 +725,37 @@ export component TextPanel inherits Panel {
                         chosen: font == 2;
                         clicked => { font = 2; changed-look(); }
                     }
+                }
+            }
+
+            // The fonts the reader brought, and adding one.
+            Choice {
+                label: @tr("Your fonts");
+                for own in Fonts.list: OwnFontRow {
+                    family: own.family;
+                    note: own.note;
+                    chosen: font == 3 && Fonts.chosen == own.family;
+                    ink: Leaf.text;
+                    faint: Leaf.text-3;
+                    line: Leaf.line;
+                    accent: Leaf.accent;
+                    raised: Leaf.raised;
+                    clicked => {
+                        Fonts.chosen = own.family;
+                        font = 3;
+                        changed-look();
+                    }
+                }
+                AddFontButton {
+                    ink: Leaf.text;
+                    line: Leaf.line;
+                    clicked => { Fonts.add(); }
+                }
+                if Fonts.problem != "": Text {
+                    text: Fonts.problem;
+                    color: Leaf.text-3;
+                    font-size: 12px;
+                    wrap: word-wrap;
                 }
             }
 

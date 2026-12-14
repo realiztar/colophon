@@ -13,8 +13,9 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 # "log": Slint's own messages (why a renderer could not start, say) go to
-# the app's log, at the debug level of i_slint_core.
-slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-skia", "backend-android-activity-06", "log"] }
+# the app's log, at the debug level of i_slint_core. "unstable-fontique-012":
+# the fonts the reader adds are drawn in their samples too.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-skia", "backend-android-activity-06", "log", "unstable-fontique-012"] }
 colophon-spike-ui = { path = "../ui-common" }
 colophon-epub = { path = "../../crates/colophon-epub" }
 # Looking words up: StarDict dictionaries, Wiktionary and Wikipedia.

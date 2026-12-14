@@ -1799,3 +1799,18 @@ msgstr "La tienda que vendió este libro le puso datos de la venta, para poder r
 
 msgid "Next issue"
 msgstr "Siguiente número"
+
+msgid "Your fonts"
+msgstr "Tus fuentes"
+
+msgid "Add a font…"
+msgstr "Agregar una fuente…"
+
+msgid "Read in it"
+msgstr "Leer con esta"
+
+msgid "Reading in it"
+msgstr "Leyendo con esta"
+
+msgid "TrueType, OpenType or WOFF files of your own. Colophon keeps a copy and comes with none: make sure each font's license lets you use it."
+msgstr "Archivos TrueType, OpenType o WOFF tuyos. Colophon guarda una copia y no trae ninguna: fijate que la licencia de cada fuente te deje usarla."

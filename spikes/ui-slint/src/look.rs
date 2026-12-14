@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use slint::ComponentHandle;
 
-use crate::ui::{App, Tools};
+use crate::ui::{App, Fonts, Tools};
 
 /// The text's look, as the controls set it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,6 +29,9 @@ pub struct Look {
     pub letters: i32,
     #[serde(default)]
     pub words: i32,
+    /// The family of a font the reader brought, read in when `font` is 3.
+    #[serde(default)]
+    pub own_font: String,
 }
 
 impl Look {
@@ -46,6 +49,7 @@ impl Look {
             paragraph: tools.get_paragraph(),
             letters: tools.get_letters(),
             words: tools.get_words(),
+            own_font: app.global::<Fonts>().get_chosen().to_string(),
         }
     }
 
@@ -55,7 +59,10 @@ impl Look {
         app.set_reading_theme(self.theme.clamp(0, 4));
         app.set_font_size(self.font_size.clamp(12.0, 32.0));
         app.set_line_spacing(self.line_spacing.clamp(0, 2));
-        app.set_reading_font(self.font.clamp(0, 2));
+        app.set_reading_font(self.font.clamp(0, 3));
+        if !self.own_font.is_empty() {
+            app.global::<Fonts>().set_chosen(self.own_font.as_str().into());
+        }
         app.set_justify(self.justify);
         app.set_line_length(self.line_length.clamp(0, 2));
         tools.set_indent(self.indent.clamp(0, 3));
