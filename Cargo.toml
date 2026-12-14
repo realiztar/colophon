@@ -18,7 +18,7 @@ sha1 = "0.10"
 
 # Language and text
 whatlang = "0.18"
-hypher = { version = "0.1.8", default-features = false, features = ["alloc", "english", "spanish"] }
+hypher = { version = "0.1.8", default-features = false, features = ["alloc", "full"] }
 
 # Errors and logging
 thiserror = "2"

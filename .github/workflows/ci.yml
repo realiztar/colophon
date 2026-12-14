@@ -5,10 +5,12 @@
 # tag in the first line of the pushed commit's message. "[build]" asks for
 # all of them; "[android]" for the Android jobs alone, which saves the
 # Windows minutes GitHub bills twice; "[desktop]" for the Windows and Linux
-# ones; "[windows]" for Windows alone. "[release]" builds for Windows and
-# publishes the build as a GitHub release: Colophon-Setup.exe, the
-# installer, which the installed app also downloads to update itself. A tag
-# elsewhere in the message, say in its explanation, asks for nothing.
+# ones; "[windows]" for Windows alone. "[release]" builds for Windows,
+# Linux and Android and publishes the builds as a GitHub release:
+# Colophon-Setup.exe, the Windows installer, which the installed app also
+# downloads to update itself; Colophon-Android.apk; and
+# Colophon-Linux-x86_64.tar.gz. A tag elsewhere in the message, say in its
+# explanation, asks for nothing.
 #
 # They build experiment B's Slint test app (spikes/ui-slint). Run by hand,
 # they also build the Dioxus Native one (spikes/ui-dioxus) and experiment
@@ -102,14 +104,14 @@ jobs:
           subject="${MESSAGE%%$'\n'*}"
           asked() { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$subject" == *"[$1]"* ]]; }
           android=false desktop=false systems=()
-          if asked build || asked android; then android=true; fi
           release=false
           if [[ "$subject" == *"[release]"* ]]; then release=true; fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
+          if asked build || asked android || [[ $release == true ]]; then android=true; fi
           if asked build || asked desktop || asked windows || [[ $release == true ]]; then
             systems+=('{"os": "windows-latest", "system": "Windows"}')
           fi
-          if asked build || asked desktop; then
+          if asked build || asked desktop || [[ $release == true ]]; then
             systems+=('{"os": "ubuntu-latest", "system": "Linux"}')
           fi
           if ((${#systems[@]})); then desktop=true; fi
@@ -380,12 +382,13 @@ jobs:
           fi
 
   # Colophon-Setup.exe, the installer (Inno Setup: the classic wizard),
-  # published as a GitHub pre-release from the Windows build. The installed
-  # app finds the newest one in Settings, "Check for updates", and runs it
-  # silently over itself.
+  # published as a GitHub release from the Windows build, with the Android
+  # APK and the Linux tarball beside it. The installed Windows app finds the
+  # newest installer in Settings, "Check for updates", and runs it silently
+  # over itself.
   release:
-    name: Release (Windows installer)
-    needs: [books, desktop]
+    name: Release (Windows, Linux, Android)
+    needs: [books, desktop, android]
     if: needs.books.outputs.release == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
@@ -403,6 +406,14 @@ jobs:
         with:
           name: colophon-windows
           path: out/colophon-windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: colophon-android
+          path: out/colophon-android
+      - uses: actions/download-artifact@v4
+        with:
+          name: colophon-linux
+          path: out/colophon-linux
       # The runner images usually carry it; if not, from Chocolatey.
       - name: Inno Setup
         run: |
@@ -420,8 +431,13 @@ jobs:
           "/DSource=$(cygpath -w "$PWD/out/colophon-windows")"
           "/DOutput=$(cygpath -w "$PWD/out")"
           tools/windows/colophon.iss
+      - name: Android and Linux files
+        run: |
+          cp out/colophon-android/colophon.apk out/Colophon-Android.apk
+          cp out/colophon-linux/colophon-linux.tar.gz out/Colophon-Linux-x86_64.tar.gz
       - name: Publish
         run: >-
-          gh release create "v$VERSION" out/Colophon-Setup.exe --latest
-          --title "Colophon $VERSION" --target "$GITHUB_SHA"
-          --notes "Colophon for Windows. Download Colophon-Setup.exe and run it. Your library, progress and settings stay on your computer."
+          gh release create "v$VERSION"
+          out/Colophon-Setup.exe out/Colophon-Android.apk out/Colophon-Linux-x86_64.tar.gz
+          --latest --title "Colophon $VERSION" --target "$GITHUB_SHA"
+          --notes-file tools/release-notes.md

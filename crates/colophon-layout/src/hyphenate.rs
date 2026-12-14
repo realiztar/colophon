@@ -20,31 +20,30 @@ const SHY_LEN: usize = SHY.len_utf8();
 /// Words shorter than this (in characters) are never hyphenated.
 const MIN_WORD: usize = 5;
 
-/// Hyphenation languages.
+/// A hyphenation language: one of the 40-odd that hypher has TeX patterns
+/// for (Spanish, English, Portuguese, French, Italian, German, Catalan…).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Language {
-    English,
-    Spanish,
-}
+pub struct Language(hypher::Lang);
 
 impl Language {
-    /// The language of a BCP 47 tag (`es`, `es-AR`, `en-GB`…), if supported.
+    pub const ENGLISH: Language = Language(hypher::Lang::English);
+    pub const SPANISH: Language = Language(hypher::Lang::Spanish);
+
+    /// The language of a BCP 47 tag (`es`, `es-AR`, `pt-BR`, `fr`…), if
+    /// there are patterns for it.
     pub fn from_tag(tag: &str) -> Option<Self> {
-        let primary = tag.split(['-', '_']).next()?.trim();
-        if primary.eq_ignore_ascii_case("es") {
-            Some(Self::Spanish)
-        } else if primary.eq_ignore_ascii_case("en") {
-            Some(Self::English)
-        } else {
-            None
-        }
+        let primary = tag.split(['-', '_']).next()?.trim().to_ascii_lowercase();
+        let code = match primary.as_str() {
+            // Norwegian Bokmål and Nynorsk share the patterns.
+            "nb" | "nn" => "no",
+            code => code,
+        };
+        let &[a, b] = code.as_bytes() else { return None };
+        hypher::Lang::from_iso([a, b]).map(Language)
     }
 
     fn patterns(self) -> hypher::Lang {
-        match self {
-            Self::English => hypher::Lang::English,
-            Self::Spanish => hypher::Lang::Spanish,
-        }
+        self.0
     }
 }
 
@@ -203,6 +202,25 @@ fn collect(doc: &BaseDocument, id: NodeId, language: Option<Language>, changes: 
 mod tests {
     use super::*;
 
+    #[test]
+    fn languages_from_tags() {
+        assert_eq!(Language::from_tag("es-AR"), Some(Language::SPANISH));
+        assert_eq!(Language::from_tag("EN_gb"), Some(Language::ENGLISH));
+        assert!(Language::from_tag("pt-BR").is_some());
+        assert!(Language::from_tag("fr").is_some());
+        assert!(Language::from_tag("nb").is_some());
+        assert_eq!(Language::from_tag("ja"), None);
+        assert_eq!(Language::from_tag("spa"), None);
+    }
+
+    #[test]
+    fn hyphenates_french_and_portuguese() {
+        let french = Language::from_tag("fr").unwrap();
+        assert!(shown("extraordinairement", french).contains('-'));
+        let portuguese = Language::from_tag("pt").unwrap();
+        assert!(shown("independentemente", portuguese).contains('-'));
+    }
+
     fn shown(text: &str, language: Language) -> String {
         hyphenate(text, language).map(|(t, _)| t).unwrap_or_else(|| text.into()).replace(SHY, "-")
     }
@@ -210,30 +228,30 @@ mod tests {
     #[test]
     fn hyphenates_spanish() {
         assert_eq!(
-            shown("En un lugar de la Mancha, de cuyo nombre no quiero acordarme", Language::Spanish),
+            shown("En un lugar de la Mancha, de cuyo nombre no quiero acordarme", Language::SPANISH),
             "En un lu-gar de la Man-cha, de cuyo nom-bre no quie-ro acor-dar-me"
         );
-        assert_eq!(shown("¿Pequeñísimo? ¡Corazón!", Language::Spanish), "¿Pe-que-ñí-si-mo? ¡Co-ra-zón!");
+        assert_eq!(shown("¿Pequeñísimo? ¡Corazón!", Language::SPANISH), "¿Pe-que-ñí-si-mo? ¡Co-ra-zón!");
     }
 
     #[test]
     fn hyphenates_english() {
         assert_eq!(
-            shown("It is a truth universally acknowledged", Language::English),
+            shown("It is a truth universally acknowledged", Language::ENGLISH),
             "It is a truth uni-ver-sally ac-knowl-edged"
         );
     }
 
     #[test]
     fn leaves_short_words_and_capitals_alone() {
-        assert_eq!(hyphenate("Hola, sol. UNESCO y la ONU.", Language::Spanish), None);
+        assert_eq!(hyphenate("Hola, sol. UNESCO y la ONU.", Language::SPANISH), None);
         // Hyphenated compounds and apostrophes split words.
-        assert_eq!(shown("well-intentioned o’clock", Language::English), "well-in-ten-tioned o’clock");
+        assert_eq!(shown("well-intentioned o’clock", Language::ENGLISH), "well-in-ten-tioned o’clock");
     }
 
     #[test]
     fn records_soft_hyphen_offsets() {
-        let (text, positions) = hyphenate("ñandú y mariposa", Language::Spanish).unwrap();
+        let (text, positions) = hyphenate("ñandú y mariposa", Language::SPANISH).unwrap();
         assert_eq!(text, "ñan\u{AD}dú y ma\u{AD}ri\u{AD}po\u{AD}sa");
         assert!(positions.iter().all(|&p| text[p..].starts_with(SHY)));
     }
@@ -241,7 +259,7 @@ mod tests {
     #[test]
     fn maps_offsets_both_ways() {
         let original = "La mariposa vuela";
-        let (dom, positions) = hyphenate(original, Language::Spanish).unwrap();
+        let (dom, positions) = hyphenate(original, Language::SPANISH).unwrap();
         assert_eq!(dom.replace(SHY, "-"), "La ma-ri-po-sa vue-la");
         let id = NodeId::from_u64(7);
         let mut h = Hyphenation::default();

@@ -85,7 +85,7 @@ pub struct Settings {
     /// Font family replacing the publisher's body font, if any.
     pub font_family: Option<String>,
     pub justify: bool,
-    /// Hyphenate Spanish and English text (see [`hyphenate`]).
+    /// Hyphenate the text, in the 40-odd languages there are patterns for (see [`hyphenate`]).
     pub hyphenate: bool,
     pub theme: Theme,
     /// First-line indent of paragraphs, in em; `None` keeps the book's.
