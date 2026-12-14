@@ -460,6 +460,12 @@ pub(crate) mod tests {
 
     /// An EPUB of one document with `body` as its body.
     pub(crate) fn book_of(body: &str) -> Arc<colophon_epub::Book> {
+        book_with("", "", body)
+    }
+
+    /// An EPUB of one document, with `metadata` in its package, `head` in
+    /// the document's head and `body` as its body.
+    pub(crate) fn book_with(metadata: &str, head: &str, body: &str) -> Arc<colophon_epub::Book> {
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let stored =
             zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -471,7 +477,7 @@ pub(crate) mod tests {
             ),
             (
                 "book.opf",
-                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">test</dc:identifier><dc:title>Test</dc:title><dc:language>en</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="c1"/></spine></package>"#.to_string(),
+                format!(r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">test</dc:identifier><dc:title>Test</dc:title><dc:language>en</dc:language>{metadata}</metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="c1"/></spine></package>"#),
             ),
             (
                 "nav.xhtml",
@@ -479,7 +485,7 @@ pub(crate) mod tests {
             ),
             (
                 "c1.xhtml",
-                format!(r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body>{body}</body></html>"#),
+                format!(r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title>{head}</head><body>{body}</body></html>"#),
             ),
         ];
         for (name, text) in files {

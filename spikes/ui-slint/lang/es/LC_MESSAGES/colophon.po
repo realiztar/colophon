@@ -1790,3 +1790,6 @@ msgstr "Según el idioma del libro"
 
 msgid "Now playing: {}"
 msgstr "Sonando: {}"
+
+msgid "The publisher laid out this book's pages: they keep their own size, font and spacing, and these settings don't apply."
+msgstr "La editorial armó las páginas de este libro: conservan su tamaño, su letra y su espaciado, y estos ajustes no se aplican."

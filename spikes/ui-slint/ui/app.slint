@@ -137,6 +137,10 @@ export component App inherits Window {
     in property <float> reader-progress;
     // The book's pages run right to left: the next page is to the left.
     in property <bool> reader-rtl;
+    // A fixed-layout book, and when it wants two pages side by side (0
+    // never, 1 in landscape, 2 whenever there is room).
+    in property <bool> reader-fixed;
+    in property <int> reader-fixed-spreads;
     in property <color> paper: #ffffff;
     in property <color> ink: #1a1a1a;
     // A page turning with a curl (experiment D, desktop only): Rust draws
@@ -1378,6 +1382,8 @@ export component App inherits Window {
             location: root.reader-location;
             progress: root.reader-progress;
             rtl: root.reader-rtl;
+            fixed: root.reader-fixed;
+            fixed-spreads: root.reader-fixed-spreads;
             paper: root.paper;
             ink: root.ink;
             inset-top: inset-top;

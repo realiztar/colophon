@@ -251,6 +251,11 @@ export component Reader inherits Rectangle {
     // The book's pages run right to left: the next page is to the left, a
     // drag to the right brings it, and the turns go the other way.
     in property <bool> rtl;
+    // A fixed-layout book: each page laid out by the publisher, scaled to
+    // fit. Two pages side by side as the book wants them: 0 never, 1 in a
+    // landscape window, 2 whenever there is room.
+    in property <bool> fixed;
+    in property <int> fixed-spreads;
     in property <color> paper;
     in property <color> ink;
     in property <length> inset-top;
@@ -320,8 +325,12 @@ export component Reader inherits Rectangle {
     property <length> column: font-size * 1px * (measure == 0 ? 28 : measure == 2 ? 42 : 34);
     property <length> leaf-for-column: column + 2 * clamp(column * 0.068, 16px, 64px);
     // Two pages when each gets a decent line.
-    out property <bool> spread: desk && layout == 1 && (root.width - 64px) / 2 >= 340px;
-    property <length> leaf-width: round(min(spread ? (root.width - 64px) / 2 : root.width, leaf-for-column) / 1px) * 1px;
+    out property <bool> spread: fixed
+        ? (fixed-spreads == 2 && desk) || (fixed-spreads == 1 && root.width > root.height && root.width >= 560px)
+        : desk && layout == 1 && (root.width - 64px) / 2 >= 340px;
+    // A fixed-layout page takes all the room it can.
+    property <length> leaf-width: round((fixed ? (spread ? (root.width - 32px) / 2 : root.width)
+        : min(spread ? (root.width - 64px) / 2 : root.width, leaf-for-column)) / 1px) * 1px;
     property <length> book-width: spread ? 2 * leaf-width : leaf-width;
     // A panel at the side: the page makes room when it can.
     property <length> panel-width: desk ? min(400px, root.width * 0.42) : root.width;
@@ -1117,6 +1126,7 @@ export component Reader inherits Rectangle {
         swatch-names: root.swatch-names;
         curl-available: root.curl-available;
         desk: root.desk && (root.width - 64px) / 2 >= 340px;
+        fixed: root.fixed;
         font-size <=> root.font-size;
         reading-theme <=> root.reading-theme;
         line-spacing <=> root.line-spacing;

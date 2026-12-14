@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use colophon_epub::rendition::Spreads;
 use colophon_layout::Settings;
 
 use crate::pages::{
@@ -123,6 +124,12 @@ pub struct PageEvent {
     pub parts: Option<Vec<(f32, String)>>,
     /// The book's pages run right to left: the next page is to the left.
     pub rtl: bool,
+    /// A fixed-layout book (each document one page, laid out by the
+    /// publisher), and when it wants two pages side by side.
+    pub fixed: Option<Spreads>,
+    /// The page on screen is a page of a fixed-layout book, a document of
+    /// its own: its location counts documents.
+    pub fixed_page: bool,
 }
 
 #[derive(Debug)]
@@ -229,7 +236,9 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                     None => BookPages::open(&path, settings, &fonts),
                 } {
                     Ok(mut pages) => {
-                        pages.set_spread(spread);
+                        if let Err(e) = pages.set_spread(spread, &fonts) {
+                            on_error(e.to_string());
+                        }
                         laid_out = Some(pages.last_layout);
                         forward = None;
                         opened = true;
@@ -272,8 +281,10 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                     }
                 }
                 PageCommand::Spread(spread) => {
-                    if let Some(pages) = &mut book {
-                        pages.set_spread(spread);
+                    if let Some(pages) = &mut book
+                        && let Err(e) = pages.set_spread(spread, &fonts)
+                    {
+                        on_error(e.to_string());
                     }
                 }
                 PageCommand::Marks(places) => marks = places,
@@ -360,6 +371,8 @@ fn run(receiver: &Receiver<PageCommand>, on_page: &dyn Fn(PageEvent), on_error: 
                 links: pages.has_links(),
                 parts: opened.then(|| pages.parts()),
                 rtl: pages.rtl(),
+                fixed: pages.fixed_layout(),
+                fixed_page: pages.fixed_page(),
             });
         }
     }
@@ -385,6 +398,8 @@ fn ahead_event(pages: &BookPages, image: PageImage, forward: bool) -> PageEvent 
         links: false,
         parts: None,
         rtl: pages.rtl(),
+        fixed: pages.fixed_layout(),
+        fixed_page: pages.fixed_page(),
     }
 }
 

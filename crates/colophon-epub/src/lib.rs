@@ -6,6 +6,7 @@
 //! - [`navigation`]: landmarks and the print page list.
 //! - [`figures`]: an index of illustrations, tables, equations, audio and video.
 //! - [`features`]: what a book uses (fixed layout, vertical writing, MathML…).
+//! - [`rendition`]: fixed-layout pages, their size and their side of a spread.
 //! - [`overlay`]: EPUB 3 Media Overlays, for read-aloud.
 //! - [`lcp`]: Readium LCP licenses, to explain a protected book, and the
 //!   public basic test profile.
@@ -25,6 +26,7 @@ pub mod lang;
 pub mod lcp;
 pub mod navigation;
 pub mod overlay;
+pub mod rendition;
 #[cfg(test)]
 mod testing;
 pub mod text;
@@ -36,3 +38,4 @@ pub use figures::{Figure, FigureKind};
 pub use lcp::{LcpLicense, lcp_license, lcp_license_from_bytes};
 pub use navigation::{Landmark, PageTarget};
 pub use overlay::Clip;
+pub use rendition::{PageSpread, Spreads};

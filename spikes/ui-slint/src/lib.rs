@@ -105,6 +105,8 @@ struct State {
     location: Option<(usize, usize, usize, usize)>,
     /// Pages on screen: 2 in a spread.
     shown: usize,
+    /// The page on screen is a fixed-layout one: its location counts documents.
+    fixed_page: bool,
     /// Pages painted since the measurements asked for them.
     pages_painted: usize,
     measuring: bool,
@@ -250,6 +252,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
             reading: None,
             location: None,
             shown: 1,
+            fixed_page: false,
             pages_painted: 0,
             measuring: false,
             ahead: [None, None],
@@ -526,8 +529,9 @@ fn select_language(lang: Lang) {
 
 /// Texts made in Rust, in the current language.
 fn refresh_texts(app: &App) {
-    let Some((lang, ready, count, location, shown, lines)) = with_state(|s| {
-        (s.lang, s.thumbnails_ready, s.books.len(), s.location, s.shown, s.report.lines(s.lang.is_spanish()))
+    let Some((lang, ready, count, location, shown, fixed_page, lines)) = with_state(|s| {
+        let lines = s.report.lines(s.lang.is_spanish());
+        (s.lang, s.thumbnails_ready, s.books.len(), s.location, s.shown, s.fixed_page, lines)
     }) else {
         return;
     };
@@ -536,7 +540,7 @@ fn refresh_texts(app: &App) {
         if ready { texts.books(count) } else { texts.preparing_covers.to_string() }.into(),
     );
     if let Some(location) = location {
-        app.set_reader_location(location_text(lang, location, shown).into());
+        app.set_reader_location(location_text(lang, location, shown, fixed_page).into());
     }
     if app.get_results().row_count() > 0 {
         show_results(app, lines);
@@ -546,8 +550,22 @@ fn refresh_texts(app: &App) {
     home::refresh(app);
 }
 
-/// "Page 3 of 12 in this part", or "Pages 3–4 of 12…" in a spread.
-fn location_text(lang: Lang, (_, _, page, pages): (usize, usize, usize, usize), shown: usize) -> String {
+/// "Page 3 of 12 in this part", or "Pages 3–4 of 12…" in a spread. In a
+/// fixed-layout book, where each document is a page, "Page 3 of 40".
+fn location_text(
+    lang: Lang,
+    (document, documents, page, pages): (usize, usize, usize, usize),
+    shown: usize,
+    fixed: bool,
+) -> String {
+    if fixed {
+        return match (lang.is_spanish(), shown > 1) {
+            (true, true) => format!("Págs. {document}–{} de {documents}", document + 1),
+            (true, false) => format!("Pág. {document} de {documents}"),
+            (false, true) => format!("Pages {document}–{} of {documents}", document + 1),
+            (false, false) => format!("Page {document} of {documents}"),
+        };
+    }
     match (lang.is_spanish(), shown > 1) {
         (true, true) => format!("Págs. {page}–{} de {pages} en esta parte", page + 1),
         (true, false) => format!("Pág. {page} de {pages} en esta parte"),
@@ -891,6 +909,8 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     app.set_reader_location("".into());
     app.set_reader_progress(0.0);
     app.set_reader_rtl(false);
+    app.set_reader_fixed(false);
+    app.set_reader_fixed_spreads(0);
     // The book's own look, if it has one, before the first layout.
     look::opened(app, &key);
     tools::opened(app);
@@ -1026,6 +1046,7 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
     let Some((lang, reading, echo)) = with_state(|s| {
         s.location = Some(event.location);
         s.shown = event.shown;
+        s.fixed_page = event.fixed_page;
         s.pages_painted += 1;
         if s.measuring {
             s.report.page_latency.push(ms(event.latency));
@@ -1059,7 +1080,13 @@ fn page_arrived(app: &App, event: PageEvent, buffer: SharedPixelBuffer<Rgba8Pixe
         }
     }
     app.set_reader_title(connect::reader_title(event.title).into());
-    app.set_reader_location(location_text(lang, event.location, event.shown).into());
+    app.set_reader_fixed(event.fixed.is_some());
+    app.set_reader_fixed_spreads(match event.fixed {
+        Some(colophon_epub::rendition::Spreads::Both) => 2,
+        Some(colophon_epub::rendition::Spreads::Landscape) => 1,
+        _ => 0,
+    });
+    app.set_reader_location(location_text(lang, event.location, event.shown, event.fixed_page).into());
     app.set_reader_progress(event.progress);
     app.set_reader_rtl(event.rtl);
 }

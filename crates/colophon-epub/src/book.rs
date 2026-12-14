@@ -73,6 +73,9 @@ pub struct SpineItem {
     pub media_type: String,
     /// Non-linear items (pop-up notes, answer keys…) are skipped by sequential reading.
     pub linear: bool,
+    /// The `itemref`'s properties, as written: `page-spread-left`,
+    /// `rendition:layout-pre-paginated`…
+    pub properties: Vec<String>,
 }
 
 /// A table of contents entry.
@@ -172,6 +175,7 @@ impl Book {
                     path: item.href().path().decode().into_owned(),
                     media_type: item.media_type().to_string(),
                     linear: entry.is_linear(),
+                    properties: entry.properties().iter().map(str::to_string).collect(),
                 })
             })
             .collect();

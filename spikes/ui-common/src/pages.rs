@@ -11,6 +11,7 @@ use anyrender_skia::SkiaImageRenderer;
 use blitz_dom::FontContext;
 use colophon_epub::cfi::dom::{generate, resolve};
 use colophon_epub::cfi::{Cfi, CfiPath, Offset, Step};
+use colophon_epub::rendition::{PageSpread, Spreads, pair_pages};
 use colophon_layout::{Chapter, Error, Highlight, Settings, TextPos, Theme};
 use colophon_theme::ReadingTheme;
 
@@ -40,6 +41,13 @@ pub struct BookPages {
     /// The book's pages run right to left (`page-progression-direction`):
     /// in a spread, the first page is the right one.
     rtl: bool,
+    /// Which documents are fixed-layout pages.
+    fixed: Vec<bool>,
+    /// For a fixed-layout book, its pages paired in spreads, as
+    /// [`pair_pages`] gives them; empty for other books.
+    spreads: Vec<[Option<usize>; 2]>,
+    /// For a fixed-layout book, when it wants spreads.
+    fixed_book: Option<Spreads>,
     renderer: SkiaImageRenderer,
     /// Time the last layout took.
     pub last_layout: Duration,
@@ -282,6 +290,15 @@ impl BookPages {
         let title = book.metadata().title.clone().unwrap_or_default();
         let rtl = book.metadata().rtl;
         let documents = book.spine().len();
+        let fixed: Vec<bool> = (0..documents).map(|d| book.is_fixed(d)).collect();
+        let fixed_book = book.fixed_layout().then(|| book.spreads());
+        let spreads = if fixed_book.is_some() {
+            let sides: Vec<Option<PageSpread>> =
+                (0..documents).map(|d| fixed[d].then(|| book.page_spread(d))).collect();
+            pair_pages(&sides, rtl)
+        } else {
+            Vec::new()
+        };
         let sizes = (0..documents)
             .map(|d| book.document(d).map(|text| text.len() as u64).unwrap_or(0).max(1))
             .collect();
@@ -294,6 +311,9 @@ impl BookPages {
             page: 0,
             spread: false,
             rtl,
+            fixed,
+            spreads,
+            fixed_book,
             renderer: <SkiaImageRenderer as anyrender::ImageRenderer>::new(width, height),
             last_layout,
             prepared: Vec::new(),
@@ -326,9 +346,100 @@ impl BookPages {
     }
 
     /// Shows two pages side by side, or one, keeping the position.
-    pub fn set_spread(&mut self, spread: bool) {
+    pub fn set_spread(&mut self, spread: bool, fonts: &FontContext) -> Result<(), Error> {
         self.spread = spread;
         self.page = self.aligned(self.page);
+        self.lay_out_pair(fonts)?;
+        self.settle();
+        Ok(())
+    }
+
+    /// For a fixed-layout book, when it wants two pages side by side;
+    /// `None` for other books.
+    pub fn fixed_layout(&self) -> Option<Spreads> {
+        self.fixed_book
+    }
+
+    /// Whether the page on screen is a page of a fixed-layout book (not
+    /// a document of it that flows, nor a fixed page of a flowing book).
+    pub fn fixed_page(&self) -> bool {
+        self.fixed_book.is_some() && self.chapter.is_fixed()
+    }
+
+    /// Whether fixed-layout pages are paired in spreads now.
+    fn pairing(&self) -> bool {
+        self.spread && !self.spreads.is_empty()
+    }
+
+    /// The spread a fixed-layout page `document` is paired in, its slots in
+    /// reading order; `None` when pages are not paired, or for a document
+    /// that flows in pages of its own.
+    fn pair(&self, document: usize) -> Option<[Option<usize>; 2]> {
+        if !self.pairing() || !self.fixed.get(document).copied().unwrap_or(false) {
+            return None;
+        }
+        self.spreads.iter().find(|pair| pair.contains(&Some(document))).copied()
+    }
+
+    /// The documents a view showing `document` needs laid out.
+    fn members(&self, document: usize) -> Vec<usize> {
+        match self.pair(document) {
+            Some(pair) => pair.into_iter().flatten().collect(),
+            None => vec![document],
+        }
+    }
+
+    /// The view showing `page` of `document`, as the painted views are
+    /// kept: a pair of fixed-layout pages by its first page.
+    fn view_of(&self, document: usize, page: usize) -> (usize, usize) {
+        match self.pair(document).and_then(|pair| pair.into_iter().flatten().next()) {
+            Some(first) => (first, 0),
+            None => (document, page),
+        }
+    }
+
+    /// The pages of the view showing `page` of `document`, in reading
+    /// order: (document, page) for each, `None` for an empty one.
+    fn slots_of(&self, document: usize, page: usize) -> [Option<(usize, usize)>; 2] {
+        if let Some(pair) = self.pair(document) {
+            return pair.map(|d| d.map(|d| (d, 0)));
+        }
+        let pages = self.chapter_of(document).map_or(0, |c| c.pages().len());
+        [Some((document, page)), (self.spread && page + 1 < pages).then_some((document, page + 1))]
+    }
+
+    /// The pages on screen, as [`slots_of`](Self::slots_of) gives them.
+    fn slots(&self) -> [Option<(usize, usize)>; 2] {
+        self.slots_of(self.document, self.page)
+    }
+
+    /// Where a fixed-layout page sits in its half of the page area: against
+    /// the spine in a spread, centered alone.
+    fn align_of(&self, document: usize) -> f32 {
+        let Some(pair) = self.pair(document) else { return 0.5 };
+        let first = pair[0] == Some(document);
+        if first != self.rtl { 1.0 } else { 0.0 }
+    }
+
+    /// Places the fixed-layout pages laid out, as [`align_of`](Self::align_of) says.
+    fn settle(&mut self) {
+        let here = self.align_of(self.document);
+        self.chapter.set_align(here);
+        let aligns: Vec<f32> = self.prepared.iter().map(|(d, _)| self.align_of(*d)).collect();
+        for ((_, chapter), align) in self.prepared.iter_mut().zip(aligns) {
+            chapter.set_align(align);
+        }
+    }
+
+    /// Lays out the page paired with the one on screen, if it is not yet.
+    fn lay_out_pair(&mut self, fonts: &FontContext) -> Result<(), Error> {
+        for member in self.members(self.document) {
+            if self.chapter_of(member).is_none() {
+                let chapter = Chapter::layout(&self.book, member, &self.settings, fonts)?;
+                self.prepared.push((member, chapter));
+            }
+        }
+        Ok(())
     }
 
     pub fn spread(&self) -> bool {
@@ -516,29 +627,33 @@ impl BookPages {
 
     /// Which of `places` show on screen now: a bookmark of these pages.
     pub fn showing(&self, places: &[Place]) -> Option<usize> {
-        let shown = self.page..self.page + self.shown();
+        let slots = self.slots();
         places.iter().position(|place| {
-            place.document == self.document
-                && place
-                    .cfi
-                    .parse::<Cfi>()
-                    .ok()
-                    .and_then(|cfi| {
-                        let steps = cfi.path.segments.first()?;
-                        self.page_of(steps, cfi.path.offset.as_ref())
-                    })
-                    .is_some_and(|page| shown.contains(&page))
+            let Some(chapter) = self.chapter_of(place.document) else { return false };
+            place
+                .cfi
+                .parse::<Cfi>()
+                .ok()
+                .and_then(|cfi| {
+                    let steps = cfi.path.segments.first()?;
+                    let point = resolve(&chapter.cfi_dom(), steps, cfi.path.offset.as_ref()).ok()?;
+                    chapter.page_of(point)
+                })
+                .is_some_and(|page| slots.contains(&Some((place.document, page))))
         })
     }
 
     /// The text of the pages on screen.
     pub fn text(&self) -> String {
-        let mut text = self.chapter.page_text(self.page);
-        if self.spread && self.page + 1 < self.chapter.pages().len() {
-            let right = self.chapter.page_text(self.page + 1);
-            if !right.is_empty() {
-                text.push('\n');
-                text.push_str(&right);
+        let mut text = String::new();
+        for (document, page) in self.slots().into_iter().flatten() {
+            let Some(chapter) = self.chapter_of(document) else { continue };
+            let more = chapter.page_text(page);
+            if !more.is_empty() {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&more);
             }
         }
         text
@@ -589,27 +704,37 @@ impl BookPages {
 
     /// Next page, crossing into the next document. False at the end.
     pub fn next(&mut self, fonts: &FontContext) -> Result<bool, Error> {
-        if self.page + self.step() < self.chapter.pages().len() {
-            self.page += self.step();
-        } else if self.document + 1 < self.book.spine().len() {
-            self.load(self.document + 1, fonts)?;
-            self.page = 0;
-        } else {
+        let last = match self.pair(self.document) {
+            Some(pair) => pair.into_iter().flatten().max().unwrap_or(self.document),
+            None if self.page + self.step() < self.chapter.pages().len() => {
+                self.page += self.step();
+                return Ok(true);
+            }
+            None => self.document,
+        };
+        if last + 1 >= self.book.spine().len() {
             return Ok(false);
         }
+        self.load(last + 1, fonts)?;
+        self.page = 0;
         Ok(true)
     }
 
     /// Previous page, crossing into the end of the previous document.
     pub fn previous(&mut self, fonts: &FontContext) -> Result<bool, Error> {
-        if self.page > 0 {
-            self.page = self.aligned(self.page.saturating_sub(self.step()));
-        } else if self.document > 0 {
-            self.load(self.document - 1, fonts)?;
-            self.page = self.aligned(self.chapter.pages().len().saturating_sub(1));
-        } else {
+        let first = match self.pair(self.document) {
+            Some(pair) => pair.into_iter().flatten().next().unwrap_or(self.document),
+            None if self.page > 0 => {
+                self.page = self.aligned(self.page.saturating_sub(self.step()));
+                return Ok(true);
+            }
+            None => self.document,
+        };
+        if first == 0 {
             return Ok(false);
         }
+        self.load(first - 1, fonts)?;
+        self.page = self.aligned(self.chapter.pages().len().saturating_sub(1));
         Ok(true)
     }
 
@@ -648,13 +773,17 @@ impl BookPages {
             None => Chapter::layout(&self.book, document, &self.settings, fonts)?,
         };
         let left = std::mem::replace(&mut self.chapter, chapter);
-        // The document left stays ready while it is next door.
-        if self.document.abs_diff(document) == 1 {
+        // The document left stays ready while it is next door (in a book
+        // of paired pages, while it is in a spread next door).
+        let near = 1..=if self.pairing() { 3 } else { 1 };
+        if near.contains(&self.document.abs_diff(document)) {
             self.prepared.push((self.document, left));
         }
-        self.prepared.retain(|(d, _)| d.abs_diff(document) == 1);
-        self.last_layout = start.elapsed();
+        self.prepared.retain(|(d, _)| near.contains(&d.abs_diff(document)));
         self.document = document;
+        self.lay_out_pair(fonts)?;
+        self.settle();
+        self.last_layout = start.elapsed();
         Ok(())
     }
 
@@ -670,32 +799,48 @@ impl BookPages {
     /// document it is in is laid out; `Err` with the document to lay out
     /// if not; `Ok(None)` at the end of the book.
     fn view_after(&self, document: usize, page: usize) -> Result<Option<(usize, usize)>, usize> {
-        let pages = self.chapter_of(document).map_or(0, |c| c.pages().len());
-        if page + self.step() < pages {
-            return Ok(Some((document, page + self.step())));
-        }
-        if document + 1 >= self.book.spine().len() {
+        let last = match self.pair(document) {
+            Some(pair) => pair.into_iter().flatten().max().unwrap_or(document),
+            None => {
+                let pages = self.chapter_of(document).map_or(0, |c| c.pages().len());
+                if page + self.step() < pages {
+                    return Ok(Some((document, page + self.step())));
+                }
+                document
+            }
+        };
+        if last + 1 >= self.book.spine().len() {
             return Ok(None);
         }
-        match self.chapter_of(document + 1) {
-            Some(_) => Ok(Some((document + 1, 0))),
-            None => Err(document + 1),
+        if let Some(missing) = self.missing(last + 1) {
+            return Err(missing);
         }
+        Ok(Some(self.view_of(last + 1, 0)))
+    }
+
+    /// A document the view showing `document` needs that is not laid out.
+    fn missing(&self, document: usize) -> Option<usize> {
+        self.members(document).into_iter().find(|&d| self.chapter_of(d).is_none())
     }
 
     /// The view a turn back from (`document`, `page`) shows, as
     /// [`view_after`](Self::view_after).
     fn view_before(&self, document: usize, page: usize) -> Result<Option<(usize, usize)>, usize> {
-        if page > 0 {
-            return Ok(Some((document, self.aligned(page.saturating_sub(self.step())))));
-        }
-        if document == 0 {
+        let first = match self.pair(document) {
+            Some(pair) => pair.into_iter().flatten().next().unwrap_or(document),
+            None if page > 0 => {
+                return Ok(Some((document, self.aligned(page.saturating_sub(self.step())))));
+            }
+            None => document,
+        };
+        if first == 0 {
             return Ok(None);
         }
-        match self.chapter_of(document - 1) {
-            Some(c) => Ok(Some((document - 1, self.aligned(c.pages().len().saturating_sub(1))))),
-            None => Err(document - 1),
+        if let Some(missing) = self.missing(first - 1) {
+            return Err(missing);
         }
+        let pages = self.chapter_of(first - 1).map_or(1, |c| c.pages().len());
+        Ok(Some(self.view_of(first - 1, self.aligned(pages.saturating_sub(1)))))
     }
 
     /// Does one piece of the work the next turns will need, while the
@@ -722,7 +867,10 @@ impl BookPages {
                 Err(next) => {
                     if (forward && near_end) || (!forward && near_start) {
                         match Chapter::layout(&self.book, next, &self.settings, fonts) {
-                            Ok(chapter) => self.prepared.push((next, chapter)),
+                            Ok(chapter) => {
+                                self.prepared.push((next, chapter));
+                                self.settle();
+                            }
                             Err(e) => {
                                 log::warn!("laying out document {next} ahead: {e}");
                                 return false;
@@ -794,27 +942,32 @@ impl BookPages {
     /// Whether the page on screen may have links, so that a tap there asks
     /// [`tap`](Self::tap) before turning.
     pub fn has_links(&self) -> bool {
-        let here = |page: usize| {
-            self.chapter.has_links(page)
-                || self.chapter.has_images(page)
-                || !self.highlights(self.document, page).is_empty()
-        };
-        here(self.page) || (self.shown() > 1 && here(self.page + 1))
+        self.slots().into_iter().flatten().any(|(document, page)| {
+            self.chapter_of(document).is_some_and(|chapter| {
+                chapter.has_links(page)
+                    || (!chapter.is_fixed() && chapter.has_images(page))
+                    || !self.highlights(document, page).is_empty()
+            })
+        })
     }
 
     /// What is under a tap at (`x`, `y`), fractions of the page image (both
     /// pages in a spread).
     pub fn tap(&self, x: f32, y: f32) -> Tapped {
-        let (page, x, y) = self.on_page(x, y);
-        let Some(link) = self.chapter.link_at(page, x, y) else {
-            if let Some(id) = self.mark_at(page, x, y) {
+        let Some((document, page, x, y)) = self.on_page(x, y) else { return Tapped::Nothing };
+        let Some(chapter) = self.chapter_of(document) else { return Tapped::Nothing };
+        let base = &self.book.spine()[document].path;
+        let Some(link) = chapter.link_at(page, x, y) else {
+            if let Some(id) = self.mark_at(document, page, x, y) {
                 return Tapped::Mark(id);
             }
-            if let Some(src) = self.chapter.image_at(page, x, y) {
-                let base = &self.book.spine()[self.document].path;
-                if let Some((path, _)) = colophon_epub::book::resolve_href(base, &src) {
-                    return Tapped::Image(path);
-                }
+            // A fixed-layout page is often one picture: a tap there shows
+            // the bars, as anywhere else.
+            if !chapter.is_fixed()
+                && let Some(src) = chapter.image_at(page, x, y)
+                && let Some((path, _)) = colophon_epub::book::resolve_href(base, &src)
+            {
+                return Tapped::Image(path);
             }
             return Tapped::Nothing;
         };
@@ -822,7 +975,6 @@ impl BookPages {
         if href.starts_with("https://") || href.starts_with("http://") {
             return Tapped::Web(href.to_string());
         }
-        let base = &self.book.spine()[self.document].path;
         let Some((path, fragment)) = colophon_epub::book::resolve_href(base, href) else {
             return Tapped::Nothing;
         };
@@ -841,31 +993,27 @@ impl BookPages {
         Tapped::Place { document, fragment }
     }
 
-    /// A point given in fractions of the page image as the page it is on
-    /// and CSS px on that page, margins included.
-    fn on_page(&self, x: f32, y: f32) -> (usize, f32, f32) {
-        let (mut page, mut x) = (self.page, x);
-        if self.shown() > 1 || self.spread {
-            let side = spread_side(x, self.rtl);
-            page += side;
+    /// A point given in fractions of the page image as the document and
+    /// page it is on, and CSS px on that page, margins included. `None` on
+    /// the empty side of a spread.
+    fn on_page(&self, x: f32, y: f32) -> Option<(usize, usize, f32, f32)> {
+        let (mut side, mut x) = (0, x);
+        if self.spread {
+            side = spread_side(x, self.rtl);
             x = (x - spread_offset(side, self.rtl)) * 2.0;
         }
-        let (width, height) = self.page_css();
-        (page, x.clamp(0.0, 1.0) * width, y.clamp(0.0, 1.0) * height)
+        let (document, page) = self.slots()[side]?;
+        let (width, height) = self.chapter_of(document)?.page_size_css();
+        Some((document, page, x.clamp(0.0, 1.0) * width, y.clamp(0.0, 1.0) * height))
     }
 
-    /// A page's size in CSS px, margins included.
-    fn page_css(&self) -> (f32, f32) {
-        let s = &self.settings;
-        (s.page_width + s.margin_left + s.margin_right, s.page_height + s.margin_top + s.margin_bottom)
-    }
-
-    /// The highlight under a point of `page` (CSS px), if any.
-    fn mark_at(&self, page: usize, x: f32, y: f32) -> Option<u64> {
+    /// The highlight under a point of `page` of `document` (CSS px), if any.
+    fn mark_at(&self, document: usize, page: usize, x: f32, y: f32) -> Option<u64> {
         let slop = 2.0;
-        self.marks.iter().filter(|m| m.document == self.document).find_map(|mark| {
-            let (start, end) = self.mark_range(&self.chapter, mark)?;
-            self.chapter
+        let chapter = self.chapter_of(document)?;
+        self.marks.iter().filter(|m| m.document == document).find_map(|mark| {
+            let (start, end) = self.mark_range(chapter, mark)?;
+            chapter
                 .range_rects(page, start, end)
                 .iter()
                 .any(|r| {
@@ -919,9 +1067,15 @@ impl BookPages {
     /// The text from one point of the pages on screen to another, both in
     /// fractions of the page image; with `words`, whole words.
     pub fn select(&self, from: (f32, f32), to: (f32, f32), words: bool) -> Option<Selected> {
-        let a = self.on_page(from.0, from.1);
-        let b = self.on_page(to.0, to.1);
-        let chapter = &self.chapter;
+        let (document, a_page, a_x, a_y) = self.on_page(from.0, from.1)?;
+        let (b_document, b_page, b_x, b_y) = self.on_page(to.0, to.1)?;
+        // Two fixed-layout pages side by side are two documents: a
+        // selection stays in one.
+        if b_document != document {
+            return None;
+        }
+        let (a, b) = ((a_page, a_x, a_y), (b_page, b_x, b_y));
+        let chapter = self.chapter_of(document)?;
         let (start, end) = if words {
             let a = chapter.word_at(a.0, a.1, a.2).or_else(|| {
                 let p = chapter.text_at(a.0, a.1, a.2)?;
@@ -942,43 +1096,38 @@ impl BookPages {
             let (steps, offset) = generate(&chapter.cfi_dom(), chapter.dom_point(pos, end)?).ok()?;
             Some(Cfi::position(CfiPath::new(vec![steps], offset)).to_string())
         };
-        let (width, height) = self.page_css();
-        let pages = self.shown().max(if self.spread { 2 } else { 1 });
+        let (width, height) = chapter.page_size_css();
         let mut rects = Vec::new();
-        for side in 0..self.shown() {
-            for r in chapter.range_rects(self.page + side, start, end) {
+        for (side, slot) in self.slots().into_iter().enumerate() {
+            let Some((_, page)) = slot.filter(|(d, _)| *d == document) else { continue };
+            for r in chapter.range_rects(page, start, end) {
                 let (x, w) = (r.x / width, r.width / width);
                 let (x, w) =
-                    if pages > 1 { (x / 2.0 + spread_offset(side, self.rtl), w / 2.0) } else { (x, w) };
+                    if self.spread { (x / 2.0 + spread_offset(side, self.rtl), w / 2.0) } else { (x, w) };
                 rects.push([x, r.y / height, w, r.height / height]);
             }
         }
-        Some(Selected {
-            document: self.document,
-            start: cfi(start, false)?,
-            end: cfi(end, true)?,
-            text,
-            rects,
-        })
+        Some(Selected { document, start: cfi(start, false)?, end: cfi(end, true)?, text, rects })
     }
 
     /// The sentences that start on the pages on screen, in reading order,
     /// each whole: one that runs on onto the next page ends where it ends.
     pub fn sentences(&self) -> Vec<Spoken> {
-        let chapter = &self.chapter;
-        let cfi = |pos: TextPos, end: bool| -> Option<String> {
-            let (steps, offset) = generate(&chapter.cfi_dom(), chapter.dom_point(pos, end)?).ok()?;
-            Some(Cfi::position(CfiPath::new(vec![steps], offset)).to_string())
-        };
         let mut seen = Vec::new();
         let mut spoken = Vec::new();
-        for side in 0..self.shown() {
-            for block in chapter.page_blocks(self.page + side) {
+        for (document, page) in self.slots().into_iter().flatten() {
+            let Some(chapter) = self.chapter_of(document) else { continue };
+            let cfi = |pos: TextPos, end: bool| -> Option<String> {
+                let (steps, offset) = generate(&chapter.cfi_dom(), chapter.dom_point(pos, end)?).ok()?;
+                Some(Cfi::position(CfiPath::new(vec![steps], offset)).to_string())
+            };
+            for block in chapter.page_blocks(page) {
                 for (range, text) in colophon_audio::speech::sentences(&block.text) {
-                    if !block.on_page.contains(&range.start) || seen.contains(&(block.root, range.start)) {
+                    let key = (document, block.root, range.start);
+                    if !block.on_page.contains(&range.start) || seen.contains(&key) {
                         continue;
                     }
-                    seen.push((block.root, range.start));
+                    seen.push(key);
                     let text: String = text.chars().filter(|&c| c != '\u{AD}' && c != '\u{FFFC}').collect();
                     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
                     if !text.chars().any(char::is_alphanumeric) {
@@ -987,7 +1136,7 @@ impl BookPages {
                     let start = TextPos { root: block.root, offset: range.start };
                     let end = TextPos { root: block.root, offset: range.end };
                     if let (Some(start), Some(end)) = (cfi(start, false), cfi(end, true)) {
-                        spoken.push(Spoken { text, document: self.document, start, end });
+                        spoken.push(Spoken { text, document, start, end });
                     }
                 }
             }
@@ -1018,7 +1167,8 @@ impl BookPages {
     /// The view on screen, to tell whether a page sent ahead is still the
     /// one beside it.
     pub fn view(&self) -> (usize, usize, bool) {
-        (self.document, self.page, self.spread)
+        let (document, page) = self.view_of(self.document, self.page);
+        (document, page, self.spread)
     }
 
     /// Keeps a painted view, dropping one beyond [`PAINTED`]: the oldest
@@ -1029,7 +1179,7 @@ impl BookPages {
         self.painted.retain(|(k, _)| *k != key);
         self.painted.push((key, image));
         if self.painted.len() > PAINTED {
-            let (here, spread) = ((self.document, self.page), self.spread);
+            let (here, spread) = (self.view_of(self.document, self.page), self.spread);
             let wanted = [
                 Some(here),
                 self.view_after(here.0, here.1).ok().flatten(),
@@ -1044,46 +1194,44 @@ impl BookPages {
     }
 
     /// Paints the view starting at `page` of `document`, which must be laid
-    /// out: in a spread, both pages side by side in one image, the second
-    /// one blank when the document ends on the first (the second is the
-    /// left one in a right-to-left book).
+    /// out: in a spread, both pages side by side in one image, an empty
+    /// side blank (when the document ends on the first page, or a fixed
+    /// layout page stands alone). Right to left, the first page is the
+    /// right one.
     fn paint(&mut self, document: usize, page: usize) -> PageImage {
         let start = Instant::now();
-        let spread = self.spread;
-        let background = self.settings.theme.background;
-        let left_marks = self.highlights(document, page);
-        let right_marks = if spread { self.highlights(document, page + 1) } else { Vec::new() };
-        let chapter = if document == self.document {
-            &mut self.chapter
-        } else {
-            match self.prepared.iter_mut().find(|(d, _)| *d == document) {
-                Some((_, c)) => c,
-                None => &mut self.chapter,
-            }
-        };
-        let (width, height) = chapter.page_size_px();
-        let mut rgba = Vec::new();
-        chapter.render_page_marked(
-            page.min(chapter.pages().len().saturating_sub(1)),
-            &mut self.renderer,
-            &mut rgba,
-            &left_marks,
-        );
-        if !spread {
-            return PageImage { width, height, rgba, paint: start.elapsed() };
+        let slots = self.slots_of(document, page);
+        let marks = slots.map(|slot| slot.map(|(d, p)| self.highlights(d, p)).unwrap_or_default());
+        let (width, height) = self.chapter.page_size_px();
+        let [r, g, b] = self.settings.theme.background;
+        let blank = || [r, g, b, 255].repeat(width as usize * height as usize);
+        let mut images = [None, None];
+        for (side, slot) in slots.into_iter().enumerate() {
+            let Some((document, page)) = slot else { continue };
+            let chapter = if document == self.document {
+                &mut self.chapter
+            } else {
+                match self.prepared.iter_mut().find(|(d, _)| *d == document) {
+                    Some((_, c)) => c,
+                    None => continue,
+                }
+            };
+            let mut rgba = Vec::new();
+            let page = page.min(chapter.pages().len().saturating_sub(1));
+            chapter.render_page_marked(page, &mut self.renderer, &mut rgba, &marks[side]);
+            images[side] = Some(rgba);
         }
-        let mut right = Vec::new();
-        if page + 1 < chapter.pages().len() {
-            chapter.render_page_marked(page + 1, &mut self.renderer, &mut right, &right_marks);
-        } else {
-            let [r, g, b] = background;
-            right = [r, g, b, 255].repeat(width as usize * height as usize);
+        let [first, second] = images;
+        let first = first.unwrap_or_else(blank);
+        if !self.spread {
+            return PageImage { width, height, rgba: first, paint: start.elapsed() };
         }
+        let second = second.unwrap_or_else(blank);
         // Right to left, the first page of the spread is the right one.
-        let (rgba, right) = if self.rtl { (right, rgba) } else { (rgba, right) };
+        let (left, right) = if self.rtl { (second, first) } else { (first, second) };
         let row = width as usize * 4;
-        let mut both = Vec::with_capacity(rgba.len() * 2);
-        for (left, right) in rgba.chunks_exact(row).zip(right.chunks_exact(row)) {
+        let mut both = Vec::with_capacity(left.len() * 2);
+        for (left, right) in left.chunks_exact(row).zip(right.chunks_exact(row)) {
             both.extend_from_slice(left);
             both.extend_from_slice(right);
         }
@@ -1092,13 +1240,17 @@ impl BookPages {
 
     /// (document, documents, page, pages), all counted from 1.
     pub fn location(&self) -> (usize, usize, usize, usize) {
-        (self.document + 1, self.book.spine().len(), self.page + 1, self.chapter.pages().len())
+        // Paired fixed-layout pages: the first one on screen.
+        let first = self.slots().into_iter().flatten().next().map_or(self.document, |(d, _)| d);
+        let pages = self.chapter_of(first).map_or(1, |c| c.pages().len());
+        let page = if first == self.document { self.page } else { 0 };
+        (first + 1, self.book.spine().len(), page + 1, pages)
     }
 
     /// How many pages are on screen: two in a spread, unless the document
-    /// ends on the left page.
+    /// ends on the first one (or a fixed-layout page stands alone).
     pub fn shown(&self) -> usize {
-        if self.spread && self.page + 1 < self.chapter.pages().len() { 2 } else { 1 }
+        self.slots().into_iter().flatten().count()
     }
 
     /// The document on screen, counted from 0.
@@ -1119,14 +1271,15 @@ impl BookPages {
     /// The page on screen, painted: at once when [`prepare`](Self::prepare)
     /// painted it ahead. In a spread, both pages side by side in one image.
     pub fn render(&mut self) -> PageImage {
-        let key = (self.document, self.page, self.spread);
+        let (document, page) = self.view_of(self.document, self.page);
+        let key = (document, page, self.spread);
         if let Some(at) = self.painted.iter().position(|(k, _)| *k == key) {
             let (key, image) = self.painted.remove(at);
             self.painted.push((key, image.clone()));
             return PageImage { paint: Duration::ZERO, ..image };
         }
-        let image = self.paint(self.document, self.page);
-        self.keep((self.document, self.page), image.clone());
+        let image = self.paint(document, page);
+        self.keep((document, page), image.clone());
         image
     }
 }
@@ -1191,7 +1344,7 @@ mod tests {
         let settings = settings_for(500.0, 760.0, 1.0, 18.0, ReadingTheme::Sepia);
         let mut pages = BookPages::open(&path, settings, &fonts).unwrap();
         pages.go_to(4, None, &fonts).unwrap();
-        pages.set_spread(true);
+        pages.set_spread(true, &fonts).unwrap();
         let first = pages.location();
         assert!(pages.next(&fonts).unwrap());
         let second = pages.location();
@@ -1293,6 +1446,94 @@ mod tests {
             }
         }
         panic!("no note reference found in Moby Dick");
+    }
+
+    /// An unzipped fixed-layout EPUB of `pages` pages in a new folder, its
+    /// pages right to left with `rtl`.
+    fn fixed_book(name: &str, pages: usize, rtl: bool) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("colophon-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("META-INF")).unwrap();
+        std::fs::create_dir_all(dir.join("OEBPS")).unwrap();
+        let write = |path: &str, text: &str| std::fs::write(dir.join(path), text).unwrap();
+        write("mimetype", "application/epub+zip");
+        write(
+            "META-INF/container.xml",
+            r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+        );
+        let mut manifest = String::from(
+            r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#,
+        );
+        let mut spine = String::new();
+        for page in 1..=pages {
+            manifest.push_str(&format!(
+                r#"<item id="p{page}" href="p{page}.xhtml" media-type="application/xhtml+xml"/>"#
+            ));
+            spine.push_str(&format!(r#"<itemref idref="p{page}"/>"#));
+            write(
+                &format!("OEBPS/p{page}.xhtml"),
+                &format!(
+                    r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>{page}</title><meta name="viewport" content="width=600, height=800"/></head><body><p>Page {page}</p></body></html>"#
+                ),
+            );
+        }
+        let direction = if rtl { "rtl" } else { "ltr" };
+        write(
+            "OEBPS/book.opf",
+            &format!(
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">fxl</dc:identifier><dc:title>Pages</dc:title><dc:language>en</dc:language><meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">landscape</meta></metadata><manifest>{manifest}</manifest><spine page-progression-direction="{direction}">{spine}</spine></package>"#
+            ),
+        );
+        write(
+            "OEBPS/nav.xhtml",
+            r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="p1.xhtml">One</a></li></ol></nav></body></html>"#,
+        );
+        dir
+    }
+
+    #[test]
+    fn fixed_layout_pages_pair_in_spreads() {
+        let fonts = colophon_layout::font_context();
+        for rtl in [false, true] {
+            let dir = fixed_book(if rtl { "fxl-rtl" } else { "fxl" }, 5, rtl);
+            let settings = settings_for(500.0, 700.0, 1.0, 18.0, ReadingTheme::Sepia);
+            let mut pages = BookPages::open(&dir, settings, &fonts).unwrap();
+            assert_eq!(pages.fixed_layout(), Some(Spreads::Landscape));
+            assert!(pages.fixed_page());
+            // One page at a time, each a document.
+            assert_eq!((pages.location(), pages.shown()), ((1, 5, 1, 1), 1));
+            pages.next(&fonts).unwrap();
+            assert_eq!(pages.location().0, 2);
+            // In spreads: the first page alone, as a printed book's.
+            pages.set_spread(true, &fonts).unwrap();
+            assert_eq!((pages.location().0, pages.shown()), (2, 2), "page 2 shows with page 3");
+            pages.previous(&fonts).unwrap();
+            assert_eq!((pages.location().0, pages.shown()), (1, 1));
+            let image = pages.render();
+            assert_eq!(image.width, 2 * pages.chapter.page_size_px().0);
+            // The cover is on the second side: the right one, or the left
+            // one right to left. A tap on the other side finds nothing.
+            let (cover, other) = if rtl { (0.25, 0.75) } else { (0.75, 0.25) };
+            assert_eq!(pages.on_page(cover, 0.5).map(|p| p.0), Some(0));
+            assert_eq!(pages.on_page(other, 0.5), None);
+            assert!(pages.next(&fonts).unwrap());
+            assert_eq!((pages.location().0, pages.shown()), (2, 2));
+            assert_eq!(pages.text(), "Page 2\nPage 3");
+            // The first page of the pair on the left, or on the right.
+            let (first, second) = if rtl { (0.75, 0.25) } else { (0.25, 0.75) };
+            assert_eq!(pages.on_page(first, 0.5).map(|p| p.0), Some(1));
+            assert_eq!(pages.on_page(second, 0.5).map(|p| p.0), Some(2));
+            assert!(pages.next(&fonts).unwrap());
+            assert_eq!((pages.location().0, pages.shown()), (4, 2));
+            assert!(!pages.next(&fonts).unwrap(), "the end");
+            // A place saved on the second page of a pair opens the pair.
+            let place = Place { document: 4, cfi: String::new() };
+            pages.go_to_place(&Place { document: 0, ..place.clone() }, &fonts).unwrap();
+            pages.go_to_place(&place, &fonts).unwrap();
+            assert_eq!((pages.location().0, pages.shown()), (4, 2));
+            assert_eq!(pages.view(), (3, 0, true));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
