@@ -1412,3 +1412,168 @@ msgstr "Extensión media"
 
 msgid "Long reads"
 msgstr "Lecturas largas"
+
+msgid "Highlight"
+msgstr "Resaltar"
+
+msgid "Underline"
+msgstr "Subrayar"
+
+msgid "Edit note"
+msgstr "Editar la nota"
+
+msgid "Add a note"
+msgstr "Agregar una nota"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Look up"
+msgstr "Buscar el significado"
+
+msgid "Search the book"
+msgstr "Buscar en el libro"
+
+msgid "Remove highlight"
+msgstr "Quitar el resaltado"
+
+msgid "Write what this passage makes you think"
+msgstr "Escribí lo que te hace pensar este pasaje"
+
+msgid "No highlights yet"
+msgstr "Todavía no hay resaltados"
+
+msgid "Hold a word, or drag over the text with the mouse, to select it; then pick a color or add a note."
+msgstr "Mantené apretada una palabra, o arrastrá el mouse sobre el texto, para seleccionarlo; después elegí un color o agregá una nota."
+
+msgid "1 highlight"
+msgstr "1 resaltado"
+
+msgid "{} highlights"
+msgstr "{} resaltados"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "JSON"
+msgstr "JSON"
+
+msgid "Export as {}"
+msgstr "Exportar como {}"
+
+msgid "Dictionary"
+msgstr "Diccionario"
+
+msgid "Wikipedia"
+msgstr "Wikipedia"
+
+msgid "Add a dictionary…"
+msgstr "Agregar un diccionario…"
+
+msgid "Zoom out"
+msgstr "Alejar"
+
+msgid "Zoom in"
+msgstr "Acercar"
+
+msgid "Highlights"
+msgstr "Resaltados"
+
+msgid "Chapters"
+msgstr "Capítulos"
+
+msgid "Pictures and tables"
+msgstr "Imágenes y tablas"
+
+msgid "Printed pages"
+msgstr "Páginas impresas"
+
+msgid "Landmarks"
+msgstr "Secciones"
+
+msgid "Match case"
+msgstr "Mayúsculas exactas"
+
+msgid "Whole words"
+msgstr "Palabras completas"
+
+msgid "First line of paragraphs"
+msgstr "Sangría de los párrafos"
+
+msgid "Small"
+msgstr "Chica"
+
+msgid "Large"
+msgstr "Grande"
+
+msgid "Space between paragraphs"
+msgstr "Espacio entre párrafos"
+
+msgid "Some"
+msgstr "Algo"
+
+msgid "Space between letters"
+msgstr "Espacio entre letras"
+
+msgid "Wider"
+msgstr "Más ancho"
+
+msgid "Wide"
+msgstr "Ancho"
+
+msgid "Space between words"
+msgstr "Espacio entre palabras"
+
+msgid "Only for this book"
+msgstr "Solo para este libro"
+
+msgid "This book keeps its own look; the others keep theirs."
+msgstr "Este libro guarda su propio aspecto; los demás, el suyo."
+
+msgid "Brightness"
+msgstr "Brillo"
+
+msgid "Warmth"
+msgstr "Calidez"
+
+msgid "Reading timer · {}"
+msgstr "Temporizador de lectura · {}"
+
+msgid "Reading timer"
+msgstr "Temporizador de lectura"
+
+msgid "Off"
+msgstr "No"
+
+msgid "Taps on the sides"
+msgstr "Toques en los costados"
+
+msgid "Back · next"
+msgstr "Atrás · sigue"
+
+msgid "Both next"
+msgstr "Los dos siguen"
+
+msgid "Nothing"
+msgstr "Nada"
+
+msgid "Screen"
+msgstr "Pantalla"
+
+msgid "Turns with the phone"
+msgstr "Gira con el teléfono"
+
+msgid "Upright"
+msgstr "Vertical"
+
+msgid "Sideways"
+msgstr "Horizontal"
+
+msgid "Full screen"
+msgstr "Pantalla completa"
+
+msgid "Hides the phone's bars while reading."
+msgstr "Oculta las barras del teléfono mientras leés."
+
+msgid "Also with F11."
+msgstr "También con F11."

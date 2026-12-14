@@ -11,7 +11,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use colophon_spike_ui::strings::Lang;
 
-use crate::ui::{App, Assistant, Connect, Theme};
+use crate::ui::{App, Assistant, Connect, Theme, Tools};
 
 thread_local! {
     static PREFS: RefCell<Prefs> = RefCell::new(Prefs::default());
@@ -29,6 +29,10 @@ struct Prefs {
 fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
     let theme = app.global::<Theme>();
     let assistant = app.global::<Assistant>();
+    let tools = app.global::<Tools>();
+    // While a book shows a look of its own, every other book's is the one
+    // to keep.
+    let look = crate::look::general().unwrap_or_else(|| crate::look::Look::read(app));
     BTreeMap::from([
         ("assistant-provider", assistant.get_provider().to_string()),
         ("assistant-model", assistant.get_model().trim().to_string()),
@@ -39,15 +43,24 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("cover-colors", app.get_cover_colors().to_string()),
         ("reduce-motion", theme.get_reduce_motion().to_string()),
         ("name", app.get_name().replace(['\n', '\r'], " ")),
-        ("reading-theme", app.get_reading_theme().to_string()),
-        ("font-size", app.get_font_size().to_string()),
-        ("line-spacing", app.get_line_spacing().to_string()),
-        ("font", app.get_reading_font().to_string()),
-        ("justify", app.get_justify().to_string()),
+        ("reading-theme", look.theme.to_string()),
+        ("font-size", look.font_size.to_string()),
+        ("line-spacing", look.line_spacing.to_string()),
+        ("font", look.font.to_string()),
+        ("justify", look.justify.to_string()),
         ("two-pages", (app.get_page_layout() == 1).to_string()),
         ("page-turn", app.get_page_turn().to_string()),
-        ("line-length", app.get_line_length().to_string()),
+        ("line-length", look.line_length.to_string()),
         ("shelf-style", app.get_shelf_style().to_string()),
+        ("indent", look.indent.to_string()),
+        ("paragraph-space", look.paragraph.to_string()),
+        ("letter-space", look.letters.to_string()),
+        ("word-space", look.words.to_string()),
+        ("brightness", format!("{:.2}", tools.get_brightness())),
+        ("warmth", format!("{:.2}", tools.get_warmth())),
+        ("tap-zones", tools.get_tap_zones().to_string()),
+        ("orientation", tools.get_orientation().to_string()),
+        ("full-screen", tools.get_immersive().to_string()),
         ("discover", app.get_discover_enabled().to_string()),
         ("connect-server", app.global::<Connect>().get_server().trim().to_string()),
         ("connect-sync-progress", app.global::<Connect>().get_sync_progress().to_string()),
@@ -82,6 +95,7 @@ pub fn load(app: &App, dir: &Path) -> Lang {
         let bool = || value.parse::<bool>().ok();
         let theme = app.global::<Theme>();
         let assistant = app.global::<Assistant>();
+        let tools = app.global::<Tools>();
         match name {
             "assistant-provider" => int().into_iter().for_each(|v| assistant.set_provider(v.clamp(0, 1))),
             "assistant-model" => assistant.set_model(value.into()),
@@ -111,6 +125,15 @@ pub fn load(app: &App, dir: &Path) -> Lang {
             "page-turn" => int().into_iter().for_each(|v| app.set_page_turn(v.clamp(0, 3))),
             "line-length" => int().into_iter().for_each(|v| app.set_line_length(v.clamp(0, 2))),
             "shelf-style" => int().into_iter().for_each(|v| app.set_shelf_style(v.clamp(0, 2))),
+            "indent" => int().into_iter().for_each(|v| tools.set_indent(v.clamp(0, 3))),
+            "paragraph-space" => int().into_iter().for_each(|v| tools.set_paragraph(v.clamp(0, 3))),
+            "letter-space" => int().into_iter().for_each(|v| tools.set_letters(v.clamp(0, 2))),
+            "word-space" => int().into_iter().for_each(|v| tools.set_words(v.clamp(0, 2))),
+            "brightness" => float().into_iter().for_each(|v| tools.set_brightness(v.clamp(0.2, 1.0))),
+            "warmth" => float().into_iter().for_each(|v| tools.set_warmth(v.clamp(0.0, 1.0))),
+            "tap-zones" => int().into_iter().for_each(|v| tools.set_tap_zones(v.clamp(0, 2))),
+            "orientation" => int().into_iter().for_each(|v| tools.set_orientation(v.clamp(0, 2))),
+            "full-screen" => bool().into_iter().for_each(|v| tools.set_immersive(v)),
             "discover" => bool().into_iter().for_each(|v| app.set_discover_enabled(v)),
             "connect-server" => app.global::<Connect>().set_server(value.into()),
             "connect-sync-progress" => {

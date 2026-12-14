@@ -17,7 +17,7 @@ import { Intro } from "intro.slint";
 import { Library } from "library.slint";
 import { Detail, BookPage, Fact } from "detail.slint";
 import { Reader, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom } from "reader.slint";
-import { Finder } from "leaf.slint";
+import { Finder, Tools, Guide, GuideEntry } from "leaf.slint";
 import { Settings, Swatch, SettingsSearch } from "settings.slint";
 import { Results, ResultLine } from "results.slint";
 import { Shelf, FlatBook } from "shelf.slint";
@@ -30,7 +30,7 @@ import { Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberR
 
 export { Organize, ShelfRow, TagRow, WorkRow }
 export { BookPage, Fact }
-export { Marking, SelRect, MarkEntry, LookupEntry, Finder, Zoom }
+export { Marking, SelRect, MarkEntry, LookupEntry, Finder, Tools, Guide, GuideEntry, Zoom }
 export { HomePage, ShelfCard }
 export { Theme, Leaf, Scheme, BookItem, LockedBook, Swatch, SettingsSearch, ResultLine, ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Finds, FoundBook, DiscoverRow, StoreLink, Connect, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, YearBar, Pick }
 
@@ -646,9 +646,7 @@ export component App inherits Window {
                     return reject;
                 }
                 if event.modifiers.alt && event.text == Key.LeftArrow {
-                    if reader-jump-shown {
-                        reader-jump-back();
-                    }
+                    reader-jump-back();
                     return accept;
                 }
                 if event.text == Key.RightArrow || event.text == Key.DownArrow || event.text == Key.PageDown

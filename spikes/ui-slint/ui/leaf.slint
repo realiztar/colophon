@@ -28,3 +28,54 @@ export global Finder {
     // The words in the search field.
     in-out property <string> query;
 }
+
+// The reader's tools beyond the text's look: spacing, light, a timer,
+// where taps turn pages, the screen.
+export global Tools {
+    // Spacing: 0 the book's own, then more.
+    in-out property <int> indent;
+    in-out property <int> paragraph;
+    in-out property <int> letters;
+    in-out property <int> words;
+    // The look of the text is this book's own, not every book's.
+    in-out property <bool> this-book;
+    // 0.2 to 1: how bright the page; 0 to 1: how warm.
+    in-out property <float> brightness: 1;
+    in-out property <float> warmth;
+    // Minutes the timer was set to, and what is left, as words.
+    in-out property <int> timer;
+    in-out property <string> timer-left;
+    // Taps on the sides: 0 back and forward, 1 both forward, 2 nothing.
+    in-out property <int> tap-zones;
+    // Android: the screen's orientation, 0 as the phone is held, 1 upright,
+    // 2 sideways.
+    in-out property <int> orientation;
+    in-out property <bool> immersive;
+    in property <bool> android;
+
+    callback spacing-changed();
+    callback this-book-changed(bool);
+    callback light-changed();
+    callback timer-set(int);
+    callback screen-changed();
+}
+
+// A picture, table or page of the book, for its lists beside the contents.
+export struct GuideEntry {
+    label: string,
+    // What it is: "Table 2", "p. 37".
+    kind: string,
+}
+
+// The book's lists beyond its contents: pictures and tables, the pages of
+// the printed edition, and its landmarks (cover, start, index).
+export global Guide {
+    in property <[GuideEntry]> figures;
+    in property <[GuideEntry]> pages;
+    in property <[GuideEntry]> landmarks;
+    // The list shown: 0 the contents, 1 pictures and tables, 2 printed
+    // pages, 3 landmarks.
+    in-out property <int> list;
+    // A list and the index of an entry in it.
+    callback go-to(int, int);
+}

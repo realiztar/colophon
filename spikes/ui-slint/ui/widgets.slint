@@ -207,6 +207,9 @@ export component Slider inherits Rectangle {
     in property <float> step: 1;
     in-out property <float> value;
     in property <string> label;
+    // The colors: the reader sets its own.
+    in property <color> rest: Theme.s.secondary-container;
+    in property <color> fill: Theme.s.primary;
     // While dragging, and once at the end.
     callback moved(float);
     callback released(float);
@@ -239,7 +242,7 @@ export component Slider inherits Rectangle {
         y: (parent.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: Theme.s.secondary-container;
+        background: rest;
     }
 
     Rectangle {
@@ -248,7 +251,7 @@ export component Slider inherits Rectangle {
         y: (parent.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: Theme.s.primary;
+        background: fill;
     }
 
     Rectangle {
@@ -257,7 +260,7 @@ export component Slider inherits Rectangle {
         x: inset + track * ratio - self.width / 2;
         y: (parent.height - self.height) / 2;
         border-radius: self.width / 2;
-        background: Theme.s.primary;
+        background: fill;
     }
 
     touch := TouchArea {

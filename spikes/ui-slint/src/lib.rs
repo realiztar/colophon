@@ -12,15 +12,18 @@ mod curate;
 #[cfg(not(target_os = "android"))]
 mod curl;
 mod discover;
+mod guide;
 mod home;
 mod import;
 mod library;
+mod look;
 mod lookup;
 mod marks;
 mod organize;
 mod prefs;
 mod reading;
 mod secrets;
+mod tools;
 
 pub use library::data_dir;
 #[cfg(not(target_os = "android"))]
@@ -53,7 +56,7 @@ use slint::{
     ComponentHandle, Image, Model, ModelRc, RenderingState, Rgba8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use ui::{App, BookItem, Leaf, ResultLine, SettingsSearch, Swatch, Theme};
+use ui::{App, BookItem, Leaf, ResultLine, SettingsSearch, Swatch, Theme, Tools};
 
 /// What the platform hands the app at start.
 #[derive(Debug)]
@@ -114,7 +117,7 @@ thread_local! {
 
 /// Runs `f` with the app's state, unless it is in use: callbacks must not
 /// call back into Slint code that calls Rust again while they hold it.
-fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+pub(crate) fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with(|state| match state.try_borrow_mut() {
         Ok(mut state) => state.as_mut().map(f),
         Err(_) => {
@@ -141,6 +144,7 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     home::load(&data);
     reading::load(&data);
     marks::load(&data);
+    look::load(&data);
     // The test library keeps the defaults, for measurements that compare.
     // The test library keeps Spanish, for measurements that compare.
     let lang = match library {
@@ -252,6 +256,9 @@ pub fn run(launch: Launch) -> Result<(), slint::PlatformError> {
     connect(&app);
     reading::connect(&app);
     marks::connect(&app);
+    look::connect(&app);
+    guide::connect(&app);
+    tools::connect(&app);
     lookup::load(&app, &data);
     lookup::connect(&app);
     assistant::connect(&app);
@@ -368,6 +375,9 @@ fn connect(app: &App) {
         let Some(app) = weak.upgrade() else { return };
         assistant::reset(&app);
         marks::closed(&app);
+        tools::closed(&app);
+        look::closed(&app);
+        guide::closed(&app);
         if let Some((book, key)) = book {
             let progress = app.get_reader_progress();
             // A group's reading goes to the group, not to the book's own
@@ -434,6 +444,7 @@ fn connect(app: &App) {
     let weak = app.as_weak();
     app.on_reading_changed(move || {
         if let Some(app) = weak.upgrade() {
+            look::changed(&app);
             apply_reading_theme(&app);
             relayout(&app);
         }
@@ -855,7 +866,11 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     app.set_reader_title(title.into());
     app.set_reader_location("".into());
     app.set_reader_progress(0.0);
+    // The book's own look, if it has one, before the first layout.
+    look::opened(app, &key);
+    tools::opened(app);
     let settings = reading_settings(app);
+    let path_for_guide = path.clone();
     // Where the book was left, if it was; a group's reading has its own
     // place.
     let at = if group.is_some() { None } else { home::place(&key) };
@@ -875,6 +890,7 @@ pub(crate) fn open_reader_as(app: &App, index: usize, group: Option<f32>) {
     });
     reading::opened(app, &key);
     marks::opened(app, &key);
+    guide::opened(app, path_for_guide);
     assistant::reset(app);
     home::started(&key, group.is_none());
     if group.is_none() {
@@ -912,7 +928,7 @@ fn open_folder(dir: &std::path::Path) {
 }
 
 /// The reader's typography for its page area, in the current settings.
-fn reading_settings(app: &App) -> colophon_spike_ui::Settings {
+pub(crate) fn reading_settings(app: &App) -> colophon_spike_ui::Settings {
     let width = app.get_page_width().max(200.0);
     let height = app.get_page_height().max(200.0);
     let theme = ReadingTheme::ALL[app.get_reading_theme().clamp(0, 4) as usize];
@@ -932,11 +948,17 @@ fn reading_settings(app: &App) -> colophon_spike_ui::Settings {
     };
     settings.justify = app.get_justify();
     settings.hyphenate = app.get_justify();
+    let tools = app.global::<Tools>();
+    settings.indent = [None, Some(0.0), Some(1.0), Some(2.0)][tools.get_indent().clamp(0, 3) as usize];
+    settings.paragraph_spacing =
+        [None, Some(0.0), Some(0.5), Some(1.0)][tools.get_paragraph().clamp(0, 3) as usize];
+    settings.letter_spacing = [0.0, 0.03, 0.06][tools.get_letters().clamp(0, 2) as usize];
+    settings.word_spacing = [0.0, 0.1, 0.25][tools.get_words().clamp(0, 2) as usize];
     settings
 }
 
 /// The page area or the typography changed: lay out again, in place.
-fn relayout(app: &App) {
+pub(crate) fn relayout(app: &App) {
     if with_state(|s| s.reading.is_some()) != Some(true) {
         return;
     }
@@ -948,7 +970,7 @@ fn relayout(app: &App) {
     });
 }
 
-fn apply_reading_theme(app: &App) {
+pub(crate) fn apply_reading_theme(app: &App) {
     let theme = ReadingTheme::ALL[app.get_reading_theme().clamp(0, 4) as usize];
     let colors = theme.colors();
     app.set_paper(color(colors.background));

@@ -3,12 +3,12 @@
 // windows, and over it on phones.
 
 import { Theme, Type } from "theme.slint";
-import { IconButton, Segmented, Switch } from "widgets.slint";
+import { IconButton, Segmented, Switch, Slider } from "widgets.slint";
 import { Swatch } from "settings.slint";
 import { ChatLine } from "assistant.slint";
 
 export { Leaf } from "leaf.slint";
-import { Leaf, Finder } from "leaf.slint";
+import { Leaf, Finder, Tools, Guide, GuideEntry } from "leaf.slint";
 import { Marking, MarksList } from "marking.slint";
 
 export struct ContentsEntry {
@@ -88,14 +88,46 @@ component ListRow inherits Rectangle {
     @children
 }
 
+// A choice that is on or off, as a small pill.
+component OptionChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback toggled;
+
+    height: 32px;
+    width: words.preferred-width + 28px;
+    border-radius: 16px;
+    background: on ? Leaf.accent.with-alpha(0.22) : touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
+    border-width: 1px;
+    border-color: on ? Leaf.accent : Leaf.line;
+    accessible-role: checkbox;
+    accessible-checked: on;
+    accessible-label: label;
+    accessible-action-default => { toggled(); }
+
+    words := Text {
+        text: label;
+        color: on ? Leaf.text : Leaf.text-2;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        clicked => { root.toggled(); }
+    }
+}
+
 // The contents of the book, and the pages the reader kept.
 export component ContentsPanel inherits Panel {
     in property <[ContentsEntry]> contents;
     in property <[BookmarkEntry]> bookmarks;
     in-out property <int> section;
     callback go-to(int);
+    callback go-to-guide(int, int);
     callback go-to-bookmark(int);
     callback remove-bookmark(int);
+    property <bool> more-lists: Guide.figures.length > 0 || Guide.pages.length > 0 || Guide.landmarks.length > 0;
+    property <int> list: more-lists ? Guide.list : 0;
+    property <[GuideEntry]> guide: list == 1 ? Guide.figures : list == 2 ? Guide.pages : Guide.landmarks;
 
     title: section == 0 ? @tr("Contents") : section == 1 ? @tr("Bookmarks") : @tr("Highlights");
 
@@ -111,7 +143,73 @@ export component ContentsPanel inherits Panel {
         }
     }
 
-    if section == 0 && contents.length == 0: Text {
+    // The book's other lists, where it has them.
+    if section == 0 && more-lists: Flickable {
+        height: 44px;
+        content-width: chips.preferred-width;
+        chips := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            alignment: start;
+            OptionChip {
+                label: @tr("Chapters");
+                on: list == 0;
+                toggled => { Guide.list = 0; }
+            }
+            if Guide.figures.length > 0: OptionChip {
+                label: @tr("Pictures and tables");
+                on: list == 1;
+                toggled => { Guide.list = 1; }
+            }
+            if Guide.pages.length > 0: OptionChip {
+                label: @tr("Printed pages");
+                on: list == 2;
+                toggled => { Guide.list = 2; }
+            }
+            if Guide.landmarks.length > 0: OptionChip {
+                label: @tr("Landmarks");
+                on: list == 3;
+                toggled => { Guide.list = 3; }
+            }
+        }
+    }
+
+    if section == 0 && list != 0: Flickable {
+        content-height: guide-list.preferred-height;
+        guide-list := VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: 16px;
+            for entry[index] in guide: ListRow {
+                height: max(40px, guide-label.preferred-height + 16px);
+                clicked => { go-to-guide(list, index); }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    guide-label := Text {
+                        horizontal-stretch: 1;
+                        text: entry.label;
+                        color: Leaf.text;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: entry.kind;
+                        color: Leaf.text-2;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+        }
+    }
+
+    if section == 0 && list == 0 && contents.length == 0: Text {
         text: @tr("This book has no table of contents.");
         color: Leaf.text-2;
         font-size: 14px;
@@ -120,7 +218,7 @@ export component ContentsPanel inherits Panel {
         vertical-alignment: top;
     }
 
-    if section == 0 && contents.length > 0: Flickable {
+    if section == 0 && list == 0 && contents.length > 0: Flickable {
         content-height: list.preferred-height;
         list := VerticalLayout {
             padding-left: 8px;
@@ -229,33 +327,6 @@ export component ContentsPanel inherits Panel {
     }
 }
 
-// A choice that is on or off, as a small pill.
-component OptionChip inherits Rectangle {
-    in property <string> label;
-    in property <bool> on;
-    callback toggled;
-
-    height: 32px;
-    width: words.preferred-width + 28px;
-    border-radius: 16px;
-    background: on ? Leaf.accent.with-alpha(0.22) : touch.has-hover ? Leaf.text.with-alpha(0.06) : transparent;
-    border-width: 1px;
-    border-color: on ? Leaf.accent : Leaf.line;
-    accessible-role: checkbox;
-    accessible-checked: on;
-    accessible-label: label;
-    accessible-action-default => { toggled(); }
-
-    words := Text {
-        text: label;
-        color: on ? Leaf.text : Leaf.text-2;
-        font-size: 13px;
-        vertical-alignment: center;
-    }
-    touch := TouchArea {
-        clicked => { root.toggled(); }
-    }
-}
 
 // Words to find in the whole book.
 export component SearchPanel inherits Panel {
@@ -679,6 +750,50 @@ export component TextPanel inherits Panel {
             }
 
             Choice {
+                label: @tr("First line of paragraphs");
+                Segmented {
+                    options: [@tr("The book's"), @tr("None"), @tr("Small"), @tr("Large")];
+                    current <=> Tools.indent;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected => { Tools.spacing-changed(); }
+                }
+            }
+
+            Choice {
+                label: @tr("Space between paragraphs");
+                Segmented {
+                    options: [@tr("The book's"), @tr("None"), @tr("Some"), @tr("More")];
+                    current <=> Tools.paragraph;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected => { Tools.spacing-changed(); }
+                }
+            }
+
+            Choice {
+                label: @tr("Space between letters");
+                Segmented {
+                    options: [@tr("Normal"), @tr("Wider"), @tr("Wide")];
+                    current <=> Tools.letters;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected => { Tools.spacing-changed(); }
+                }
+            }
+
+            Choice {
+                label: @tr("Space between words");
+                Segmented {
+                    options: [@tr("Normal"), @tr("Wider"), @tr("Wide")];
+                    current <=> Tools.words;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected => { Tools.spacing-changed(); }
+                }
+            }
+
+            Choice {
                 label: @tr("Alignment");
                 Segmented {
                     options: [@tr("Left"), @tr("Justified")];
@@ -716,6 +831,125 @@ export component TextPanel inherits Panel {
                         page-turn = curl-available ? [0, 3, 2, 1][index] : [0, 3, 1][index];
                         changed-look();
                     }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: @tr("Only for this book");
+                        color: Leaf.text;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: @tr("This book keeps its own look; the others keep theirs.");
+                        color: Leaf.text-3;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                Switch {
+                    checked <=> Tools.this-book;
+                    label: @tr("Only for this book");
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    toggled(on) => { Tools.this-book-changed(on); }
+                }
+            }
+
+            Rectangle { height: 1px; background: Leaf.line; }
+
+            Choice {
+                label: @tr("Brightness");
+                Slider {
+                    minimum: 0.2;
+                    maximum: 1;
+                    step: 0.05;
+                    value <=> Tools.brightness;
+                    label: @tr("Brightness");
+                    rest: Leaf.text.with-alpha(0.16);
+                    fill: Leaf.accent;
+                    moved => { Tools.light-changed(); }
+                    released => { Tools.light-changed(); }
+                }
+            }
+
+            Choice {
+                label: @tr("Warmth");
+                Slider {
+                    minimum: 0;
+                    maximum: 1;
+                    step: 0.05;
+                    value <=> Tools.warmth;
+                    label: @tr("Warmth");
+                    rest: Leaf.text.with-alpha(0.16);
+                    fill: Leaf.accent;
+                    moved => { Tools.light-changed(); }
+                    released => { Tools.light-changed(); }
+                }
+            }
+
+            Choice {
+                label: Tools.timer-left != "" ? @tr("Reading timer · {}", Tools.timer-left) : @tr("Reading timer");
+                Segmented {
+                    options: [@tr("Off"), "15 min", "30 min", "45 min", "60 min"];
+                    current: Tools.timer == 0 ? 0 : Tools.timer / 15;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected(index) => { Tools.timer-set(index * 15); }
+                }
+            }
+
+            Choice {
+                label: @tr("Taps on the sides");
+                Segmented {
+                    options: [@tr("Back · next"), @tr("Both next"), @tr("Nothing")];
+                    current <=> Tools.tap-zones;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected => { Tools.screen-changed(); }
+                }
+            }
+
+            if Tools.android: Choice {
+                label: @tr("Screen");
+                Segmented {
+                    options: [@tr("Turns with the phone"), @tr("Upright"), @tr("Sideways")];
+                    current <=> Tools.orientation;
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    selected => { Tools.screen-changed(); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: @tr("Full screen");
+                        color: Leaf.text;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: Tools.android ? @tr("Hides the phone's bars while reading.") : @tr("Also with F11.");
+                        color: Leaf.text-3;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                Switch {
+                    checked <=> Tools.immersive;
+                    label: @tr("Full screen");
+                    ink: Leaf.text;
+                    ground: Leaf.card;
+                    toggled => { Tools.screen-changed(); }
                 }
             }
         }

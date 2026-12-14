@@ -41,6 +41,14 @@ struct Entry {
     author: String,
 }
 
+/// The kinds of file the import dialog offers: EPUB and the formats that
+/// become one on the way in.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub const BOOK_EXTENSIONS: &[&str] = &[
+    "epub", "txt", "md", "markdown", "html", "htm", "xhtml", "fb2", "zip", "docx", "odt", "rtf", "mobi",
+    "prc", "azw", "azw3", "kf8", "pdb",
+];
+
 /// What came of importing one file.
 #[derive(Debug)]
 pub enum Imported {
@@ -172,8 +180,21 @@ impl Library {
         if entries.iter().any(|e| e.key == key) && self.book_path(&key).is_file() {
             return Imported::AlreadyThere;
         }
+        // Other formats become an EPUB on the way in; the key stays the
+        // original file's, so importing it again finds it.
+        let bytes = if colophon_convert::format_of(path).is_some() {
+            match colophon_convert::convert(path) {
+                Ok(converted) => converted.epub,
+                Err(colophon_convert::Error::DrmProtected { scheme }) => {
+                    return Imported::Locked(path.to_path_buf(), scheme);
+                }
+                Err(e) => return failed(e.to_string()),
+            }
+        } else {
+            bytes
+        };
         // Read before it is copied: what Colophon cannot open stays out.
-        match colophon_epub::Book::open(path) {
+        match colophon_epub::Book::from_bytes(bytes.clone()) {
             Ok(_) => {}
             Err(colophon_epub::Error::DrmProtected { scheme }) => {
                 return Imported::Locked(path.to_path_buf(), scheme);
@@ -247,10 +268,14 @@ fn results_added(results: &[Imported]) -> usize {
     results.iter().filter(|r| matches!(r, Imported::Added(..))).count()
 }
 
-/// The files to import: each EPUB named, and the EPUBs in each folder named
-/// (one level down too), sorted by name.
+/// The files to import: each file named, and the books in each folder
+/// named (one level down too), sorted by name.
 fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
-    let is_epub = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub"));
+    let is_epub = |p: &Path| {
+        p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            e.eq_ignore_ascii_case("epub") || colophon_convert::Format::from_extension(e).is_some()
+        })
+    };
     let mut files = Vec::new();
     for path in paths {
         if path.is_dir() {

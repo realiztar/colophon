@@ -1367,6 +1367,7 @@ dependencies = [
  "android_logger",
  "chrono",
  "colophon-connect-api",
+ "colophon-convert",
  "colophon-dict",
  "colophon-epub",
  "colophon-spike-books3d",
@@ -1430,6 +1431,22 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "colophon-convert"
+version = "0.1.0"
+dependencies = [
+ "colophon-epub",
+ "encoding_rs",
+ "html5ever",
+ "log",
+ "pulldown-cmark",
+ "roxmltree",
+ "sha1",
+ "thiserror 2.0.21",
+ "whatlang",
+ "zip",
 ]
 
 [[package]]

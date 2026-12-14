@@ -1,0 +1,50 @@
+/* Default style of the books Colophon converts to EPUB. */
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.25;
+  margin: 1.2em 0 0.6em;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+h1 { font-size: 1.6em; }
+h2 { font-size: 1.35em; }
+h3 { font-size: 1.15em; }
+h4, h5, h6 { font-size: 1em; }
+
+p { margin: 0; text-indent: 1.5em; }
+h1 + p, h2 + p, h3 + p, h4 + p, h5 + p, h6 + p, hr + p, div + p, table + p,
+blockquote p, li p, td p, th p, dd p, aside p, figure p, .image + p, .noindent {
+  text-indent: 0;
+}
+
+blockquote { margin: 1em 1.5em; }
+ul, ol { margin: 0.6em 0; padding-left: 1.8em; }
+dt { font-weight: bold; }
+dd { margin-left: 1.5em; }
+pre { white-space: pre-wrap; font-family: monospace; font-size: 0.9em; margin: 1em 0; }
+code, kbd, samp, tt { font-family: monospace; }
+sup, sub { font-size: 0.75em; line-height: 0; }
+img { max-width: 100%; height: auto; }
+.image, figure { text-align: center; text-indent: 0; margin: 1em 0; }
+hr { border: none; border-top: 1px solid; margin: 1.5em 30%; }
+
+table { border-collapse: collapse; margin: 1em 0; }
+td, th { border: 1px solid #888; padding: 0.2em 0.4em; vertical-align: top; }
+th { font-weight: bold; }
+
+.title { font-size: 1.8em; font-weight: bold; text-align: center; text-indent: 0; margin: 1em 0; }
+.subtitle { font-weight: bold; text-align: center; text-indent: 0; margin: 0.8em 0; }
+.empty-line { margin: 0; height: 1em; }
+.annotation { margin: 1em 0; }
+.epigraph { margin: 1em 0 1em 25%; }
+.poem { margin: 1em 0 1em 2em; }
+.stanza { margin: 0.8em 0; }
+.verse { text-indent: 0; }
+.text-author { text-align: right; font-style: italic; text-indent: 0; }
+.center { text-align: center; text-indent: 0; }
+
+aside.footnote { font-size: 0.85em; margin-top: 0.8em; }
+aside.footnote p { text-indent: 0; }
+
+body.cover { margin: 0; padding: 0; text-align: center; }
+body.cover img { max-height: 100%; }

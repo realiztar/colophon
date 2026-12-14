@@ -1,0 +1,26 @@
+[package]
+name = "colophon-convert"
+description = "Import for Colophon: turns TXT, Markdown, HTML, FB2, DOCX, ODT, RTF and MOBI/AZW3 into EPUB"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+roxmltree.workspace = true
+zip = { workspace = true, features = ["deflate"] }
+sha1.workspace = true
+thiserror.workspace = true
+whatlang.workspace = true
+log.workspace = true
+encoding_rs = "0.8"
+html5ever = "0.40"
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+colophon-epub = { path = "../colophon-epub" }
+
+[lints]
+workspace = true

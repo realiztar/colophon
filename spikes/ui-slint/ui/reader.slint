@@ -14,6 +14,7 @@ import {
     ContentsEntry, BookmarkEntry, SearchHit, ContentsPanel, SearchPanel, TextPanel, AssistantPanel, Leaf
 } from "reader-panels.slint";
 import { Marking, SelRect, MarkEntry, LookupEntry, SelectionLayer, MarkBar, NoteEditor, LookupSheet, Zoom, ImageViewer } from "marking.slint";
+import { Tools, Guide } from "leaf.slint";
 
 export { ContentsEntry, BookmarkEntry, SearchHit, ChatLine, Assistant, Leaf, Marking, SelRect, MarkEntry, LookupEntry, Zoom }
 
@@ -285,7 +286,8 @@ export component Reader inherits Rectangle {
     callback back();
     callback turn-page(int);
     // A tap where the page may have a link, at fractions of the page area,
-    // with the side it fell on: -1 back, 0 the middle, 1 forward.
+    // with the side it fell on: -1 back, 0 the middle, 1 forward, 2 a side
+    // whose taps do nothing.
     callback tapped(float, float, int);
     callback seek(float);
     pure callback part-at(float) -> string;
@@ -483,7 +485,13 @@ export component Reader inherits Rectangle {
                 chrome = false;
                 return;
             }
-            let side = self.mouse-x < self.width * 0.3 ? -1 : self.mouse-x > self.width * 0.7 ? 1 : 0;
+            // The sides turn pages as the reader chose: back and forward,
+            // both forward (for one hand), or not at all.
+            let edge = self.mouse-x < self.width * 0.3 ? -1 : self.mouse-x > self.width * 0.7 ? 1 : 0;
+            let side = edge == 0 ? 0 : Tools.tap-zones == 1 ? 1 : Tools.tap-zones == 2 ? 2 : edge;
+            if side == 2 && !links {
+                return;
+            }
             if links && self.mouse-x >= book-x && self.mouse-x < book-x + book-width && self.mouse-y >= room-top
                 && self.mouse-y < room-top + room-height {
                 tapped((self.mouse-x - book-x) / book-width, (self.mouse-y - room-top) / room-height, side);
@@ -974,6 +982,7 @@ export component Reader inherits Rectangle {
         section <=> root.contents-section;
         close => { panel = 0; }
         go-to(index) => { go-to-contents(index); if !desk { panel = 0; } }
+        go-to-guide(list, index) => { Guide.go-to(list, index); if !desk { panel = 0; } }
         go-to-bookmark(index) => { root.go-to-bookmark(index); if !desk { panel = 0; } }
         remove-bookmark(index) => { root.remove-bookmark(index); }
     }
@@ -1121,4 +1130,13 @@ export component Reader inherits Rectangle {
 
     // A picture of the book, large.
     ImageViewer { }
+
+    // The page's light, apart from the screen's: warmer, and on a computer
+    // dimmer (Android dims the screen itself).
+    if Tools.warmth > 0.01: Rectangle {
+        background: #ff8a1c.with-alpha(Tools.warmth * 0.2);
+    }
+    if !Tools.android && Tools.brightness < 0.999: Rectangle {
+        background: #000000.with-alpha((1 - Tools.brightness) * 0.85);
+    }
 }

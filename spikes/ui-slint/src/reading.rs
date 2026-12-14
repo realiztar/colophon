@@ -54,8 +54,9 @@ struct Reading {
     options: SearchOptions,
     /// Where each top-level part starts, and its name.
     parts: Vec<(f32, String)>,
-    /// Where the reader was before a jump, and the turns since.
-    jump: Option<Place>,
+    /// Where the reader was before each jump, the latest last, and the
+    /// turns since the last one.
+    history: Vec<Place>,
     turns_since_jump: usize,
     /// Where the open note is in the book.
     note: Option<(usize, Option<String>)>,
@@ -261,7 +262,7 @@ pub fn opened(app: &App, key: &str) {
         r.marked = None;
         r.place = None;
         r.parts.clear();
-        r.jump = None;
+        r.history.clear();
         r.note = None;
         r.pace.since = None;
         r.marks().into_iter().map(|b| b.place.clone()).collect::<Vec<_>>()
@@ -292,7 +293,7 @@ pub fn closed() {
         r.key = None;
         r.contents.clear();
         r.hits.clear();
-        r.jump = None;
+        r.history.clear();
         r.note = None;
         r.pace.since = None;
         if r.pace.unsaved > 0 {
@@ -318,12 +319,12 @@ pub fn page_arrived(app: &App, event: &PageEvent) {
         });
         r.pace.turned(event.forward, event.amounts.here);
         let times = time_left(lang, &r.pace, &event.amounts);
-        // The way back stays a while after a jump, then goes.
+        // The way back shows a while after a jump, then steps aside; the
+        // places stay, for the back key.
         let mut jump_gone = false;
-        if event.forward.is_some() && r.jump.is_some() {
+        if event.forward.is_some() && !r.history.is_empty() {
             r.turns_since_jump += 1;
-            if r.turns_since_jump >= 8 {
-                r.jump = None;
+            if r.turns_since_jump == 8 {
                 jump_gone = true;
             }
         }
@@ -471,21 +472,37 @@ pub(crate) fn jump(app: &App, target: Target) {
     let kept = READING.with(|r| {
         let mut r = r.borrow_mut();
         let here = r.place.clone()?;
-        // A jump from the first jump's place keeps the first way back.
-        if r.jump.is_none() || r.turns_since_jump > 0 {
-            r.jump = Some(here);
+        // Jumps one after another, without reading in between, keep only
+        // the place the reader was reading.
+        if (r.history.is_empty() || r.turns_since_jump > 0) && r.history.last() != Some(&here) {
+            r.history.push(here);
+            if r.history.len() > 50 {
+                r.history.remove(0);
+            }
         }
         r.turns_since_jump = 0;
-        Some(())
+        Some(r.history.len())
     });
-    if kept.is_some() {
-        let lang = with_state(|s| s.lang).unwrap_or(Lang::En);
-        app.set_reader_jump_label(
-            if lang.is_spanish() { "Volver a donde estabas" } else { "Back to where you were" }.into(),
-        );
-        app.set_reader_jump_shown(true);
+    if let Some(count) = kept {
+        show_way_back(app, count);
     }
     go(target);
+}
+
+fn show_way_back(app: &App, count: usize) {
+    let spanish = with_state(|s| s.lang).unwrap_or(Lang::En).is_spanish();
+    let label = match (count, spanish) {
+        (0, _) => {
+            app.set_reader_jump_shown(false);
+            return;
+        }
+        (1, true) => "Volver a donde estabas".to_string(),
+        (1, false) => "Back to where you were".to_string(),
+        (n, true) => format!("Volver ({n} lugares)"),
+        (n, false) => format!("Back ({n} places)"),
+    };
+    app.set_reader_jump_label(label.into());
+    app.set_reader_jump_shown(true);
 }
 
 /// The open book's key, and the part and share of the book on screen.
@@ -501,10 +518,15 @@ pub(crate) fn chapter_of(document: usize) -> String {
     READING.with(|r| r.borrow().chapter_of(document))
 }
 
-/// Back to where the reader was before the last jump.
+/// Back to where the reader was before the last jump; again, to the jump
+/// before.
 pub fn jump_back(app: &App) {
-    let place = READING.with(|r| r.borrow_mut().jump.take());
-    app.set_reader_jump_shown(false);
+    let (place, left) = READING.with(|r| {
+        let mut r = r.borrow_mut();
+        r.turns_since_jump = 0;
+        (r.history.pop(), r.history.len())
+    });
+    show_way_back(app, left);
     if let Some(place) = place {
         go(Target::Place(place));
     }
@@ -519,14 +541,16 @@ pub fn tapped(app: &App, x: f32, y: f32, side: i32) {
     std::thread::spawn(move || {
         let tapped = answer.recv().unwrap_or(Tapped::Nothing);
         let _ = weak.upgrade_in_event_loop(move |app| match tapped {
-            Tapped::Nothing => {
-                if side == 0 {
-                    app.set_reader_chrome(!app.get_reader_chrome());
-                } else {
+            // The middle shows the tools; the sides turn pages, or with 2,
+            // where the reader turned their taps off, do nothing.
+            Tapped::Nothing => match side {
+                0 => app.set_reader_chrome(!app.get_reader_chrome()),
+                -1 | 1 => {
                     app.set_reader_chrome(false);
                     app.invoke_turn_page(side);
                 }
-            }
+                _ => {}
+            },
             Tapped::Place { document, fragment } => jump(&app, Target::Document { document, fragment }),
             Tapped::Note { text, document, fragment } => {
                 READING.with(|r| r.borrow_mut().note = Some((document, fragment)));
@@ -670,7 +694,9 @@ pub fn connect(app: &App) {
     app.on_toggle_full_screen(move || {
         if let Some(app) = weak.upgrade() {
             let window = app.window();
-            window.set_fullscreen(!window.is_fullscreen());
+            let on = !window.is_fullscreen();
+            window.set_fullscreen(on);
+            crate::tools::full_screen_toggled(&app, on);
         }
     });
     let weak = app.as_weak();

@@ -60,15 +60,17 @@ mod desktop {
             if app.get_importing() {
                 return;
             }
-            let title = if with_state(|s| s.lang.is_spanish()) == Some(true) {
-                "Agregar libros"
-            } else {
-                "Add books"
-            };
+            let spanish = with_state(|s| s.lang.is_spanish()) == Some(true);
+            let title = if spanish { "Agregar libros" } else { "Add books" };
             let weak = app.as_weak();
             std::thread::spawn(move || {
-                let picked =
-                    rfd::FileDialog::new().set_title(title).add_filter("EPUB", &["epub"]).pick_files();
+                let (books, all) =
+                    if spanish { ("Libros", "Todos los archivos") } else { ("Books", "All files") };
+                let picked = rfd::FileDialog::new()
+                    .set_title(title)
+                    .add_filter(books, crate::library::BOOK_EXTENSIONS)
+                    .add_filter(all, &["*"])
+                    .pick_files();
                 if let Some(paths) = picked {
                     let _ = weak.upgrade_in_event_loop(move |app| import(&app, paths));
                 }
