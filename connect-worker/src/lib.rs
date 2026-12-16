@@ -129,8 +129,11 @@ impl log::Log for Console {
     }
 
     fn log(&self, record: &log::Record<'_>) {
-        if self.enabled(record.metadata()) {
-            worker::console_error!("{}: {}", record.level(), record.args());
+        match record.level() {
+            log::Level::Error => worker::console_error!("{}", record.args()),
+            log::Level::Warn => worker::console_warn!("{}", record.args()),
+            _ if self.enabled(record.metadata()) => worker::console_log!("{}", record.args()),
+            _ => {}
         }
     }
 
