@@ -157,7 +157,9 @@ Colophon is written in **Rust**, with no browser hidden inside.
 - `crates/colophon-media`: the system's media controls for audiobooks: MPRIS on Linux, the media overlay on Windows, and on Android a media session with a notification that keeps books playing in the background.
 - `crates/colophon-theme`: Material 3 color schemes, reading themes and colors from covers.
 - `crates/colophon-connect-api`: what the app and the Connect server say to each other, and the app's client.
+- `crates/colophon-connect-core`: Colophon Connect's rules, written once for both of its hosts.
 - `server`: the Colophon Connect server (package `colophon-connect`): a small JSON API over SQLite. See [server/README.md](server/README.md). Where it could be hosted, and at what cost: [docs/connect-infrastructure.md](docs/connect-infrastructure.md).
+- `connect-worker`: Colophon Connect as a Cloudflare Worker over D1, a workspace of its own. See [connect-worker/README.md](connect-worker/README.md).
 - `spikes/ui-slint`: the Colophon app itself (package `colophon`), built with Slint. Its Spanish translation is in `spikes/ui-slint/lang`.
 - `spikes/ui-dioxus`: the same app built with Dioxus Native, for comparison.
 - `spikes/ui-common`: what the two share (pages, strings, test data).
@@ -184,7 +186,7 @@ Found a bug or have an idea? Open an [issue](https://github.com/realiztar/coloph
 
 Colophon is free software under the [GNU General Public License v3.0 or later](LICENSE). You can use, study, change and share it; if you distribute a modified version, it must stay free under the same license.
 
-The Colophon Connect server in `server/` is under the [GNU Affero General Public License v3.0 or later](server/LICENSE): anyone who runs a modified version as a service must offer its source to the people who use it.
+The Colophon Connect server in `server/`, its rules in `crates/colophon-connect-core/` and its Cloudflare Worker in `connect-worker/` are under the [GNU Affero General Public License v3.0 or later](server/LICENSE): anyone who runs a modified version as a service must offer its source to the people who use it.
 
 The [Instrument Sans](https://github.com/Instrument/instrument-sans) and Instrument Serif typefaces are by Instrument, under the [SIL Open Font License 1.1](assets/fonts/OFL-InstrumentSans.txt).
 

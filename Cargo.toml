@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "spikes/*", "server"]
+# The Cloudflare Worker builds for WebAssembly in a workspace of its own.
+exclude = ["connect-worker"]
 
 [workspace.package]
 edition = "2024"

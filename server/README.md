@@ -7,8 +7,17 @@ reading a book together, and the signals Discover picks books from).
 Colophon works the same without it.
 
 This is its server: a small JSON API in Rust ([axum](https://github.com/tokio-rs/axum))
-over one SQLite file. Passwords are hashed with Argon2; sessions are random
-tokens, of which the server keeps only a SHA-256 hash.
+over one SQLite file. The rules themselves are in
+[`crates/colophon-connect-core`](../crates/colophon-connect-core), shared
+with the Cloudflare Worker in [`connect-worker/`](../connect-worker); this
+crate runs them over SQLite.
+
+Passwords never reach the server: the app stretches each one with
+Argon2id (64 MiB, 3 passes, 1 lane, salted with the username) and sends the
+result, of which the server keeps a SHA-256 with a random salt of its own.
+Sessions are random tokens, of which the server keeps only a SHA-256 hash.
+Failed sign-ins are counted in the database: after 8 wrong passwords a
+username is refused for 15 minutes.
 
 ## Run it
 
@@ -23,6 +32,14 @@ reverse proxy with HTTPS in front of it (Caddy, nginx). The app accepts
 In the app, write the server's address under the sign-in form on the
 **Connect** screen, or build the app with `COLOPHON_CONNECT_URL=https://…` to
 make it the default.
+
+The same tests check this server and the Worker:
+`cargo test -p colophon-connect --test connect` starts a server of its own,
+and with `COLOPHON_CONNECT_TEST_URL=http://…` set it tests the server at
+that address instead.
+
+A database made before passwords were stretched on the device cannot be
+opened: the server says `no such column: salt`. Start with a new file.
 
 ## What it keeps
 

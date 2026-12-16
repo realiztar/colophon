@@ -1,0 +1,43 @@
+# Colophon Connect as a Cloudflare Worker over D1. A workspace of its own:
+# it builds only for WebAssembly, with worker-build, and the main
+# workspace's builds and checks leave it alone. See README.md.
+
+[package]
+name = "colophon-connect-worker"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+colophon-connect-core = { path = "../crates/colophon-connect-core" }
+worker = { version = "0.9", features = ["d1"] }
+# Random bytes from the Workers runtime's crypto.getRandomValues.
+getrandom = { version = "0.2", features = ["js"] }
+log = "0.4"
+
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Small, for the free plan's 3 MB (compressed) limit and a quick start.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# worker-build runs binaryen's wasm-opt after wasm-bindgen: for size, and
+# without the names section (no `-g`), which panics in the logs can live
+# without.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz"]
+
+[workspace]

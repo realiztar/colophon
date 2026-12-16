@@ -9,12 +9,13 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-client = ["dep:ureq", "dep:serde_json"]
+client = ["dep:ureq", "dep:serde_json", "dep:argon2"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 ureq = { version = "3", optional = true }
+argon2 = { version = "0.5", default-features = false, features = ["alloc"], optional = true }
 
 [lints]
 workspace = true
