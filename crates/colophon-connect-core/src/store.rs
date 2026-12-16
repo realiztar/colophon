@@ -10,6 +10,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{Datelike, Duration, NaiveDate};
 use colophon_connect_api::*;
 use serde::Deserialize;
+use serde_json::json;
 
 use crate::db::{Db, Statement, Value, all, first, flag};
 use crate::{Fail, Host, hex, params, sha256};
@@ -54,6 +55,36 @@ fn keep_book(book: &BookRef) -> (String, Statement) {
         ],
     );
     (id, statement)
+}
+
+/// Keeps many books, or adds their covers, in one statement.
+fn keep_books(books: &[&BookRef]) -> Statement {
+    let rows = books
+        .iter()
+        .map(|b| {
+            json!({
+                "id": book_id(b),
+                "key": trimmed(&b.key, 300),
+                "title": trimmed(&b.title, 300),
+                "author": trimmed(&b.author, 300),
+                "work": b.work,
+                "cover": b.cover.map(|c| c as i64),
+            })
+        })
+        .collect();
+    Statement::new(
+        "INSERT INTO books (id, key, title, author, work, cover)
+         SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.key'), json_extract(j.value, '$.title'),
+                json_extract(j.value, '$.author'), json_extract(j.value, '$.work'), json_extract(j.value, '$.cover')
+         FROM json_each(?1) AS j WHERE true ORDER BY j.key
+         ON CONFLICT(id) DO UPDATE SET cover = COALESCE(excluded.cover, cover)",
+        params![array(rows)],
+    )
+}
+
+/// Rows for `json_each`, as one text parameter.
+fn array(rows: Vec<serde_json::Value>) -> String {
+    serde_json::Value::Array(rows).to_string()
 }
 
 // Rows. Columns are named for these fields; `flag` reads SQLite's 0 and 1.
@@ -402,7 +433,9 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
             finished: bool,
             updated: i64,
         }
-        // What the server has, read once; the writes go together.
+        // What the server has, read once. The writes go in a few
+        // statements whatever the number of books: a first sync can bring
+        // a whole library.
         let mut old: HashMap<String, (f32, bool, i64)> = self
             .many::<Old>(
                 "SELECT book, progress, finished, updated FROM progress WHERE user = ?1",
@@ -412,42 +445,75 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
             .into_iter()
             .map(|o| (o.book, (o.progress, o.finished, o.updated)))
             .collect();
-        let mut writes = Vec::new();
+        let mut books = Vec::new();
+        let mut newer = Vec::new();
+        let mut events = Vec::new();
         for p in &changes.progress {
-            let (id, keep) = keep_book(&p.book);
-            writes.push(keep);
+            let id = book_id(&p.book);
+            books.push(&p.book);
             let before = old.get(&id).copied();
             if before.is_some_and(|(_, _, updated)| updated >= p.updated) {
                 continue;
             }
             let progress = p.progress.clamp(0.0, 1.0);
-            writes.push(Statement::new(
-                "INSERT INTO progress (user, book, progress, finished, updated) VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(user, book) DO UPDATE SET progress = excluded.progress, finished = excluded.finished, updated = excluded.updated",
-                params![user.0, id.as_str(), progress, p.finished, p.updated],
-            ));
+            newer.push(
+                json!({"book": id, "progress": progress, "finished": p.finished, "updated": p.updated}),
+            );
             let was_started = before.is_some_and(|(progress, finished, _)| progress > 0.0 || finished);
             let was_finished = before.is_some_and(|(_, finished, _)| finished);
             if p.finished && !was_finished {
-                writes.push(self.event(user, "finished", &id, "", None));
+                events.push(json!({"kind": "finished", "book": id}));
             } else if !p.finished && p.progress > 0.0 && !was_started {
-                writes.push(self.event(user, "started", &id, "", None));
+                events.push(json!({"kind": "started", "book": id}));
             }
             old.insert(id, (progress, p.finished, p.updated));
         }
-        for d in &changes.days {
-            if !valid_day(&d.day) {
-                continue;
-            }
-            // The most a device saw for a day: syncing twice adds nothing.
+        // The most a device saw for a day: syncing twice adds nothing.
+        let days: Vec<serde_json::Value> = changes
+            .days
+            .iter()
+            .filter(|d| valid_day(&d.day))
+            .map(|d| json!({"day": d.day, "seconds": d.seconds.min(86_400)}))
+            .collect();
+        let mut writes = Vec::new();
+        if !books.is_empty() {
+            writes.push(keep_books(&books));
+        }
+        if !newer.is_empty() {
             writes.push(Statement::new(
-                "INSERT INTO days (user, day, seconds) VALUES (?1, ?2, ?3)
+                "INSERT INTO progress (user, book, progress, finished, updated)
+                 SELECT ?1, json_extract(j.value, '$.book'), json_extract(j.value, '$.progress'),
+                        json_extract(j.value, '$.finished'), json_extract(j.value, '$.updated')
+                 FROM json_each(?2) AS j WHERE true ORDER BY j.key
+                 ON CONFLICT(user, book) DO UPDATE SET progress = excluded.progress, finished = excluded.finished, updated = excluded.updated",
+                params![user.0, array(newer)],
+            ));
+        }
+        if !events.is_empty() {
+            writes.push(self.events(user, events));
+        }
+        if !days.is_empty() {
+            writes.push(Statement::new(
+                "INSERT INTO days (user, day, seconds)
+                 SELECT ?1, json_extract(j.value, '$.day'), json_extract(j.value, '$.seconds')
+                 FROM json_each(?2) AS j WHERE true ORDER BY j.key
                  ON CONFLICT(user, day) DO UPDATE SET seconds = MAX(seconds, excluded.seconds)",
-                params![user.0, d.day.as_str(), d.seconds.min(86_400)],
+                params![user.0, array(days)],
             ));
         }
         self.batch(&writes).await?;
         Ok(Sync { progress: self.progress(user).await?, days: self.days(user).await? })
+    }
+
+    /// Events without detail or target, `{"kind", "book"}` each, in one
+    /// statement.
+    fn events(&self, user: User, events: Vec<serde_json::Value>) -> Statement {
+        Statement::new(
+            "INSERT INTO events (user, kind, book, detail, target, at)
+             SELECT ?1, json_extract(j.value, '$.kind'), json_extract(j.value, '$.book'), '', NULL, ?2
+             FROM json_each(?3) AS j ORDER BY j.key",
+            params![user.0, self.now(), array(events)],
+        )
     }
 
     async fn progress(&self, user: User) -> Result<Vec<Progress>, Fail> {
@@ -513,16 +579,30 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
             .into_iter()
             .map(|b| b.book)
             .collect();
+        let kept: Vec<&Favorite> = favorites.iter().take(MAX_FAVORITES).collect();
         let mut writes = vec![Statement::new("DELETE FROM favorites WHERE user = ?1", params![user.0])];
-        for (rank, f) in favorites.iter().take(MAX_FAVORITES).enumerate() {
-            let (id, keep) = keep_book(&f.book);
-            writes.push(keep);
+        if !kept.is_empty() {
+            let books: Vec<&BookRef> = kept.iter().map(|f| &f.book).collect();
+            writes.push(keep_books(&books));
+            let rows = kept
+                .iter()
+                .enumerate()
+                .map(|(rank, f)| json!({"book": book_id(&f.book), "rank": rank, "note": trimmed(&f.note, MAX_NOTE)}))
+                .collect();
             writes.push(Statement::new(
-                "INSERT OR REPLACE INTO favorites (user, book, rank, note) VALUES (?1, ?2, ?3, ?4)",
-                params![user.0, id.as_str(), rank as i64, trimmed(&f.note, MAX_NOTE)],
+                "INSERT OR REPLACE INTO favorites (user, book, rank, note)
+                 SELECT ?1, json_extract(j.value, '$.book'), json_extract(j.value, '$.rank'), json_extract(j.value, '$.note')
+                 FROM json_each(?2) AS j ORDER BY j.key",
+                params![user.0, array(rows)],
             ));
-            if !before.contains(&id) {
-                writes.push(self.event(user, "favorited", &id, "", None));
+            let events: Vec<serde_json::Value> = kept
+                .iter()
+                .map(|f| book_id(&f.book))
+                .filter(|id| !before.contains(id))
+                .map(|id| json!({"kind": "favorited", "book": id}))
+                .collect();
+            if !events.is_empty() {
+                writes.push(self.events(user, events));
             }
         }
         self.batch(&writes).await

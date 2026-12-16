@@ -40,7 +40,8 @@ fn start() -> Place {
                 c
             })
             .collect();
-        return Place { base, tag: format!("{tag}_") };
+        // A dot, not an underscore: searching for people drops underscores.
+        return Place { base, tag: format!("{tag}.") };
     }
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -145,6 +146,26 @@ fn progress_syncs_both_ways_and_makes_the_statistics() {
     assert_eq!(stats.finished, 1);
     assert_eq!(stats.streak, 2);
     assert_eq!(stats.total_seconds, 1800);
+
+    // A whole library at once, the same book twice: the newer place wins.
+    let mut library: Vec<Progress> = (0..150)
+        .map(|i| Progress {
+            book: book(&format!("Book {i}"), "Somebody", None),
+            progress: 0.5,
+            finished: false,
+            updated: 300,
+        })
+        .collect();
+    library.push(Progress {
+        book: book("Book 7", "Somebody", None),
+        progress: 0.75,
+        finished: false,
+        updated: 301,
+    });
+    let back = laptop.sync(&Sync { progress: library, days: vec![] }).unwrap();
+    assert_eq!(back.progress.len(), 151);
+    let seventh = back.progress.iter().find(|p| p.book.title == "Book 7").unwrap();
+    assert_eq!(seventh.progress, 0.75);
 }
 
 #[test]
@@ -256,4 +277,16 @@ fn a_picture_comes_back_as_it_went() {
     ana.set_avatar(jpeg.clone()).unwrap();
     assert!(ana.me().unwrap().has_avatar);
     assert_eq!(ana.avatar(&place.name("ana")).unwrap(), jpeg);
+    // The largest picture there may be, and one byte more.
+    let mut large = vec![0xff, 0xd8];
+    large.extend((0..MAX_AVATAR - 2).map(|i| (i * 7 % 251) as u8));
+    ana.set_avatar(large.clone()).unwrap();
+    assert_eq!(ana.avatar(&place.name("ana")).unwrap(), large);
+    large.push(0);
+    assert!(ana.set_avatar(large).is_err());
+    // Others see it only when they may see the reader at all.
+    let beto = account(&place, "beto");
+    assert_eq!(beto.avatar(&place.name("ana")).unwrap().len(), MAX_AVATAR);
+    ana.block(&place.name("beto")).unwrap();
+    assert!(beto.avatar(&place.name("ana")).is_err());
 }
