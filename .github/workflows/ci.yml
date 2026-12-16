@@ -1,16 +1,20 @@
-# Checks every push on Linux (format, lints, tests). The builds people can
-# try (Android APK, Windows and Linux) and their smoke tests (the Android
-# emulator, the Windows desktop) run only when asked: by hand
-# (workflow_dispatch, once this file is on the default branch) or with a
-# tag in the first line of the pushed commit's message. "[build]" asks for
-# all of them; "[android]" for the Android jobs alone, which saves the
-# Windows minutes GitHub bills twice; "[desktop]" for the Windows and Linux
-# ones; "[windows]" for Windows alone. "[release]" builds for Windows,
-# Linux and Android and publishes the builds as a GitHub release:
-# Colophon-Setup.exe, the Windows installer, which the installed app also
-# downloads to update itself; Colophon-Android.apk; and
-# Colophon-Linux-x86_64.tar.gz. A tag elsewhere in the message, say in its
-# explanation, asks for nothing.
+# Everything here runs only when asked, to stay within GitHub's free
+# monthly minutes for private repositories: by hand (workflow_dispatch,
+# once this file is on the default branch), on a pull request, or with a
+# tag in the first line of the pushed commit's message. The same checks
+# are run on the developer's machine before each push.
+#
+# "[check]" asks for the Linux checks (format, lints, tests). The builds
+# people can try (Android APK, Windows and Linux) and their smoke tests
+# (the Android emulator, the Windows desktop): "[build]" asks for all of
+# them; "[android]" for the Android jobs alone, which saves the Windows
+# minutes GitHub bills twice; "[desktop]" for the Windows and Linux ones;
+# "[windows]" for Windows alone. "[release]" builds for Windows, Linux and
+# Android and publishes the builds as a GitHub release: Colophon-Setup.exe,
+# the Windows installer, which the installed app also downloads to update
+# itself; Colophon-Android.apk; and Colophon-Linux-x86_64.tar.gz. Any of
+# these tags also runs the checks. A tag elsewhere in the message, say in
+# its explanation, asks for nothing.
 #
 # They build experiment B's Slint test app (spikes/ui-slint). Run by hand,
 # they also build the Dioxus Native one (spikes/ui-dioxus) and experiment
@@ -51,6 +55,14 @@ env:
 jobs:
   check:
     name: Format, lints and tests (Linux)
+    if: >-
+      github.event_name != 'push' ||
+      contains(github.event.head_commit.message, '[check]') ||
+      contains(github.event.head_commit.message, '[build]') ||
+      contains(github.event.head_commit.message, '[android]') ||
+      contains(github.event.head_commit.message, '[desktop]') ||
+      contains(github.event.head_commit.message, '[windows]') ||
+      contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
