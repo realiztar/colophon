@@ -146,16 +146,33 @@ impl Client {
         self.send::<Option<()>>(method, path, None, "").map(|_| ())
     }
 
-    // Accounts.
+    // Accounts. The password is stretched here, on the device, and only
+    // the key goes to the server. Stretching takes a moment of the
+    // processor and 64 MiB: another reason to call from a background
+    // thread.
 
-    pub fn sign_up(&mut self, form: &SignUp) -> Result<Me> {
-        let session: Session = self.json("POST", "/signup", form)?;
+    /// Makes an account. The server never sees the password, so its
+    /// length is checked here.
+    pub fn sign_up(&mut self, username: &str, display_name: &str, password: &str) -> Result<Me> {
+        if password.chars().count() < MIN_PASSWORD {
+            return Err(Error::Refused {
+                status: 400,
+                code: "short_password".into(),
+                message: "The password needs at least 8 characters.".into(),
+            });
+        }
+        let username = username.trim().to_lowercase();
+        let form =
+            SignUp { key: stretch(&username, password), username, display_name: display_name.to_string() };
+        let session: Session = self.json("POST", "/signup", &form)?;
         self.token = Some(session.token);
         Ok(session.me)
     }
 
-    pub fn log_in(&mut self, form: &LogIn) -> Result<Me> {
-        let session: Session = self.json("POST", "/login", form)?;
+    pub fn log_in(&mut self, username: &str, password: &str) -> Result<Me> {
+        let username = username.trim().to_lowercase();
+        let form = LogIn { key: stretch(&username, password), username };
+        let session: Session = self.json("POST", "/login", &form)?;
         self.token = Some(session.token);
         Ok(session.me)
     }
@@ -199,7 +216,9 @@ impl Client {
     }
 
     pub fn delete_account(&mut self, password: &str) -> Result<()> {
-        let _: Option<()> = self.json("DELETE", "/me", &Password { password: password.into() })?;
+        // The key is made with the username, so ask for it first.
+        let me = self.me()?;
+        let _: Option<()> = self.json("DELETE", "/me", &Password { key: stretch(&me.username, password) })?;
         self.token = None;
         Ok(())
     }
@@ -316,6 +335,22 @@ impl Client {
     }
 }
 
+/// The key the server knows a password by: Argon2id of the password,
+/// salted with the username (see [`STRETCH_SALT`]), as 64 hex digits.
+/// The same on every device, so any of them can sign in.
+pub fn stretch(username: &str, password: &str) -> String {
+    use argon2::{Algorithm, Argon2, Params, Version};
+    let salt = format!("{STRETCH_SALT}{}", username.trim().to_lowercase());
+    let mut key = [0u8; 32];
+    // Fixed numbers, known to be valid: neither call can fail.
+    let params = Params::new(STRETCH_MEMORY_KIB, STRETCH_PASSES, STRETCH_LANES, Some(key.len()))
+        .expect("valid Argon2 parameters");
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password.as_bytes(), salt.as_bytes(), &mut key)
+        .expect("Argon2 with a valid salt and output length");
+    key.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Percent-encodes `s` for a query string.
 fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
@@ -326,4 +361,18 @@ fn encode(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_password_stretches_the_same_for_the_same_reader_only() {
+        let key = stretch("Ana ", "a long password");
+        assert!(valid_key(&key));
+        assert_eq!(key, stretch("ana", "a long password"));
+        assert_ne!(key, stretch("bea", "a long password"));
+        assert_ne!(key, stretch("ana", "a long passwore"));
+    }
 }

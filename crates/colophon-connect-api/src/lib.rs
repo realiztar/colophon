@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "client")]
 pub mod client;
 
+#[cfg(feature = "client")]
+pub use client::stretch;
+
 /// The version of the API, in every path: `/v1/...`.
 pub const VERSION: &str = "v1";
 
@@ -52,17 +55,48 @@ impl BookRef {
 
 // Accounts.
 
+// Passwords never leave the device. The app stretches each one with
+// Argon2id into a key (see [`stretch`] with the `client` feature) and sends
+// that; the server keeps only a salted SHA-256 of the key. Stretching on
+// the device lets a server with little time per request (Cloudflare
+// Workers' free plan gives 10 ms) keep passwords safe all the same: whoever
+// steals the database still has to run Argon2 for every guess.
+//
+// The key is Argon2id (version 0x13) of the password, 32 bytes, written as
+// 64 lowercase hex digits. The salt is [`STRETCH_SALT`] followed by the
+// username, trimmed and lowercased, so every device gets the same key for
+// the same account. Usernames cannot change; if they ever can, renaming
+// must send a key made with the new name.
+
+/// Memory Argon2id uses to stretch a password, in KiB: 64 MiB.
+pub const STRETCH_MEMORY_KIB: u32 = 64 * 1024;
+/// Passes over that memory.
+pub const STRETCH_PASSES: u32 = 3;
+/// Lanes.
+pub const STRETCH_LANES: u32 = 1;
+/// What goes before the username in the salt. Changing it, or any of the
+/// numbers above, changes every key: every reader would have to sign up
+/// again.
+pub const STRETCH_SALT: &str = "colophon-connect/v1/";
+
+/// Whether `key` looks like a stretched password: 64 lowercase hex digits.
+pub fn valid_key(key: &str) -> bool {
+    key.len() == 64 && key.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SignUp {
     pub username: String,
     pub display_name: String,
-    pub password: String,
+    /// The password stretched on the device.
+    pub key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogIn {
     pub username: String,
-    pub password: String,
+    /// The password stretched on the device.
+    pub key: String,
 }
 
 /// A new session: the token goes in `Authorization: Bearer …`.
@@ -100,9 +134,11 @@ pub struct MeChange {
     pub ranked: Option<bool>,
 }
 
+/// The password again, to confirm something (deleting the account).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Password {
-    pub password: String,
+    /// The password stretched on the device.
+    pub key: String,
 }
 
 // Sync.
@@ -414,6 +450,13 @@ mod tests {
         assert!(!valid_username("Ana"));
         assert!(!valid_username("an"));
         assert!(!valid_username("ana lópez"));
+    }
+
+    #[test]
+    fn keys_are_hex() {
+        assert!(valid_key(&"0a".repeat(32)));
+        assert!(!valid_key(&"0A".repeat(32)));
+        assert!(!valid_key("0a0a"));
     }
 
     #[test]

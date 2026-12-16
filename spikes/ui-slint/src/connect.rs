@@ -18,9 +18,9 @@ use std::time::Duration;
 use chrono::{Datelike, Local, NaiveDate, Utc};
 use colophon_connect_api::client::{Client, Error};
 use colophon_connect_api::{
-    BookRef, Day, Event, EventKind, Favorite, Friends, Group, GroupTarget, LogIn, MAX_FAVORITES, MAX_NOTE,
+    BookRef, Day, Event, EventKind, Favorite, Friends, Group, GroupTarget, MAX_FAVORITES, MAX_NOTE,
     MAX_REVIEW, MIN_PASSWORD, Me, MeChange, NewGroup, Person, Profile, Progress, Rating, Reading, Recommend,
-    Relation, Report, Shared, SignUp, Signals, Stats, Sync, valid_username,
+    Relation, Report, Shared, Signals, Stats, Sync, valid_username,
 };
 use colophon_spike_ui::discover::{self as found, Cache, Work};
 use slint::{
@@ -876,10 +876,8 @@ fn sign_in(app: &App, username: &str, password: &str, name: Option<String>) {
         app,
         move |c| {
             let me = match name {
-                Some(name) => {
-                    c.sign_up(&SignUp { username, display_name: name.trim().to_string(), password })
-                }
-                None => c.log_in(&LogIn { username, password }),
+                Some(name) => c.sign_up(&username, name.trim(), &password),
+                None => c.log_in(&username, &password),
             };
             me.map(|me| (me, c.token().map(str::to_string)))
         },

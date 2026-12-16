@@ -1,0 +1,23 @@
+[package]
+name = "colophon-connect-core"
+description = "Colophon Connect's rules, the same for every host: the axum server and the Cloudflare Worker"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "AGPL-3.0-or-later"
+repository.workspace = true
+
+# No clock, no random numbers and no threads here: the host gives the time
+# and the random bytes, so this builds for wasm32-unknown-unknown as it is.
+[dependencies]
+colophon-connect-api = { path = "../colophon-connect-api" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+log.workspace = true
+
+[lints]
+workspace = true
