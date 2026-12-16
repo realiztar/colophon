@@ -39,7 +39,26 @@ The recommendation is to build on Cloudflare alone, with **D1** (Cloudflare's
 SQLite database) in place of Neon, and to keep Colophon's own accounts.
 Details and the reasons are below.
 
-## What Connect is today
+## Where this stands
+
+The Cloudflare part of the recommendation below is built, except R2 and
+Durable Objects:
+
+- Connect's rules moved into `crates/colophon-connect-core`, written once
+  against a small database interface. The axum server runs them over
+  SQLite; the Worker in `connect-worker/` runs them over D1. The same test
+  suite checks both (see `connect-worker/README.md`).
+- The app stretches passwords with Argon2id itself; both hosts keep only a
+  salted SHA-256 of the result. Failed sign-ins are counted in the
+  database, so both hosts slow down guessing.
+- Pictures stay in the database for now, as base64 text: R2 needs a
+  payment card on the Cloudflare account. Moving them later does not
+  change the app.
+- Read Together is still not live: no Durable Objects yet.
+
+The rest of this note is the study as it was written, before that work.
+
+## What Connect was when this was written
 
 - A Rust server (`server/`, about 1,650 lines): axum for the routes and one
   SQLite file through rusqlite.
