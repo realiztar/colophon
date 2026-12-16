@@ -267,6 +267,10 @@ async fn log_in<D: Db, H: Host>(store: &Store<'_, D, H>, form: LogIn) -> Answer 
     if !valid_key(&form.key) {
         return Err(Fail::new(400, "key", "The password must be stretched on the device; update Colophon."));
     }
+    // No account has such a name: nothing to look up, and nothing to count.
+    if !valid_username(&username) {
+        return Err(Fail::new(403, "wrong_password", "That username and password don't match."));
+    }
     let user = store.log_in(&username, &form.key).await?;
     session(store, user).await
 }
