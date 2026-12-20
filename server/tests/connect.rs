@@ -112,6 +112,102 @@ fn guessing_a_password_is_slowed_down() {
 }
 
 #[test]
+fn a_backup_code_gets_the_account_back_once() {
+    let place = start();
+    let base = place.base.as_str();
+    let name = place.name("flor");
+    let mut flor = Client::new(base, None);
+    let made = flor.sign_up(&name, "Flor", "a long password").unwrap();
+    assert_eq!(made.backup_codes.len(), BACKUP_CODES);
+    assert_eq!(made.me.backup_codes_left, BACKUP_CODES as u32);
+    assert!(!made.me.authenticator);
+    let code = made.backup_codes[0].clone();
+
+    let wrong = Client::new(base, None).recover(&name, "abcde-fghjk", "a new password");
+    assert_eq!(wrong.unwrap_err().code(), "wrong_code");
+    let nobody = Client::new(base, None).recover(&place.name("nadie"), &code, "a new password");
+    assert_eq!(nobody.unwrap_err().code(), "wrong_code");
+
+    // Spaces and capitals as the reader may type them.
+    let typed = code.to_uppercase().replace('-', " ");
+    let mut again = Client::new(base, None);
+    let me = again.recover(&name, &typed, "a new password").unwrap();
+    assert_eq!(me.backup_codes_left, BACKUP_CODES as u32 - 1);
+    // The old session ends, and so does the old password.
+    assert_eq!(flor.me().unwrap_err(), Error::SignedOut);
+    let old = Client::new(base, None).log_in(&name, "a long password");
+    assert_eq!(old.unwrap_err().code(), "wrong_password");
+    Client::new(base, None).log_in(&name, "a new password").unwrap();
+    // Each code works once.
+    let used = Client::new(base, None).recover(&name, &code, "a third password");
+    assert_eq!(used.unwrap_err().code(), "wrong_code");
+
+    // New codes need the password, and the old ones stop working.
+    assert_eq!(again.new_backup_codes("a long password").unwrap_err().code(), "wrong_password");
+    let fresh = again.new_backup_codes("a new password").unwrap();
+    assert_eq!(fresh.len(), BACKUP_CODES);
+    assert!(!fresh.contains(&made.backup_codes[1]));
+    let stale = Client::new(base, None).recover(&name, &made.backup_codes[1], "a third password");
+    assert_eq!(stale.unwrap_err().code(), "wrong_code");
+    Client::new(base, None).recover(&name, &fresh[0], "a third password").unwrap();
+}
+
+/// Seconds since 1970, away from the edge of a 30-second step, so a code
+/// made here is still the server's when it arrives.
+fn steady_now() -> i64 {
+    loop {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        if (3..totp::STEP - 3).contains(&now.rem_euclid(totp::STEP)) {
+            return now;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn the_authenticator_guards_signing_in_and_gets_the_account_back() {
+    let place = start();
+    let base = place.base.as_str();
+    let name = place.name("gala");
+    let mut gala = Client::new(base, None);
+    let made = gala.sign_up(&name, "Gala", "a long password").unwrap();
+
+    let setup = gala.start_authenticator().unwrap();
+    assert!(setup.uri.starts_with("otpauth://totp/Colophon:"));
+    assert!(setup.uri.contains(&setup.secret));
+    assert_eq!(gala.confirm_authenticator("000000").unwrap_err().code(), "wrong_code");
+    // Codes from three steps in a row: the one before now confirms it,
+    // now's signs in, the next gets the account back.
+    let now = steady_now();
+    let code = |step: i64| totp::code(&setup.secret, now + step * totp::STEP).unwrap();
+    assert!(gala.confirm_authenticator(&code(-1)).unwrap().authenticator);
+
+    // Without the code, only the right password hears that one is needed.
+    let wrong = Client::new(base, None).log_in(&name, "not the password");
+    assert_eq!(wrong.unwrap_err().code(), "wrong_password");
+    let needed = Client::new(base, None).log_in(&name, "a long password");
+    assert_eq!(needed.unwrap_err().code(), "code_needed");
+    let bad = Client::new(base, None).log_in_with_code(&name, "a long password", "123456");
+    assert_eq!(bad.unwrap_err().code(), "wrong_code");
+    Client::new(base, None).log_in_with_code(&name, "a long password", &code(0)).unwrap();
+    // A code works once.
+    let reused = Client::new(base, None).log_in_with_code(&name, "a long password", &code(0));
+    assert_eq!(reused.unwrap_err().code(), "wrong_code");
+    // A backup code stands in for it.
+    let mut backup = Client::new(base, None);
+    backup.log_in_with_code(&name, "a long password", &made.backup_codes[0]).unwrap();
+
+    Client::new(base, None).recover(&name, &code(1), "a new password").unwrap();
+    let mut back = Client::new(base, None);
+    let me = back.log_in_with_code(&name, "a new password", &made.backup_codes[1]).unwrap();
+    assert!(me.authenticator);
+
+    assert_eq!(back.remove_authenticator("a long password").unwrap_err().code(), "wrong_password");
+    assert!(!back.remove_authenticator("a new password").unwrap().authenticator);
+    Client::new(base, None).log_in(&name, "a new password").unwrap();
+}
+
+#[test]
 fn progress_syncs_both_ways_and_makes_the_statistics() {
     let place = start();
     let laptop = account(&place, "cata");

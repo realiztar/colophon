@@ -138,6 +138,25 @@ export global Connect {
     // What went wrong, under the form.
     in property <string> problem;
     in-out property <string> server;
+    // The password was right and the account asks for its authenticator's
+    // code: the form shows a field for it.
+    in property <bool> code-needed;
+
+    // Protecting the account: offered right after making it, and from the
+    // account's settings. 0 the offer of an authenticator; 1 adding it;
+    // 2 sure to go without one?; 3 the backup codes, shown once.
+    in-out property <bool> secure-open;
+    in-out property <int> secure-step;
+    // The account was just made: leaving the authenticator out is asked
+    // about, and the backup codes come after it.
+    in property <bool> secure-new;
+    in property <image> totp-qr;
+    in property <string> totp-secret;
+    in property <[string]> backup-codes;
+    // The codes as one text, to copy.
+    in property <string> backup-codes-text;
+    in property <bool> authenticator;
+    in property <int> backup-codes-left;
 
     // The reader's own account.
     in property <string> name;
@@ -237,7 +256,19 @@ export global Connect {
     in property <string> detail-review;
     in property <[FeedLine]> detail-feed;
 
-    callback sign-in(string, string);
+    // Username, password, and the code when the account asks for one.
+    callback sign-in(string, string, string);
+    // Username, the authenticator's or a backup code, the new password.
+    callback recover(string, string, string);
+    callback start-authenticator();
+    callback confirm-authenticator(string);
+    // The codes are saved, or the authenticator was left out: done.
+    callback secure-done();
+    // Something went to the clipboard: say so.
+    callback copied();
+    // With the password: take the authenticator away; new backup codes.
+    callback remove-authenticator(string);
+    callback new-backup-codes(string);
     callback sign-up(string, string, string);
     callback server-edited(string);
     callback sign-out();

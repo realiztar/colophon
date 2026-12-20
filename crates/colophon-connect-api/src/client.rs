@@ -45,6 +45,24 @@ impl Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// A new account: the reader, and the backup codes to show them once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewAccount {
+    pub me: Me,
+    pub backup_codes: Vec<String>,
+}
+
+fn short_password(password: &str) -> Result<()> {
+    if password.chars().count() < MIN_PASSWORD {
+        return Err(Error::Refused {
+            status: 400,
+            code: "short_password".into(),
+            message: "The password needs at least 8 characters.".into(),
+        });
+    }
+    Ok(())
+}
+
 /// A server, and the session on it once signed in.
 #[derive(Debug, Clone)]
 pub struct Client {
@@ -153,28 +171,69 @@ impl Client {
 
     /// Makes an account. The server never sees the password, so its
     /// length is checked here.
-    pub fn sign_up(&mut self, username: &str, display_name: &str, password: &str) -> Result<Me> {
-        if password.chars().count() < MIN_PASSWORD {
-            return Err(Error::Refused {
-                status: 400,
-                code: "short_password".into(),
-                message: "The password needs at least 8 characters.".into(),
-            });
-        }
+    /// A new account, and its backup codes, to show the reader once.
+    pub fn sign_up(&mut self, username: &str, display_name: &str, password: &str) -> Result<NewAccount> {
+        short_password(password)?;
         let username = username.trim().to_lowercase();
         let form =
             SignUp { key: stretch(&username, password), username, display_name: display_name.to_string() };
         let session: Session = self.json("POST", "/signup", &form)?;
         self.token = Some(session.token);
-        Ok(session.me)
+        Ok(NewAccount { me: session.me, backup_codes: session.backup_codes })
     }
 
+    /// Signs in. With the authenticator on, this fails with `code_needed`
+    /// once the password is right: ask for the code and call
+    /// [`Client::log_in_with_code`].
     pub fn log_in(&mut self, username: &str, password: &str) -> Result<Me> {
+        self.log_in_with(username, password, None)
+    }
+
+    /// Signs in with the authenticator's code, or a backup code.
+    pub fn log_in_with_code(&mut self, username: &str, password: &str, code: &str) -> Result<Me> {
+        self.log_in_with(username, password, Some(code))
+    }
+
+    fn log_in_with(&mut self, username: &str, password: &str, code: Option<&str>) -> Result<Me> {
         let username = username.trim().to_lowercase();
-        let form = LogIn { key: stretch(&username, password), username };
+        let form = LogIn { key: stretch(&username, password), username, code: code.map(str::to_string) };
         let session: Session = self.json("POST", "/login", &form)?;
         self.token = Some(session.token);
         Ok(session.me)
+    }
+
+    /// A new password, with the authenticator's code or a backup code;
+    /// signs in, and every other session of the account ends.
+    pub fn recover(&mut self, username: &str, code: &str, new_password: &str) -> Result<Me> {
+        short_password(new_password)?;
+        let username = username.trim().to_lowercase();
+        let form = Recover { key: stretch(&username, new_password), username, code: code.to_string() };
+        let session: Session = self.json("POST", "/recover", &form)?;
+        self.token = Some(session.token);
+        Ok(session.me)
+    }
+
+    /// Starts adding an authenticator: show the secret, then confirm a code
+    /// from it with [`Client::confirm_authenticator`].
+    pub fn start_authenticator(&self) -> Result<AuthenticatorSetup> {
+        self.send("POST", "/me/authenticator", Some(b"{}".to_vec()), "application/json")
+    }
+
+    pub fn confirm_authenticator(&self, code: &str) -> Result<Me> {
+        self.json("POST", "/me/authenticator/confirm", &Code { code: code.to_string() })
+    }
+
+    pub fn remove_authenticator(&self, password: &str) -> Result<Me> {
+        let me = self.me()?;
+        self.json("DELETE", "/me/authenticator", &Password { key: stretch(&me.username, password) })
+    }
+
+    /// New backup codes, in place of the old ones.
+    pub fn new_backup_codes(&self, password: &str) -> Result<Vec<String>> {
+        let me = self.me()?;
+        let codes: BackupCodes =
+            self.json("POST", "/me/backup-codes", &Password { key: stretch(&me.username, password) })?;
+        Ok(codes.codes)
     }
 
     pub fn log_out(&mut self) -> Result<()> {

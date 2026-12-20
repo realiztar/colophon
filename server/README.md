@@ -16,14 +16,26 @@ Passwords never reach the server: the app stretches each one with
 Argon2id (64 MiB, 3 passes, 1 lane, salted with the username) and sends the
 result, of which the server keeps a SHA-256 with a random salt of its own.
 Sessions are random tokens, of which the server keeps only a SHA-256 hash.
-Failed sign-ins are counted in the database: after 8 wrong passwords a
-username is refused for 15 minutes.
+Failed sign-ins are counted in the database: after 8 wrong passwords or
+codes a username is refused for 15 minutes.
+
+There is no email. A forgotten password comes back with the code of an
+authenticator app (TOTP, offered right after the account is made) or one of
+the ten backup codes the account gets then; each code works once, and
+every other session ends. With the authenticator on, signing in asks for
+its code, or a backup code, once the password is right. Backup codes are
+kept as SHA-256 hashes; authenticator secrets are sealed with the server's
+key, kept apart from the database.
 
 ## Run it
 
 ```bash
-cargo run --release -p colophon-connect -- --db connect.sqlite --listen 127.0.0.1:8787
+cargo run --release -p colophon-connect -- --db connect.sqlite --key connect.key --listen 127.0.0.1:8787
 ```
+
+`connect.key` is made the first time, readable only by its owner. Keep it,
+and keep it out of the database's backups: without it every authenticator
+has to be added again.
 
 It speaks plain HTTP. For anything beyond trying it on one computer, put a
 reverse proxy with HTTPS in front of it (Caddy, nginx). The app accepts
@@ -38,8 +50,9 @@ The same tests check this server and the Worker:
 and with `COLOPHON_CONNECT_TEST_URL=http://…` set it tests the server at
 that address instead.
 
-A database made before passwords were stretched on the device cannot be
-opened: the server says `no such column: salt`. Start with a new file.
+A database made before passwords were stretched on the device, or before
+the authenticator, cannot be used: the server says `no such column`.
+Start with a new file.
 
 ## What it keeps
 

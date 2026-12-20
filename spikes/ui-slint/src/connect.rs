@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
 use chrono::{Datelike, Local, NaiveDate, Utc};
-use colophon_connect_api::client::{Client, Error};
+use colophon_connect_api::client::{Client, Error, NewAccount};
 use colophon_connect_api::{
     BookRef, Day, Event, EventKind, Favorite, Friends, Group, GroupTarget, MAX_FAVORITES, MAX_NOTE,
     MAX_REVIEW, MIN_PASSWORD, Me, MeChange, NewGroup, Person, Profile, Progress, Rating, Reading, Recommend,
@@ -213,6 +213,21 @@ fn problem_text(e: &Error, spanish: bool) -> String {
             "too_many" => {
                 t("Demasiados intentos. Esperá unos minutos.", "Too many tries. Wait a few minutes.")
             }
+            "code_needed" => t(
+                "Tu cuenta tiene autenticador: escribí el código que muestra, o uno de respaldo.",
+                "Your account has an authenticator: write the code it shows, or a backup code.",
+            ),
+            "wrong_code" => t(
+                "Ese código no sirve. Fijate que sea el de ahora; cada código sirve una sola vez.",
+                "That code doesn't work. Check it's the current one; each code works only once.",
+            ),
+            "no_setup" => {
+                t("Empezá de nuevo a agregar el autenticador.", "Start adding the authenticator again.")
+            }
+            "no_authenticator" => t(
+                "Este servidor todavía no puede usar autenticadores.",
+                "This server can't use authenticators yet.",
+            ),
             "picture" => t(
                 "La foto tiene que ser un JPEG de hasta 256 KB.",
                 "The picture must be a JPEG of up to 256 KB.",
@@ -331,17 +346,36 @@ fn wire(app: &App) {
     let c = app.global::<Connect>();
 
     let weak = app.as_weak();
-    c.on_sign_in(move |username, password| {
+    c.on_sign_in(move |username, password, code| {
         if let Some(app) = weak.upgrade() {
-            sign_in(&app, &username, &password, None);
+            let way = if code.trim().is_empty() { Way::SignIn } else { Way::Code(code.to_string()) };
+            sign_in(&app, &username, &password, way);
         }
     });
     let weak = app.as_weak();
     c.on_sign_up(move |username, name, password| {
         if let Some(app) = weak.upgrade() {
-            sign_in(&app, &username, &password, Some(name.to_string()));
+            sign_in(&app, &username, &password, Way::SignUp(name.to_string()));
         }
     });
+    let weak = app.as_weak();
+    c.on_recover(move |username, code, password| {
+        if let Some(app) = weak.upgrade() {
+            if code.trim().is_empty() {
+                app.global::<Connect>().set_problem(
+                    tr(
+                        spanish(),
+                        "Escribí el código de tu autenticador o uno de respaldo.",
+                        "Write your authenticator's code or a backup code.",
+                    )
+                    .into(),
+                );
+                return;
+            }
+            sign_in(&app, &username, &password, Way::Recover(code.to_string()));
+        }
+    });
+    wire_security(app);
     let weak = app.as_weak();
     c.on_server_edited(move |server| {
         let Some(app) = weak.upgrade() else { return };
@@ -838,7 +872,18 @@ fn wire(app: &App) {
 
 // Signing in and out.
 
-fn sign_in(app: &App, username: &str, password: &str, name: Option<String>) {
+/// How the reader comes in.
+enum Way {
+    SignIn,
+    /// Signing in with the authenticator's code or a backup code.
+    Code(String),
+    /// A new account, with the name others see.
+    SignUp(String),
+    /// A new password, with the authenticator's code or a backup code.
+    Recover(String),
+}
+
+fn sign_in(app: &App, username: &str, password: &str, way: Way) {
     let spanish = spanish();
     let connect = app.global::<Connect>();
     let username = username.trim().to_lowercase();
@@ -860,7 +905,7 @@ fn sign_in(app: &App, username: &str, password: &str, name: Option<String>) {
             "La contraseña necesita 8 caracteres o más.",
             "The password needs 8 characters or more.",
         ))
-    } else if name.as_ref().is_some_and(|n| n.trim().is_empty()) {
+    } else if matches!(&way, Way::SignUp(name) if name.trim().is_empty()) {
         Some(tr(spanish, "Escribí tu nombre.", "Write your name."))
     } else {
         None
@@ -872,30 +917,237 @@ fn sign_in(app: &App, username: &str, password: &str, name: Option<String>) {
     connect.set_problem(SharedString::default());
     connect.set_busy(true);
     let password = password.to_string();
+    let recovering = matches!(way, Way::Recover(_));
     ask(
         app,
         move |c| {
-            let me = match name {
-                Some(name) => c.sign_up(&username, name.trim(), &password),
-                None => c.log_in(&username, &password),
+            let made = match way {
+                Way::SignIn => c.log_in(&username, &password).map(|me| (me, Vec::new())),
+                Way::Code(code) => c.log_in_with_code(&username, &password, &code).map(|me| (me, Vec::new())),
+                Way::SignUp(name) => c
+                    .sign_up(&username, name.trim(), &password)
+                    .map(|NewAccount { me, backup_codes }| (me, backup_codes)),
+                Way::Recover(code) => c.recover(&username, &code, &password).map(|me| (me, Vec::new())),
             };
-            me.map(|me| (me, c.token().map(str::to_string)))
+            made.map(|made| (made, c.token().map(str::to_string)))
         },
-        |app, answer| {
+        move |app, answer| {
             let connect = app.global::<Connect>();
             connect.set_busy(false);
             match answer {
-                Ok((me, token)) => {
+                Ok(((me, backup_codes), token)) => {
                     if let Some(token) = token {
                         secrets::save(TOKEN, &token);
                     }
+                    connect.set_code_needed(false);
                     keep_me(&me);
                     signed_in(app, me);
+                    if !backup_codes.is_empty() {
+                        // A new account: offer the authenticator at once.
+                        show_backup_codes(app, &backup_codes);
+                        connect.set_secure_new(true);
+                        connect.set_secure_step(0);
+                        connect.set_secure_open(true);
+                    } else if recovering {
+                        crate::notify(
+                            app,
+                            tr(
+                                self::spanish(),
+                                "Listo: tu contraseña cambió y las demás sesiones se cerraron.",
+                                "Done: your password changed, and your other sessions ended.",
+                            ),
+                        );
+                    }
                 }
-                Err(e) => connect.set_problem(problem_text(&e, self::spanish()).into()),
+                Err(e) => {
+                    if e.code() == "code_needed" {
+                        connect.set_code_needed(true);
+                    }
+                    connect.set_problem(problem_text(&e, self::spanish()).into());
+                }
             }
         },
     );
+}
+
+/// The backup codes, ready for the last step of the sheet.
+fn show_backup_codes(app: &App, codes: &[String]) {
+    let connect = app.global::<Connect>();
+    let shown: Vec<SharedString> = codes.iter().map(|c| c.as_str().into()).collect();
+    connect.set_backup_codes(ModelRc::new(VecModel::from(shown)));
+    connect.set_backup_codes_text(codes.join("\n").into());
+}
+
+/// The sheet that protects the account, and the account's security settings.
+fn wire_security(app: &App) {
+    let c = app.global::<Connect>();
+
+    let weak = app.as_weak();
+    c.on_start_authenticator(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let connect = app.global::<Connect>();
+        // From the settings, not right after making the account.
+        if !connect.get_secure_open() {
+            connect.set_secure_new(false);
+        }
+        connect.set_problem(SharedString::default());
+        connect.set_busy(true);
+        ask(
+            &app,
+            |c| c.start_authenticator(),
+            |app, answer| {
+                let connect = app.global::<Connect>();
+                connect.set_busy(false);
+                match answer {
+                    Ok(setup) => {
+                        connect.set_totp_secret(grouped(&setup.secret).into());
+                        connect.set_totp_qr(qr_image(&setup.uri).unwrap_or_default());
+                        connect.set_secure_step(1);
+                        connect.set_secure_open(true);
+                    }
+                    Err(e) => failed(app, &e, false),
+                }
+            },
+        );
+    });
+
+    let weak = app.as_weak();
+    c.on_confirm_authenticator(move |code| {
+        let Some(app) = weak.upgrade() else { return };
+        let code = code.to_string();
+        let connect = app.global::<Connect>();
+        connect.set_problem(SharedString::default());
+        connect.set_busy(true);
+        ask(
+            &app,
+            move |c| c.confirm_authenticator(&code),
+            |app, answer| {
+                let connect = app.global::<Connect>();
+                connect.set_busy(false);
+                match answer {
+                    Ok(me) => {
+                        account_changed(app, me);
+                        connect.set_totp_secret(SharedString::default());
+                        connect.set_totp_qr(Image::default());
+                        if connect.get_secure_new() {
+                            connect.set_secure_step(3);
+                        } else {
+                            connect.set_secure_open(false);
+                        }
+                        crate::notify(
+                            app,
+                            tr(spanish(), "El autenticador quedó activado.", "The authenticator is on."),
+                        );
+                    }
+                    Err(Error::SignedOut) => failed(app, &Error::SignedOut, false),
+                    Err(e) => connect.set_problem(problem_text(&e, spanish()).into()),
+                }
+            },
+        );
+    });
+
+    let weak = app.as_weak();
+    c.on_secure_done(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let connect = app.global::<Connect>();
+        connect.set_secure_open(false);
+        connect.set_secure_new(false);
+        connect.set_problem(SharedString::default());
+        connect.set_totp_secret(SharedString::default());
+        connect.set_totp_qr(Image::default());
+        show_backup_codes(&app, &[]);
+    });
+
+    let weak = app.as_weak();
+    c.on_remove_authenticator(move |password| {
+        let Some(app) = weak.upgrade() else { return };
+        let password = password.to_string();
+        app.global::<Connect>().set_busy(true);
+        ask(
+            &app,
+            move |c| c.remove_authenticator(&password),
+            |app, answer| {
+                app.global::<Connect>().set_busy(false);
+                match answer {
+                    Ok(me) => {
+                        account_changed(app, me);
+                        crate::notify(
+                            app,
+                            tr(spanish(), "Quitaste el autenticador.", "The authenticator was removed."),
+                        );
+                    }
+                    Err(e) => failed(app, &e, false),
+                }
+            },
+        );
+    });
+
+    let weak = app.as_weak();
+    c.on_new_backup_codes(move |password| {
+        let Some(app) = weak.upgrade() else { return };
+        let password = password.to_string();
+        app.global::<Connect>().set_busy(true);
+        ask(
+            &app,
+            move |c| c.new_backup_codes(&password).and_then(|codes| Ok((codes, c.me()?))),
+            |app, answer| {
+                let connect = app.global::<Connect>();
+                connect.set_busy(false);
+                match answer {
+                    Ok((codes, me)) => {
+                        account_changed(app, me);
+                        show_backup_codes(app, &codes);
+                        connect.set_secure_new(false);
+                        connect.set_secure_step(3);
+                        connect.set_secure_open(true);
+                    }
+                    Err(e) => failed(app, &e, false),
+                }
+            },
+        );
+    });
+
+    let weak = app.as_weak();
+    c.on_copied(move || {
+        if let Some(app) = weak.upgrade() {
+            crate::notify(&app, tr(spanish(), "Copiado.", "Copied."));
+        }
+    });
+}
+
+/// The account as the server says it is now.
+fn account_changed(app: &App, me: Me) {
+    keep_me(&me);
+    with(|c| c.me = Some(me));
+    show_me(app);
+}
+
+/// The key in groups of four, easier to type.
+fn grouped(secret: &str) -> String {
+    secret.as_bytes().chunks(4).map(|g| String::from_utf8_lossy(g).into_owned()).collect::<Vec<_>>().join(" ")
+}
+
+/// A QR code as an image, four pixels a module, with a quiet border.
+fn qr_image(text: &str) -> Option<Image> {
+    let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
+    let width = code.width();
+    let colors = code.to_colors();
+    const SCALE: usize = 4;
+    const BORDER: usize = 4;
+    let side = (width + 2 * BORDER) * SCALE;
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(side as u32, side as u32);
+    let pixels = buffer.make_mut_slice();
+    for (i, pixel) in pixels.iter_mut().enumerate() {
+        let (x, y) = (i % side / SCALE, i / side / SCALE);
+        let dark = x >= BORDER
+            && y >= BORDER
+            && x < width + BORDER
+            && y < width + BORDER
+            && colors[(y - BORDER) * width + (x - BORDER)] == qrcode::Color::Dark;
+        let v = if dark { 0 } else { 255 };
+        *pixel = Rgba8Pixel { r: v, g: v, b: v, a: 255 };
+    }
+    Some(Image::from_rgba8(buffer))
 }
 
 /// The account as last seen, for when the server can't be reached.
@@ -949,6 +1201,8 @@ fn forget(app: &App) {
     ask(app, move |c| *c = Client::new(&server, None), |_, ()| {});
     let connect = app.global::<Connect>();
     connect.set_signed_in(false);
+    connect.set_code_needed(false);
+    connect.set_secure_open(false);
     connect.set_edit_open(false);
     connect.set_person_open(false);
     connect.set_group_open(false);
@@ -1799,6 +2053,8 @@ fn show_me(app: &App) {
     connect.set_public(me.public);
     connect.set_ranked(me.ranked);
     connect.set_plus(colophon_connect_api::supporter(me.plus));
+    connect.set_authenticator(me.authenticator);
+    connect.set_backup_codes_left(me.backup_codes_left as i32);
     connect.set_has_avatar(avatar.is_some());
     connect.set_avatar(avatar.unwrap_or_default());
     if me.has_avatar {

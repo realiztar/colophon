@@ -1919,3 +1919,131 @@ msgstr "Los capítulos siguen uno tras otro en una sola columna larga que despla
 
 msgid "Scrolling"
 msgstr "Desplazamiento"
+
+# Protecting the Connect account: the authenticator and backup codes.
+
+msgid "1 backup code left."
+msgstr "Te queda 1 código de respaldo."
+
+msgid "{} backup codes left."
+msgstr "Te quedan {} códigos de respaldo."
+
+msgid "Add an authenticator"
+msgstr "Agregar autenticador"
+
+msgid "Add your authenticator"
+msgstr "Agregá tu autenticador"
+
+msgid "Authenticator on: signing in asks for its code, and it gets the account back if you forget your password."
+msgstr "Autenticador activado: al entrar te pide su código, y te devuelve la cuenta si olvidás la contraseña."
+
+msgid "Authenticator or backup code"
+msgstr "Código del autenticador o de respaldo"
+
+msgid "Back to signing in"
+msgstr "Volver a entrar"
+
+msgid "Change password"
+msgstr "Cambiar contraseña"
+
+msgid "Code from the app"
+msgstr "Código de la app"
+
+msgid "Connect asks for no email. An authenticator app (Aegis, 2FAS, Google Authenticator…) on your phone does two things for you:"
+msgstr "Connect no pide correo. Una app de autenticación en tu teléfono (Aegis, 2FAS, Google Authenticator…) hace dos cosas por vos:"
+
+msgid "Copy the codes"
+msgstr "Copiar los códigos"
+
+msgid "Each one works once, to get the account back or to sign in without the authenticator. Keep them off this device, in a password manager or on paper: they won't be shown again."
+msgstr "Cada uno sirve una vez, para recuperar la cuenta o entrar sin el autenticador. Guardalos fuera de este dispositivo, en un gestor de contraseñas o en papel: no se vuelven a mostrar."
+
+msgid "Forgot your password?"
+msgstr "¿Olvidaste la contraseña?"
+
+msgid "Get your account back"
+msgstr "Recuperá tu cuenta"
+
+msgid "Go without an authenticator?"
+msgstr "¿Seguir sin autenticador?"
+
+msgid "I saved them"
+msgstr "Ya los guardé"
+
+msgid "If you forget your password, its code lets you choose a new one."
+msgstr "Si olvidás la contraseña, con su código elegís una nueva."
+
+msgid "It takes a minute. Recommended."
+msgstr "Lleva un minuto. Recomendado."
+
+msgid "Make new codes"
+msgstr "Generar códigos nuevos"
+
+msgid "New backup codes"
+msgstr "Códigos de respaldo nuevos"
+
+msgid "New password"
+msgstr "Contraseña nueva"
+
+msgid "No authenticator. Without one, only your backup codes get the account back, and your password alone is enough to sign in. Adding one is recommended."
+msgstr "Sin autenticador. Así, solo tus códigos de respaldo te devuelven la cuenta, y tu contraseña sola alcanza para entrar. Te recomendamos agregar uno."
+
+msgid "Not recommended. Without an authenticator:"
+msgstr "No se recomienda. Sin autenticador:"
+
+msgid "Protect your account"
+msgstr "Protegé tu cuenta"
+
+msgid "QR code for your authenticator app"
+msgstr "Código QR para tu app de autenticación"
+
+msgid "Remove it"
+msgstr "Quitarlo"
+
+msgid "Remove the authenticator"
+msgstr "Quitar el autenticador"
+
+msgid "Scan the QR code with your authenticator app, or copy the key into it. Then write the six digits it shows."
+msgstr "Escaneá el código QR con tu app de autenticación, o copiá la clave y pegala en ella. Después escribí los seis dígitos que muestra."
+
+msgid "Security"
+msgstr "Seguridad"
+
+msgid "Signing in also asks for its code, so whoever learns your password still can't get in."
+msgstr "Al entrar también te pide su código, así que quien sepa tu contraseña igual no puede entrar."
+
+msgid "Signing in will ask only for your password, and only your backup codes will get the account back."
+msgstr "Al entrar solo se pedirá la contraseña, y solo tus códigos de respaldo te devolverán la cuenta."
+
+msgid "Skip anyway"
+msgstr "Omitir igual"
+
+msgid "Skip"
+msgstr "Omitir"
+
+msgid "Ten new codes, shown once. The ones you have now stop working."
+msgstr "Diez códigos nuevos, que se muestran una sola vez. Los que tenés ahora dejan de servir."
+
+msgid "Turn it on"
+msgstr "Activarlo"
+
+msgid "With the code from your authenticator, or one of your backup codes."
+msgstr "Con el código de tu autenticador, o uno de tus códigos de respaldo."
+
+msgid "You can add it later from Edit profile."
+msgstr "Podés agregarlo más tarde desde Editar perfil."
+
+msgid "You get your account back"
+msgstr "Recuperás tu cuenta"
+
+msgid "Your backup codes"
+msgstr "Tus códigos de respaldo"
+
+msgid "Your password alone isn't enough"
+msgstr "Tu contraseña sola no alcanza"
+
+msgid "• Anyone who learns your password can sign in as you."
+msgstr "• Cualquiera que sepa tu contraseña puede entrar como vos."
+
+msgid "• If you forget your password, only your backup codes get the account back. Lose them too, and the account is lost, with your friends, groups and synced progress."
+msgstr "• Si olvidás la contraseña, solo tus códigos de respaldo te devuelven la cuenta. Si también los perdés, la cuenta se pierde, con tus amigos, grupos y progreso sincronizado."

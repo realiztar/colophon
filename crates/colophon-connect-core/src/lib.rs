@@ -31,6 +31,10 @@ pub trait Host {
     fn now(&self) -> i64;
     /// Fills `bytes` from a secure random source.
     fn random(&self, bytes: &mut [u8]);
+    /// The server's own secret, kept outside the database: authenticator
+    /// secrets are sealed with it, so a copy of the database alone does not
+    /// give their codes. `None`: the authenticator cannot be turned on.
+    fn sealing_key(&self) -> Option<&[u8]>;
 }
 
 /// Something the server says no to, as the app reads it.
@@ -152,8 +156,10 @@ async fn route<D: Db, H: Host>(store: &Store<'_, D, H>, request: &Request<'_>, p
     // Which methods each path takes: another method there is a 405, an
     // unknown path a 404.
     let allowed: &[&str] = match path {
-        ["signup"] | ["login"] | ["logout"] | ["recommend"] | ["reports"] => &["POST"],
+        ["signup"] | ["login"] | ["logout"] | ["recover"] | ["recommend"] | ["reports"] => &["POST"],
         ["me"] => &["GET", "PATCH", "DELETE"],
+        ["me", "authenticator"] => &["POST", "DELETE"],
+        ["me", "authenticator", "confirm"] | ["me", "backup-codes"] => &["POST"],
         ["me", "avatar"] | ["favorites"] => &["PUT"],
         ["me", "export"] | ["stats"] | ["users"] | ["users", _] | ["users", _, "avatar"] | ["friends"] => {
             &["GET"]
@@ -178,6 +184,7 @@ async fn route<D: Db, H: Host>(store: &Store<'_, D, H>, request: &Request<'_>, p
     match path {
         ["signup"] => return sign_up(store, json(request)?).await,
         ["login"] => return log_in(store, json(request)?).await,
+        ["recover"] => return recover(store, json(request)?).await,
         ["logout"] => {
             if let Some(token) = bearer(request) {
                 store.end_token(token).await?;
@@ -195,6 +202,19 @@ async fn route<D: Db, H: Host>(store: &Store<'_, D, H>, request: &Request<'_>, p
         ("GET", ["me"]) => ok(store.me(user).await?),
         ("PATCH", ["me"]) => ok(store.change_me(user, &json(request)?).await?),
         ("DELETE", ["me"]) => delete_me(store, user, json(request)?).await,
+        ("POST", ["me", "authenticator"]) => ok(store.start_authenticator(user).await?),
+        ("POST", ["me", "authenticator", "confirm"]) => {
+            let code: Code = json(request)?;
+            ok(store.confirm_authenticator(user, &code.code).await?)
+        }
+        ("DELETE", ["me", "authenticator"]) => {
+            confirm_password(store, user, json(request)?).await?;
+            ok(store.remove_authenticator(user).await?)
+        }
+        ("POST", ["me", "backup-codes"]) => {
+            confirm_password(store, user, json(request)?).await?;
+            ok(BackupCodes { codes: store.new_backup_codes(user).await? })
+        }
         ("PUT", ["me", "avatar"]) => {
             let body = request.body;
             if body.len() > MAX_AVATAR || !body.starts_with(&[0xff, 0xd8]) {
@@ -258,8 +278,9 @@ async fn sign_up<D: Db, H: Host>(store: &Store<'_, D, H>, form: SignUp) -> Answe
     if form.display_name.trim().is_empty() {
         return Err(Fail::new(400, "empty_name", "The name can't be empty."));
     }
-    let user = store.create_user(&form).await?;
-    session(store, user).await
+    let (user, backup_codes) = store.create_user(&form).await?;
+    let token = store.new_token(user).await?;
+    ok(Session { token, me: store.me(user).await?, backup_codes })
 }
 
 async fn log_in<D: Db, H: Host>(store: &Store<'_, D, H>, form: LogIn) -> Answer {
@@ -271,19 +292,41 @@ async fn log_in<D: Db, H: Host>(store: &Store<'_, D, H>, form: LogIn) -> Answer 
     if !valid_username(&username) {
         return Err(Fail::new(403, "wrong_password", "That username and password don't match."));
     }
-    let user = store.log_in(&username, &form.key).await?;
+    let user = store.log_in(&username, &form.key, form.code.as_deref()).await?;
+    session(store, user).await
+}
+
+async fn recover<D: Db, H: Host>(store: &Store<'_, D, H>, form: Recover) -> Answer {
+    let username = form.username.trim().to_lowercase();
+    if !valid_key(&form.key) {
+        return Err(Fail::new(400, "key", "The password must be stretched on the device; update Colophon."));
+    }
+    if !valid_username(&username) {
+        return Err(Fail::new(403, "wrong_code", "That username and code don't match."));
+    }
+    let user = store.recover(&username, &form.code, &form.key).await?;
     session(store, user).await
 }
 
 async fn session<D: Db, H: Host>(store: &Store<'_, D, H>, user: User) -> Answer {
     let token = store.new_token(user).await?;
-    ok(Session { token, me: store.me(user).await? })
+    ok(Session { token, me: store.me(user).await?, backup_codes: Vec::new() })
 }
 
-async fn delete_me<D: Db, H: Host>(store: &Store<'_, D, H>, user: User, form: Password) -> Answer {
+/// The password again, before something that can't be undone.
+async fn confirm_password<D: Db, H: Host>(
+    store: &Store<'_, D, H>,
+    user: User,
+    form: Password,
+) -> Result<(), Fail> {
     if !valid_key(&form.key) || !store.key_matches(user, &form.key).await? {
         return Err(Fail::new(403, "wrong_password", "That password isn't right."));
     }
+    Ok(())
+}
+
+async fn delete_me<D: Db, H: Host>(store: &Store<'_, D, H>, user: User, form: Password) -> Answer {
+    confirm_password(store, user, form).await?;
     ok(store.delete_user(user).await?)
 }
 

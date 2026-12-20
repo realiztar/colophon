@@ -70,6 +70,35 @@ component StarText inherits Text {
     color: Theme.accent;
 }
 
+// One reason for something, under a small title.
+component Reason inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> text;
+    spacing: 12px;
+    Rectangle {
+        width: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.text;
+            font-size: 14px;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+    }
+}
+
 // A screen over the others: from the right on wide windows, from below on
 // phones; the rest dims behind it.
 component Sheet inherits Rectangle {
@@ -426,10 +455,16 @@ component SignForm inherits VerticalLayout {
     // reader writes one: not closed by the first letter.
     property <bool> server-typed;
     property <bool> server-open: Connect.server == "" || server-typed;
+    // A forgotten password: the account back with a code, and a new one.
+    property <bool> recovering;
+    property <bool> asks-code: recovering || (mode == 0 && Connect.code-needed);
+    changed mode => { recovering = false; }
 
     function send() {
-        if mode == 0 {
-            Connect.sign-in(user.text, secret.text);
+        if recovering {
+            Connect.recover(user.text, code.text, secret.text);
+        } else if mode == 0 {
+            Connect.sign-in(user.text, secret.text, Connect.code-needed ? code.text : "");
         } else {
             Connect.sign-up(user.text, display-name, secret.text);
         }
@@ -459,7 +494,7 @@ component SignForm inherits VerticalLayout {
             width: parent.width;
             y: mode == 0 ? 0 : -8px;
             animate y { duration: Theme.medium; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-            text: @tr("Welcome back");
+            text: recovering ? @tr("Get your account back") : @tr("Welcome back");
             font-family: Type.serif;
             font-size: 40px;
             color: Theme.text;
@@ -482,7 +517,9 @@ component SignForm inherits VerticalLayout {
         }
     }
     Text {
-        text: mode == 0 ? @tr("Your books where you left them, and your friends' too.") : @tr("Free, optional and without ads. It takes a minute.");
+        text: recovering ? @tr("With the code from your authenticator, or one of your backup codes.")
+            : mode == 0 ? @tr("Your books where you left them, and your friends' too.")
+            : @tr("Free, optional and without ads. It takes a minute.");
         font-size: 15px;
         color: Theme.text-2;
         wrap: word-wrap;
@@ -500,6 +537,8 @@ component SignForm inherits VerticalLayout {
         accepted => {
             if mode == 1 {
                 shown-name.focus-input();
+            } else if recovering {
+                code.focus-input();
             } else {
                 secret.focus-input();
             }
@@ -521,11 +560,41 @@ component SignForm inherits VerticalLayout {
             accepted => { secret.focus-input(); }
         }
     }
+    // The code goes before the new password to get the account back, after
+    // the password to sign in.
+    if recovering: Entry {
+        label: @tr("Authenticator or backup code");
+        placeholder: "123456";
+        text <=> code.text;
+        accepted => { secret.focus-input(); }
+    }
     secret := Entry {
-        label: @tr("Password");
-        placeholder: mode == 1 ? @tr("8 characters or more") : "";
+        label: recovering ? @tr("New password") : @tr("Password");
+        placeholder: mode == 1 || recovering ? @tr("8 characters or more") : "";
         password: true;
-        accepted => { send(); }
+        accepted => {
+            if asks-code && !recovering {
+                code.focus-input();
+            } else {
+                send();
+            }
+        }
+    }
+    // Kept out of sight while not asked for, so its text stays between the
+    // two places it shows.
+    Rectangle {
+        property <float> open: asks-code && !recovering ? 1 : 0;
+        animate open { duration: Theme.reduce-motion ? 0ms : 380ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        height: (code.preferred-height + 14px) * open;
+        clip: true;
+        opacity: open;
+        code := Entry {
+            y: 0;
+            height: self.preferred-height;
+            label: @tr("Authenticator or backup code");
+            placeholder: "123456";
+            accepted => { send(); }
+        }
     }
     if Connect.problem != "": Rectangle {
         height: problem-text.preferred-height + 20px;
@@ -543,10 +612,35 @@ component SignForm inherits VerticalLayout {
     }
     Rectangle { height: 4px; }
     GoButton {
-        text: Connect.busy ? @tr("One moment…") : mode == 0 ? @tr("Sign in") : @tr("Create account");
+        text: Connect.busy ? @tr("One moment…") : recovering ? @tr("Change password") : mode == 0 ? @tr("Sign in") : @tr("Create account");
         enabled: !Connect.busy && Connect.server != "";
         busy: Connect.busy;
         clicked => { send(); }
+    }
+    if mode == 0: HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: forgot-text.preferred-width + 16px;
+            height: 32px;
+            border-radius: 8px;
+            background: forgot-touch.has-hover ? Theme.accent.with-alpha(0.12) : transparent;
+            animate background { duration: Theme.short; }
+            accessible-role: button;
+            accessible-label: forgot-text.text;
+            accessible-action-default => { recovering = !recovering; }
+            forgot-text := Text {
+                text: recovering ? @tr("Back to signing in") : @tr("Forgot your password?");
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            forgot-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { recovering = !recovering; }
+            }
+        }
     }
     HorizontalLayout {
         spacing: 10px;
@@ -2269,8 +2363,25 @@ export component ConnectScreen inherits Rectangle {
     in property <length> inset-bottom;
     property <length> pad: compact ? 16px : 32px;
 
+    // Closing the sheet that protects the account: right after making it,
+    // leaving the authenticator out is asked about, and the codes still
+    // come; otherwise it is done.
+    function close-secure() {
+        if Connect.secure-new && Connect.secure-step < 2 {
+            Connect.secure-step = 2;
+        } else if Connect.secure-new && Connect.secure-step == 2 {
+            Connect.secure-step = 3;
+        } else {
+            Connect.secure-done();
+        }
+    }
+
     // Back closes what is open.
     public function back() -> bool {
+        if Connect.secure-open {
+            close-secure();
+            return true;
+        }
         if Connect.recommend-open {
             Connect.recommend-open = false;
             return true;
@@ -2574,6 +2685,9 @@ export component ConnectScreen inherits Rectangle {
         inset-bottom: root.inset-bottom;
         close => { Connect.edit-open = false; }
         property <bool> deleting;
+        // 1 taking the authenticator away, 2 new backup codes: both ask for
+        // the password.
+        property <int> securing;
         // The saved name and words, again in the fields when they change
         // on the server.
         property <string> me-name: Connect.name;
@@ -2585,6 +2699,7 @@ export component ConnectScreen inherits Rectangle {
                 name-entry.text = Connect.name;
                 bio-entry.text = Connect.bio;
                 deleting = false;
+                securing = 0;
             }
         }
         Text {
@@ -2736,6 +2851,77 @@ export component ConnectScreen inherits Rectangle {
             index: i;
             count: Connect.favorites.length;
             ranked: Connect.ranked;
+        }
+        Heading {
+            text: @tr("Security");
+        }
+        Text {
+            text: Connect.authenticator ? @tr("Authenticator on: signing in asks for its code, and it gets the account back if you forget your password.")
+                : @tr("No authenticator. Without one, only your backup codes get the account back, and your password alone is enough to sign in. Adding one is recommended.");
+            font-size: 13px;
+            color: Connect.authenticator ? Theme.text-2 : (Theme.dark ? #ff8589 : #c4262b);
+            wrap: word-wrap;
+        }
+        Text {
+            text: Connect.backup-codes-left == 1 ? @tr("1 backup code left.") : @tr("{} backup codes left.", Connect.backup-codes-left);
+            font-size: 13px;
+            color: Connect.backup-codes-left <= 2 ? (Theme.dark ? #ff8589 : #c4262b) : Theme.text-2;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            if !Connect.authenticator: Pill {
+                text: @tr("Add an authenticator");
+                filled: true;
+                enabled: !Connect.busy;
+                clicked => { Connect.start-authenticator(); }
+            }
+            if Connect.authenticator: Pill {
+                text: @tr("Remove the authenticator");
+                clicked => { securing = securing == 1 ? 0 : 1; }
+            }
+            Pill {
+                text: @tr("New backup codes");
+                clicked => { securing = securing == 2 ? 0 : 2; }
+            }
+        }
+        if securing > 0: Rectangle {
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            height: securing-box.preferred-height;
+            securing-box := VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: securing == 1 ? @tr("Signing in will ask only for your password, and only your backup codes will get the account back.")
+                        : @tr("Ten new codes, shown once. The ones you have now stop working.");
+                    font-size: 13px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+                securing-password := Entry {
+                    label: @tr("Your password, to confirm");
+                    password: true;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Pill {
+                        text: securing == 1 ? @tr("Remove it") : @tr("Make new codes");
+                        filled: true;
+                        enabled: securing-password.text != "" && !Connect.busy;
+                        clicked => {
+                            if securing == 1 {
+                                Connect.remove-authenticator(securing-password.text);
+                            } else {
+                                Connect.new-backup-codes(securing-password.text);
+                            }
+                            securing = 0;
+                        }
+                    }
+                }
+            }
         }
         Heading {
             text: @tr("Account");
@@ -3122,6 +3308,275 @@ export component ConnectScreen inherits Rectangle {
                 container: Theme.accent;
                 content: Theme.on-accent;
                 clicked => { Connect.create-group(group-name.text, chosen); }
+            }
+        }
+    }
+
+    // Copying goes through a text field: Slint's clipboard, on every system.
+    secure-clip := TextInput {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        read-only: true;
+    }
+
+    // Protecting the account: an authenticator, recommended, and backup
+    // codes. Right after making the account, and from its settings.
+    Sheet {
+        open: Connect.secure-open;
+        compact: root.compact;
+        inset-bottom: root.inset-bottom;
+        close => { root.close-secure(); }
+        property <int> step: Connect.secure-step;
+
+        Text {
+            text: step == 0 ? @tr("Protect your account")
+                : step == 1 ? @tr("Add your authenticator")
+                : step == 2 ? @tr("Go without an authenticator?")
+                : @tr("Your backup codes");
+            font-family: Type.serif;
+            font-size: 32px;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+
+        // The offer, and why.
+        if step == 0: VerticalLayout {
+            spacing: 14px;
+            Text {
+                text: @tr("Connect asks for no email. An authenticator app (Aegis, 2FAS, Google Authenticator…) on your phone does two things for you:");
+                font-size: 15px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            Reason {
+                title: @tr("You get your account back");
+                text: @tr("If you forget your password, its code lets you choose a new one.");
+            }
+            Reason {
+                title: @tr("Your password alone isn't enough");
+                text: @tr("Signing in also asks for its code, so whoever learns your password still can't get in.");
+            }
+            Text {
+                text: @tr("It takes a minute. Recommended.");
+                font-size: 13px;
+                color: Theme.text-3;
+                wrap: word-wrap;
+            }
+            GoButton {
+                text: Connect.busy ? @tr("One moment…") : @tr("Add an authenticator");
+                enabled: !Connect.busy;
+                busy: Connect.busy;
+                clicked => { Connect.start-authenticator(); }
+            }
+            HorizontalLayout {
+                alignment: center;
+                Pill {
+                    text: @tr("Skip");
+                    clicked => { Connect.secure-step = 2; }
+                }
+            }
+        }
+
+        // Adding it: the QR code, the key to type, and a code to confirm.
+        if step == 1: VerticalLayout {
+            spacing: 14px;
+            Text {
+                text: @tr("Scan the QR code with your authenticator app, or copy the key into it. Then write the six digits it shows.");
+                font-size: 15px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 212px;
+                    height: 212px;
+                    border-radius: 16px;
+                    background: #ffffff;
+                    Image {
+                        width: 188px;
+                        height: 188px;
+                        source: Connect.totp-qr;
+                        image-rendering: pixelated;
+                        accessible-role: image;
+                        accessible-label: @tr("QR code for your authenticator app");
+                    }
+                }
+            }
+            Rectangle {
+                height: key-row.preferred-height + 20px;
+                border-radius: 12px;
+                background: Theme.card;
+                border-width: 1px;
+                border-color: Theme.hairline;
+                key-row := HorizontalLayout {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: @tr("Key");
+                            font-size: 12px;
+                            color: Theme.text-3;
+                        }
+                        Text {
+                            text: Connect.totp-secret;
+                            font-size: 15px;
+                            font-weight: 600;
+                            letter-spacing: 1px;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Pill {
+                            text: @tr("Copy");
+                            clicked => {
+                                secure-clip.text = Connect.totp-secret;
+                                secure-clip.select-all();
+                                secure-clip.copy();
+                                secure-clip.clear-selection();
+                                Connect.copied();
+                            }
+                        }
+                    }
+                }
+            }
+            code-entry := Entry {
+                label: @tr("Code from the app");
+                placeholder: "123456";
+                accepted => { Connect.confirm-authenticator(self.text); }
+            }
+            if Connect.problem != "": Text {
+                text: Connect.problem;
+                font-size: 13px;
+                color: Theme.dark ? #ff8589 : #c4262b;
+                wrap: word-wrap;
+            }
+            GoButton {
+                text: Connect.busy ? @tr("One moment…") : @tr("Turn it on");
+                enabled: !Connect.busy && code-entry.text != "";
+                busy: Connect.busy;
+                clicked => { Connect.confirm-authenticator(code-entry.text); }
+            }
+            if Connect.secure-new: HorizontalLayout {
+                alignment: center;
+                Pill {
+                    text: @tr("Skip");
+                    clicked => { Connect.secure-step = 2; }
+                }
+            }
+        }
+
+        // Sure to go without?
+        if step == 2: VerticalLayout {
+            spacing: 14px;
+            Rectangle {
+                height: warning.preferred-height;
+                border-radius: 16px;
+                background: #e5484d1f;
+                border-width: 1px;
+                border-color: #e5484d80;
+                warning := VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    Text {
+                        text: @tr("Not recommended. Without an authenticator:");
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.dark ? #ff8589 : #c4262b;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("• If you forget your password, only your backup codes get the account back. Lose them too, and the account is lost, with your friends, groups and synced progress.");
+                        font-size: 14px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("• Anyone who learns your password can sign in as you.");
+                        font-size: 14px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Text {
+                text: @tr("You can add it later from Edit profile.");
+                font-size: 13px;
+                color: Theme.text-3;
+                wrap: word-wrap;
+            }
+            GoButton {
+                text: @tr("Add an authenticator");
+                enabled: !Connect.busy;
+                clicked => { Connect.start-authenticator(); }
+            }
+            HorizontalLayout {
+                alignment: center;
+                Pill {
+                    text: @tr("Skip anyway");
+                    content: #e5484d;
+                    clicked => { Connect.secure-step = 3; }
+                }
+            }
+        }
+
+        // The backup codes, shown once.
+        if step == 3: VerticalLayout {
+            spacing: 14px;
+            Text {
+                text: @tr("Each one works once, to get the account back or to sign in without the authenticator. Keep them off this device, in a password manager or on paper: they won't be shown again.");
+                font-size: 15px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                border-radius: 14px;
+                background: Theme.card;
+                border-width: 1px;
+                border-color: Theme.hairline;
+                GridLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    spacing-vertical: 8px;
+                    spacing-horizontal: 18px;
+                    for c[i] in Connect.backup-codes: Text {
+                        row: i / 2;
+                        col: mod(i, 2);
+                        text: c;
+                        font-size: 16px;
+                        font-weight: 600;
+                        letter-spacing: 1px;
+                        color: Theme.text;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Pill {
+                    text: @tr("Copy the codes");
+                    clicked => {
+                        secure-clip.text = Connect.backup-codes-text;
+                        secure-clip.select-all();
+                        secure-clip.copy();
+                        secure-clip.clear-selection();
+                        Connect.copied();
+                    }
+                }
+            }
+            GoButton {
+                text: @tr("I saved them");
+                clicked => { Connect.secure-done(); }
             }
         }
     }
