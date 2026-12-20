@@ -13,5 +13,5 @@ database_name = "colophon-connect"
 # The id `npx wrangler d1 create colophon-connect` prints. Local
 # development (`wrangler dev --local`) works with this placeholder; a
 # deploy needs the real one.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "01c668cb-62c7-4099-8a16-250e408460e0"
 migrations_dir = "migrations"
