@@ -11,6 +11,9 @@ use worker::{Context, D1Database, D1PreparedStatement, D1Result, Date, Env, Requ
 
 /// The D1 binding's name in wrangler.toml.
 const BINDING: &str = "DB";
+/// The secret that seals authenticator secrets: 64 hex digits, set with
+/// `wrangler secret put CONNECT_KEY` (see README.md).
+const KEY: &str = "CONNECT_KEY";
 
 #[event(start)]
 fn start() {
@@ -44,7 +47,8 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<Resp
         content_type: content_type.as_deref(),
         body: &body,
     };
-    let reply = handle(&db, &Runtime, &request).await;
+    let key = env.secret(KEY).ok().map(|k| k.to_string()).and_then(|k| key_bytes(&k));
+    let reply = handle(&db, &Runtime(key), &request).await;
     let response = Response::from_bytes(reply.body)?.with_status(reply.status);
     response.headers().set("Content-Type", reply.content_type)?;
     if let Some(cache) = reply.cache {
@@ -53,8 +57,17 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<Resp
     Ok(response)
 }
 
-/// The Workers runtime's clock and random numbers.
-struct Runtime;
+/// The key from its 64 hex digits.
+fn key_bytes(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim();
+    if text.len() != 64 {
+        return None;
+    }
+    (0..32).map(|i| u8::from_str_radix(text.get(2 * i..2 * i + 2)?, 16).ok()).collect()
+}
+
+/// The Workers runtime's clock and random numbers, and the sealing key.
+struct Runtime(Option<Vec<u8>>);
 
 impl Host for Runtime {
     fn now(&self) -> i64 {
@@ -65,6 +78,10 @@ impl Host for Runtime {
         // crypto.getRandomValues does not fail for sizes this small; if it
         // ever did, ending the request beats handing out a guessable token.
         getrandom::getrandom(bytes).expect("crypto.getRandomValues");
+    }
+
+    fn sealing_key(&self) -> Option<&[u8]> {
+        self.0.as_deref()
     }
 }
 

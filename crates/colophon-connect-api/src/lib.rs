@@ -14,6 +14,8 @@ pub mod client;
 #[cfg(feature = "client")]
 pub use client::stretch;
 
+pub mod totp;
+
 /// The version of the API, in every path: `/v1/...`.
 pub const VERSION: &str = "v1";
 
@@ -97,6 +99,10 @@ pub struct LogIn {
     pub username: String,
     /// The password stretched on the device.
     pub key: String,
+    /// With the authenticator on: its six digits, or a backup code. Without
+    /// it the server answers 403 `code_needed` once the password is right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 /// A new session: the token goes in `Authorization: Bearer …`.
@@ -104,6 +110,57 @@ pub struct LogIn {
 pub struct Session {
     pub token: String,
     pub me: Me,
+    /// Only when the account is new: its backup codes, shown once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backup_codes: Vec<String>,
+}
+
+// Getting the account back, and the authenticator.
+//
+// Connect asks for no email. A reader who forgets the password gets the
+// account back with the authenticator's code or one of the backup codes
+// they were given when they made it, each good once. With the
+// authenticator on, signing in asks for its code too.
+
+/// A new password, by proving the account is the reader's.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Recover {
+    pub username: String,
+    /// The authenticator's six digits, or a backup code.
+    pub code: String,
+    /// The new password, stretched on the device.
+    pub key: String,
+}
+
+/// To add to an authenticator app: the secret, and the link (or QR code)
+/// with it. It is on only once a code from it is confirmed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthenticatorSetup {
+    /// Base32, to type into the app by hand.
+    pub secret: String,
+    /// `otpauth://…`: opens the app, or goes in the QR code.
+    pub uri: String,
+}
+
+/// A code from the authenticator, to confirm it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Code {
+    pub code: String,
+}
+
+/// New backup codes; the old ones stop working.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupCodes {
+    pub codes: Vec<String>,
+}
+
+/// Backup codes an account gets each time.
+pub const BACKUP_CODES: usize = 10;
+
+/// What a code the reader typed is: the authenticator's six digits, or a
+/// backup code (ten letters and digits, dashes and spaces aside).
+pub fn normalize_code(code: &str) -> String {
+    code.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 /// The signed-in reader's own account.
@@ -120,6 +177,12 @@ pub struct Me {
     /// Supporter of Colophon (Connect+).
     #[serde(default)]
     pub plus: bool,
+    /// Signing in asks for the authenticator's code.
+    #[serde(default)]
+    pub authenticator: bool,
+    /// Backup codes not used yet.
+    #[serde(default)]
+    pub backup_codes_left: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

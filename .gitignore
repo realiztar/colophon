@@ -13,3 +13,6 @@
 *.keystore
 # Worktrees of parallel agents
 /.claude/worktrees/
+# The axum server's database and the key that seals authenticators
+connect.sqlite
+connect.key

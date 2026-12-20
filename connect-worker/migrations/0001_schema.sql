@@ -15,7 +15,19 @@ CREATE TABLE IF NOT EXISTS users (
     public INTEGER NOT NULL DEFAULT 0,
     ranked INTEGER NOT NULL DEFAULT 0,
     plus INTEGER NOT NULL DEFAULT 0,
+    -- The authenticator's secret, sealed with the server's key (see
+    -- store.rs): `totp` once confirmed, `totp_pending` while being added.
+    totp TEXT,
+    totp_pending TEXT,
+    -- The last time step whose code was used: each code works once.
+    totp_step INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL
+);
+-- Backup codes not used yet, as SHA-256 of the user and the code.
+CREATE TABLE IF NOT EXISTS backup_codes (
+    user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    PRIMARY KEY (user, hash)
 );
 CREATE TABLE IF NOT EXISTS tokens (
     hash TEXT PRIMARY KEY,

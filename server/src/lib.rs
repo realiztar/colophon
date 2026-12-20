@@ -25,24 +25,57 @@ use store::Store;
 #[derive(Debug, Clone)]
 pub struct Server {
     store: Arc<Mutex<Store>>,
+    key: Arc<[u8; 32]>,
 }
 
 impl Server {
+    /// A server with a sealing key of its own, new each time: for tests and
+    /// for trying it, as authenticators added stop working at the next start.
     pub fn new(store: Store) -> Self {
-        Self { store: Arc::new(Mutex::new(store)) }
+        let mut key = [0u8; 32];
+        rand::rng().fill_bytes(&mut key);
+        Self::with_key(store, key)
+    }
+
+    /// A server whose authenticator secrets are sealed with `key`: keep it
+    /// apart from the database, and the same from one start to the next.
+    pub fn with_key(store: Store, key: [u8; 32]) -> Self {
+        Self { store: Arc::new(Mutex::new(store)), key: Arc::new(key) }
     }
 }
 
-/// The clock and random numbers of this computer.
-struct System;
+/// The clock and random numbers of this computer, and the server's key.
+struct System<'a>(&'a [u8; 32]);
 
-impl Host for System {
+impl Host for System<'_> {
     fn now(&self) -> i64 {
         SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
     }
 
     fn random(&self, bytes: &mut [u8]) {
         rand::rng().fill_bytes(bytes);
+    }
+
+    fn sealing_key(&self) -> Option<&[u8]> {
+        Some(self.0)
+    }
+}
+
+/// The key in `path`, made there the first time, readable only by its owner.
+pub fn load_key(path: &std::path::Path) -> std::io::Result<[u8; 32]> {
+    match std::fs::read(path) {
+        Ok(bytes) => bytes.try_into().map_err(|_| std::io::Error::other("the key file must hold 32 bytes")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut key = [0u8; 32];
+            rand::rng().fill_bytes(&mut key);
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            std::io::Write::write_all(&mut options.open(path)?, &key)?;
+            Ok(key)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -81,7 +114,7 @@ async fn answer(
             body: &body,
         };
         let store = server.store.lock().ok()?;
-        Some(pollster::block_on(handle(&*store, &System, &request)))
+        Some(pollster::block_on(handle(&*store, &System(&server.key), &request)))
     })
     .await;
     match reply {

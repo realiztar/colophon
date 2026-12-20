@@ -217,8 +217,8 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
     // Accounts.
 
     /// A new account with the stretched password `key`, kept as a salted
-    /// SHA-256 of it.
-    pub async fn create_user(&self, form: &SignUp) -> Result<User, Fail> {
+    /// SHA-256 of it, and its first backup codes.
+    pub async fn create_user(&self, form: &SignUp) -> Result<(User, Vec<String>), Fail> {
         if self.exists("SELECT 1 FROM users WHERE username = ?1", params![&form.username]).await? {
             return Err(Fail::new(409, "taken", "That username is taken."));
         }
@@ -230,7 +230,9 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
                 params![&form.username, trimmed(&form.display_name, 60), salt, secret, self.now()],
             )
             .await?;
-        Ok(User(id))
+        let user = User(id);
+        let codes = self.new_backup_codes(user).await?;
+        Ok((user, codes))
     }
 
     /// Whether `key` is the reader's, compared in constant time.
@@ -244,30 +246,45 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
         Ok(kept.is_some_and(|k| same(&secret_of(&k.salt, key), &k.secret)))
     }
 
-    /// Signs in by username and key, slowing down guessing: after too many
-    /// wrong tries a name is refused for a while, whoever asks.
-    pub async fn log_in(&self, username: &str, key: &str) -> Result<User, Fail> {
+    /// Refuses a username tried too many times lately, whoever asks.
+    async fn not_too_many(&self, username: &str) -> Result<(), Fail> {
         #[derive(Deserialize)]
         struct Failures {
             count: u32,
             since: i64,
         }
-        #[derive(Deserialize)]
-        struct Kept {
-            id: i64,
-            salt: String,
-            secret: String,
-        }
-        let now = self.now();
         let failures = self
             .one::<Failures>("SELECT count, since FROM failures WHERE username = ?1", params![username])
             .await?;
-        if failures.is_some_and(|f| f.count >= MOST_FAILURES && now - f.since < FAILURE_WINDOW) {
+        if failures.is_some_and(|f| f.count >= MOST_FAILURES && self.now() - f.since < FAILURE_WINDOW) {
             return Err(Fail::new(429, "too_many", "Too many tries. Wait a few minutes."));
         }
-        let kept = self
-            .one::<Kept>("SELECT id, salt, secret FROM users WHERE username = ?1", params![username])
-            .await?;
+        Ok(())
+    }
+
+    /// Counts a wrong password or code against the username.
+    async fn count_failure(&self, username: &str) -> Result<(), Fail> {
+        let now = self.now();
+        self.batch(&[
+            Statement::new(
+                "INSERT INTO failures (username, count, since) VALUES (?1, 1, ?2)
+                 ON CONFLICT(username) DO UPDATE SET
+                     count = CASE WHEN ?2 - since >= ?3 THEN 1 ELSE count + 1 END,
+                     since = CASE WHEN ?2 - since >= ?3 THEN ?2 ELSE since END",
+                params![username, now, FAILURE_WINDOW],
+            ),
+            // Old tries are forgotten, so the table stays small.
+            Statement::new("DELETE FROM failures WHERE since < ?1", params![now - FAILURE_WINDOW]),
+        ])
+        .await
+    }
+
+    /// Signs in by username and key, slowing down guessing: after too many
+    /// wrong tries a name is refused for a while, whoever asks. With the
+    /// authenticator on, `code` must be its code or a backup code.
+    pub async fn log_in(&self, username: &str, key: &str, code: Option<&str>) -> Result<User, Fail> {
+        self.not_too_many(username).await?;
+        let kept = self.account(username).await?;
         // Without the account, hash all the same, so both take as long.
         let matched = match &kept {
             Some(k) => same(&secret_of(&k.salt, key), &k.secret),
@@ -276,28 +293,208 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
                 false
             }
         };
-        match kept.filter(|_| matched) {
-            Some(k) => {
-                self.run("DELETE FROM failures WHERE username = ?1", params![username]).await?;
-                Ok(User(k.id))
-            }
-            None => {
-                self.batch(&[
-                    Statement::new(
-                        "INSERT INTO failures (username, count, since) VALUES (?1, 1, ?2)
-                         ON CONFLICT(username) DO UPDATE SET
-                             count = CASE WHEN ?2 - since >= ?3 THEN 1 ELSE count + 1 END,
-                             since = CASE WHEN ?2 - since >= ?3 THEN ?2 ELSE since END",
-                        params![username, now, FAILURE_WINDOW],
-                    ),
-                    // Old tries are forgotten, so the table stays small.
-                    Statement::new("DELETE FROM failures WHERE since < ?1", params![now - FAILURE_WINDOW]),
-                ])
-                .await?;
-                // A 401 here would read as "signed out": this is a wrong password.
-                Err(Fail::new(403, "wrong_password", "That username and password don't match."))
+        let Some(k) = kept.filter(|_| matched) else {
+            self.count_failure(username).await?;
+            // A 401 here would read as "signed out": this is a wrong password.
+            return Err(Fail::new(403, "wrong_password", "That username and password don't match."));
+        };
+        if k.totp.is_some() {
+            // Only now, with the right password, is it told that a code is
+            // needed: the authenticator is nobody else's business.
+            let Some(code) = code else {
+                return Err(Fail::new(403, "code_needed", "Write the code from your authenticator."));
+            };
+            if !self.code_matches(&k, code).await? {
+                self.count_failure(username).await?;
+                return Err(Fail::new(403, "wrong_code", "That code isn't right."));
             }
         }
+        self.run("DELETE FROM failures WHERE username = ?1", params![username]).await?;
+        Ok(User(k.id))
+    }
+
+    /// A new password for an account, by its authenticator's code or one of
+    /// its backup codes. Every session of the account ends.
+    pub async fn recover(&self, username: &str, code: &str, key: &str) -> Result<User, Fail> {
+        self.not_too_many(username).await?;
+        let wrong = || Fail::new(403, "wrong_code", "That username and code don't match.");
+        let kept = self.account(username).await?;
+        let matched = match &kept {
+            Some(k) => self.code_matches(k, code).await?,
+            None => false,
+        };
+        let Some(k) = kept.filter(|_| matched) else {
+            self.count_failure(username).await?;
+            return Err(wrong());
+        };
+        let salt = self.random_hex(16);
+        self.batch(&[
+            Statement::new(
+                "UPDATE users SET salt = ?1, secret = ?2 WHERE id = ?3",
+                params![salt.as_str(), secret_of(&salt, key), k.id],
+            ),
+            Statement::new("DELETE FROM tokens WHERE user = ?1", params![k.id]),
+            Statement::new("DELETE FROM failures WHERE username = ?1", params![username]),
+        ])
+        .await?;
+        Ok(User(k.id))
+    }
+
+    async fn account(&self, username: &str) -> Result<Option<Account>, Fail> {
+        self.one::<Account>(
+            "SELECT id, salt, secret, totp, totp_step FROM users WHERE username = ?1",
+            params![username],
+        )
+        .await
+    }
+
+    /// Whether `code` is the account's: the authenticator's code now (or 30
+    /// seconds either side, for clocks a little off), not used before, or a
+    /// backup code, which goes once used.
+    async fn code_matches(&self, account: &Account, code: &str) -> Result<bool, Fail> {
+        let code = normalize_code(code);
+        if code.len() == totp::DIGITS && code.bytes().all(|b| b.is_ascii_digit()) {
+            let Some(secret) = account.totp.as_deref().and_then(|t| self.unseal(account.id, t)) else {
+                return Ok(false);
+            };
+            let now = totp::step_of(self.now());
+            let step = (now - 1..=now + 1)
+                .filter(|&step| step > account.totp_step)
+                .find(|&step| same(&totp::code_at(&secret, step), &code));
+            let Some(step) = step else { return Ok(false) };
+            // Only if no other request used it first.
+            let changes = self
+                .db
+                .run(
+                    "UPDATE users SET totp_step = ?1 WHERE id = ?2 AND totp_step < ?1",
+                    &[Value::from(step), Value::from(account.id)],
+                )
+                .await?;
+            return Ok(changes.rows == 1);
+        }
+        if code.len() == BACKUP_CODE_LEN {
+            let changes = self
+                .db
+                .run(
+                    "DELETE FROM backup_codes WHERE user = ?1 AND hash = ?2",
+                    &[Value::from(account.id), Value::from(backup_hash(account.id, &code))],
+                )
+                .await?;
+            return Ok(changes.rows == 1);
+        }
+        Ok(false)
+    }
+
+    /// New backup codes for the reader, in place of any left.
+    pub async fn new_backup_codes(&self, user: User) -> Result<Vec<String>, Fail> {
+        let codes: Vec<String> = (0..BACKUP_CODES).map(|_| self.backup_code()).collect();
+        let mut writes = vec![Statement::new("DELETE FROM backup_codes WHERE user = ?1", params![user.0])];
+        let hashes: Vec<serde_json::Value> = codes
+            .iter()
+            .map(|c| serde_json::Value::String(backup_hash(user.0, &normalize_code(c))))
+            .collect();
+        writes.push(Statement::new(
+            "INSERT OR IGNORE INTO backup_codes (user, hash) SELECT ?1, j.value FROM json_each(?2) AS j",
+            params![user.0, array(hashes)],
+        ));
+        self.batch(&writes).await?;
+        Ok(codes)
+    }
+
+    /// Ten letters and digits that can't be mistaken for each other, about
+    /// 49 bits, shown as two groups of five.
+    fn backup_code(&self) -> String {
+        const LETTERS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+        let mut code = String::new();
+        while code.len() < BACKUP_CODE_LEN + 1 {
+            let mut byte = [0u8];
+            self.host.random(&mut byte);
+            // Only bytes that fall evenly on the letters.
+            if usize::from(byte[0]) < 256 - 256 % LETTERS.len() {
+                if code.len() == 5 {
+                    code.push('-');
+                }
+                code.push(LETTERS[usize::from(byte[0]) % LETTERS.len()] as char);
+            }
+        }
+        code
+    }
+
+    /// Starts adding an authenticator: a new secret, kept aside until a
+    /// code from it is confirmed.
+    pub async fn start_authenticator(&self, user: User) -> Result<AuthenticatorSetup, Fail> {
+        #[derive(Deserialize)]
+        struct Name {
+            username: String,
+        }
+        let mut secret = [0u8; totp::SECRET_LEN];
+        self.host.random(&mut secret);
+        let sealed = self.seal(user.0, &secret).ok_or_else(no_sealing_key)?;
+        let name = self
+            .one::<Name>("SELECT username FROM users WHERE id = ?1", params![user.0])
+            .await?
+            .ok_or_else(server_error)?;
+        self.run("UPDATE users SET totp_pending = ?1 WHERE id = ?2", params![sealed, user.0]).await?;
+        let secret = totp::to_base32(&secret);
+        Ok(AuthenticatorSetup { uri: totp::uri(&name.username, &secret), secret })
+    }
+
+    /// Turns the authenticator on once its code is right.
+    pub async fn confirm_authenticator(&self, user: User, code: &str) -> Result<Me, Fail> {
+        #[derive(Deserialize)]
+        struct Pending {
+            totp_pending: Option<String>,
+        }
+        let pending = self
+            .one::<Pending>("SELECT totp_pending FROM users WHERE id = ?1", params![user.0])
+            .await?
+            .and_then(|p| p.totp_pending)
+            .ok_or_else(|| Fail::new(409, "no_setup", "Start adding the authenticator again."))?;
+        let secret = self.unseal(user.0, &pending).ok_or_else(no_sealing_key)?;
+        let code = normalize_code(code);
+        let now = totp::step_of(self.now());
+        let step = (now - 1..=now + 1).find(|&step| same(&totp::code_at(&secret, step), &code));
+        let Some(step) = step else {
+            return Err(Fail::new(403, "wrong_code", "That code isn't right."));
+        };
+        self.run(
+            "UPDATE users SET totp = totp_pending, totp_pending = NULL, totp_step = ?1 WHERE id = ?2",
+            params![step, user.0],
+        )
+        .await?;
+        self.me(user).await
+    }
+
+    pub async fn remove_authenticator(&self, user: User) -> Result<Me, Fail> {
+        self.run(
+            "UPDATE users SET totp = NULL, totp_pending = NULL, totp_step = 0 WHERE id = ?1",
+            params![user.0],
+        )
+        .await?;
+        self.me(user).await
+    }
+
+    /// An authenticator secret sealed for one reader: a random nonce, then
+    /// the secret masked with SHA-256 of the server's key, the reader and
+    /// the nonce. Without the key it is noise.
+    fn seal(&self, user: i64, secret: &[u8; totp::SECRET_LEN]) -> Option<String> {
+        let key = self.host.sealing_key()?;
+        let mut nonce = [0u8; 16];
+        self.host.random(&mut nonce);
+        let mask = sealing_mask(key, user, &nonce);
+        let masked: Vec<u8> = secret.iter().zip(mask).map(|(s, m)| s ^ m).collect();
+        Some(format!("{}{}", hex(&nonce), hex(&masked)))
+    }
+
+    fn unseal(&self, user: i64, sealed: &str) -> Option<Vec<u8>> {
+        let key = self.host.sealing_key()?;
+        let bytes = unhex(sealed);
+        if bytes.len() != 16 + totp::SECRET_LEN {
+            return None;
+        }
+        let (nonce, masked) = bytes.split_at(16);
+        let mask = sealing_mask(key, user, nonce);
+        Some(masked.iter().zip(mask).map(|(s, m)| s ^ m).collect())
     }
 
     /// A new session token for the reader; only its hash is kept.
@@ -335,10 +532,17 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
             public: bool,
             #[serde(deserialize_with = "flag")]
             ranked: bool,
+            #[serde(deserialize_with = "flag")]
+            authenticator: bool,
+            backup_codes_left: u32,
         }
         let row = self
             .one::<MeRow>(
-                &format!("SELECT {PERSON}, u.bio, u.public, u.ranked FROM users u WHERE u.id = ?1"),
+                &format!(
+                    "SELECT {PERSON}, u.bio, u.public, u.ranked, u.totp IS NOT NULL AS authenticator,
+                        (SELECT COUNT(*) FROM backup_codes c WHERE c.user = u.id) AS backup_codes_left
+                     FROM users u WHERE u.id = ?1"
+                ),
                 params![user.0],
             )
             .await?
@@ -351,6 +555,8 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
             public: row.public,
             ranked: row.ranked,
             plus: supporter(row.person.plus),
+            authenticator: row.authenticator,
+            backup_codes_left: row.backup_codes_left,
         })
     }
 
@@ -1372,6 +1578,34 @@ fn part(me: User, other: User) -> [Statement; 2] {
             params![me.0, other.0],
         ),
     ]
+}
+
+/// An account, as signing in and getting it back need it.
+#[derive(Deserialize)]
+struct Account {
+    id: i64,
+    salt: String,
+    secret: String,
+    totp: Option<String>,
+    totp_step: i64,
+}
+
+/// Letters and digits in a backup code, without its dash.
+const BACKUP_CODE_LEN: usize = 10;
+
+/// What the server keeps of a backup code: SHA-256 of the reader and the
+/// code, which has enough chance in it to need no salt.
+fn backup_hash(user: i64, code: &str) -> String {
+    hex(&sha256(&[b"colophon-connect/backup/", &user.to_le_bytes(), code.as_bytes()]))
+}
+
+fn sealing_mask(key: &[u8], user: i64, nonce: &[u8]) -> [u8; 32] {
+    sha256(&[b"colophon-connect/totp/", key, &user.to_le_bytes(), nonce])
+}
+
+fn no_sealing_key() -> Fail {
+    log::error!("no sealing key: the authenticator can't be turned on");
+    Fail::new(503, "no_authenticator", "This server can't use authenticators yet.")
 }
 
 fn hash_token(token: &str) -> String {
