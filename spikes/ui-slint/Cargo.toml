@@ -36,6 +36,8 @@ log.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Colophon Connect, the optional account: what the app says to the server.
 colophon-connect-api = { path = "../../crates/colophon-connect-api", features = ["client"] }
+# The QR code an authenticator app reads, drawn here as pixels.
+qrcode = { version = "0.14", default-features = false }
 serde_json = "1"
 # The library's collections, tags and edits, in shelves.json.
 serde = { version = "1", features = ["derive"] }

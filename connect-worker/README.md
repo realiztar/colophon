@@ -26,6 +26,12 @@ Why Cloudflare, and what it costs: [docs/connect-infrastructure.md](../docs/conn
   `/v1/users/{name}/avatar` and never sees where a picture is stored.
 - **Read Together is not live yet**: reading groups work as on the axum
   server, by asking. Live updates would need a Durable Object per group.
+- **The key that seals authenticators is a Worker secret**, `CONNECT_KEY`
+  (64 hex digits), where the axum server keeps a file. Connect asks for no
+  email: a forgotten password comes back with the authenticator's code or
+  a backup code. The authenticator's secrets are kept sealed with this key,
+  so a copy of the database alone does not give their codes. Without it,
+  the authenticator can't be turned on.
 
 ## This directory
 
@@ -62,9 +68,13 @@ database locally.
 ```bash
 cd connect-worker
 npm install
+echo "CONNECT_KEY=$(openssl rand -hex 32)" > .dev.vars
 npx wrangler d1 migrations apply colophon-connect --local
 npx wrangler dev --local
 ```
+
+`.dev.vars` holds the local key that seals authenticators; it stays out
+of git.
 
 It answers on `http://localhost:8787` (`--port` picks another). The local
 database is kept in `.wrangler/state`; delete that directory to start
@@ -101,8 +111,14 @@ npx wrangler d1 create colophon-connect
 
 ```bash
 npx wrangler d1 migrations apply colophon-connect --remote
+openssl rand -hex 32 | npx wrangler secret put CONNECT_KEY
 npx wrangler deploy
 ```
+
+The second line makes the key that seals authenticators and hands it to
+Cloudflare without showing it. Cloudflare never shows it again either:
+set it once, and don't set it again, or every authenticator stops working
+and readers have to add theirs again (backup codes still work).
 
 The Worker answers at `https://colophon-connect.<your-subdomain>.workers.dev`,
 where `<your-subdomain>` is the account's workers.dev name, shown by

@@ -55,6 +55,13 @@ Durable Objects:
   payment card on the Cloudflare account. Moving them later does not
   change the app.
 - Read Together is still not live: no Durable Objects yet.
+- Accounts stay a username and a password, with no email. A forgotten
+  password comes back with an authenticator app's code (TOTP), offered
+  right after the account is made, or with one of ten backup codes given
+  then. With the authenticator on, signing in asks for its code too. Its
+  secrets are sealed with a key kept outside the database (`CONNECT_KEY`
+  on the Worker). Email can be added later, once Connect has a domain to
+  send from.
 
 The rest of this note is the study as it was written, before that work.
 
