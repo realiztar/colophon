@@ -127,9 +127,10 @@ mod tests {
     }
 
     #[test]
-    fn wide_equations_shrink_to_the_page() {
-        let terms: Vec<String> = (1..=30).map(|i| format!("<msub><mi>x</mi><mn>{i}</mn></msub>")).collect();
-        let math = format!("<math id='wide' display='block'>{}</math>", terms.join("<mo>+</mo>"));
+    fn unbreakable_equations_shrink_to_the_page() {
+        // Adjacent terms give the line breaker no outer operator to split at.
+        let terms: Vec<String> = (1..=60).map(|i| format!("<msub><mi>x</mi><mn>{i}</mn></msub>")).collect();
+        let math = format!("<math id='wide' display='block'>{}</math>", terms.concat());
         let chapter = chapter(&format!("<p>Long:</p>{math}<p>After.</p>"), Theme::PAPER);
         let s = &chapter.settings;
         let equation = colophon_math::render(&math, &colophon_math::Options::default()).expect("drawn");
