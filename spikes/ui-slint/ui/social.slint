@@ -117,6 +117,32 @@ export struct Pick {
     picked: bool,
 }
 
+// Shown before authentication and on every account tab.
+export component ConnectAlphaNotice inherits Rectangle {
+    background: Theme.accent.with-alpha(0.09);
+    border-radius: 12px;
+    height: notice.preferred-height;
+    notice := HorizontalLayout {
+        padding: 12px;
+        spacing: 10px;
+        Text {
+            text: "ALPHA";
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            text: @tr("Many Connect features are still in development and may change or fail.");
+            color: Theme.text;
+            font-size: 14px;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export global Connect {
     // What of Connect is on: syncing, and the social side part by part.
     // With the social side off, Connect only syncs, and the app asks the
@@ -126,7 +152,8 @@ export global Connect {
     in-out property <bool> social: true;
     in-out property <bool> friends-on: true;
     in-out property <bool> activity-on: true;
-    in-out property <bool> together-on: true;
+    // Paused. Old preferences cannot turn group reading back on.
+    out property <bool> together-on: false;
     out property <bool> any-social: social && (friends-on || activity-on || together-on);
     // The first part of the friends' page that is on: 1, 2 or 3.
     out property <int> first-social: friends-on ? 1 : activity-on ? 2 : 3;
@@ -237,6 +264,9 @@ export global Connect {
     in property <string> detail-review;
     in property <[FeedLine]> detail-feed;
 
+    callback recover(string, string, string);
+    callback issue-code(string);
+    in-out property <string> recovery-code;
     callback sign-in(string, string);
     callback sign-up(string, string, string);
     callback server-edited(string);

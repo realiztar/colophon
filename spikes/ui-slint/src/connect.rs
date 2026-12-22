@@ -27,13 +27,16 @@ use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel,
 };
 
+#[cfg(not(target_os = "android"))]
+use crate::secrets;
 use crate::ui::{
     App, Connect, Fav, FeedLine, Finds, GroupRow, MemberRow, PersonRow, Pick, Rated, ReadingRow, SharedRow,
     YearBar,
 };
-use crate::{home, secrets, with_state};
+use crate::{home, with_state};
 
 /// The name the session's token is kept under in the system's safe.
+#[cfg(not(target_os = "android"))]
 const TOKEN: &str = "connect-token";
 /// How often to sync while the app is open and signed in.
 const SYNC_EVERY: Duration = Duration::from_secs(5 * 60);
@@ -198,6 +201,10 @@ fn problem_text(e: &Error, spanish: bool) -> String {
         ),
         Error::SignedOut => t("La sesión terminó: entrá de nuevo.", "Your session ended: sign in again."),
         Error::Refused { code, message, .. } => match code.as_str() {
+            "registration_closed" => t(
+                "Por ahora, el registro está cerrado durante la ALPHA de Connect.",
+                "Registration is closed during the Connect alpha.",
+            ),
             "taken" => t("Ese usuario ya existe: elegí otro.", "That username is taken: choose another."),
             "username" => t(
                 "El usuario lleva de 3 a 24 letras minúsculas, números, puntos o guiones bajos.",
@@ -207,6 +214,9 @@ fn problem_text(e: &Error, spanish: bool) -> String {
                 t("La contraseña necesita 8 caracteres o más.", "The password needs 8 characters or more.")
             }
             "empty_name" => t("Escribí tu nombre.", "Write your name."),
+            "bad_code" => {
+                t("Ese código de recuperación no es válido o ya se usó.", "Invalid or used recovery code.")
+            }
             "wrong_password" => {
                 t("El usuario y la contraseña no coinciden.", "That username and password don't match.")
             }
@@ -236,6 +246,13 @@ fn failed(app: &App, e: &Error, quiet: bool) {
     }
 }
 
+// A token must never follow a change of server.
+#[cfg(any(target_os = "android", test))]
+fn session_token(record: &str, server: &str) -> Option<String> {
+    let (origin, token): (String, String) = serde_json::from_str(record).ok()?;
+    (origin == server && Client::address_ok(server) && !token.is_empty()).then_some(token)
+}
+
 pub fn connect(app: &App, data: &Path, cache: PathBuf, own_library: bool) {
     let c = app.global::<Connect>();
     if c.get_server().trim().is_empty()
@@ -245,6 +262,12 @@ pub fn connect(app: &App, data: &Path, cache: PathBuf, own_library: bool) {
     }
     let server = c.get_server().trim().to_string();
     // The test library is for measurements: no account there.
+    #[cfg(target_os = "android")]
+    let token = own_library
+        .then(colophon_spike_ui::android_bridge::load_session)
+        .flatten()
+        .and_then(|record| session_token(&record, &server));
+    #[cfg(not(target_os = "android"))]
     let token = if own_library { secrets::load(TOKEN) } else { None };
     let worker = spawn_worker(&server, token.clone());
     let every = Timer::default();
@@ -333,13 +356,41 @@ fn wire(app: &App) {
     let weak = app.as_weak();
     c.on_sign_in(move |username, password| {
         if let Some(app) = weak.upgrade() {
-            sign_in(&app, &username, &password, None);
+            sign_in(&app, &username, &password, None, None);
         }
+    });
+    let weak = app.as_weak();
+    c.on_recover(move |username, code, password| {
+        if let Some(app) = weak.upgrade() {
+            sign_in(&app, &username, &password, None, Some(code.to_string()));
+        }
+    });
+    let weak = app.as_weak();
+    c.on_issue_code(move |password| {
+        let Some(app) = weak.upgrade() else { return };
+        let password = password.to_string();
+        app.global::<Connect>().set_busy(true);
+        app.global::<Connect>().set_recovery_code(SharedString::default());
+        ask(
+            &app,
+            move |c| c.recovery_code(&password),
+            |app, result| {
+                let connect = app.global::<Connect>();
+                connect.set_busy(false);
+                match result {
+                    Ok(code) if connect.get_edit_open() && connect.get_signed_in() => {
+                        connect.set_recovery_code(code.into())
+                    }
+                    Ok(_) => {}
+                    Err(e) => failed(app, &e, false),
+                }
+            },
+        );
     });
     let weak = app.as_weak();
     c.on_sign_up(move |username, name, password| {
         if let Some(app) = weak.upgrade() {
-            sign_in(&app, &username, &password, Some(name.to_string()));
+            sign_in(&app, &username, &password, Some(name.to_string()), None);
         }
     });
     let weak = app.as_weak();
@@ -503,15 +554,37 @@ fn wire(app: &App) {
             |c| c.export(),
             |app, answer| match answer {
                 Ok(text) => {
-                    let Some(dir) = with(|c| c.data.clone()) else { return };
-                    let path = dir.join("colophon-connect-export.json");
-                    let spanish = spanish();
-                    match std::fs::write(&path, text) {
-                        Ok(()) => crate::notify(
-                            app,
-                            format!("{} {}", tr(spanish, "Guardado en", "Saved in"), path.display()),
-                        ),
-                        Err(e) => crate::notify(app, e.to_string()),
+                    #[cfg(target_os = "android")]
+                    {
+                        let weak = app.as_weak();
+                        colophon_spike_ui::android_bridge::save_document(
+                            "colophon-connect-export.json",
+                            "application/json",
+                            text.into_bytes(),
+                            move |saved| {
+                                let _ = weak.upgrade_in_event_loop(move |app| {
+                                    let message = if saved {
+                                        tr(spanish(), "Datos guardados.", "Data saved.")
+                                    } else {
+                                        tr(spanish(), "No se guardaron los datos.", "Data not saved.")
+                                    };
+                                    crate::notify(&app, message);
+                                });
+                            },
+                        );
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        let Some(dir) = with(|c| c.data.clone()) else { return };
+                        let path = dir.join("colophon-connect-export.json");
+                        let spanish = spanish();
+                        match std::fs::write(&path, text) {
+                            Ok(()) => crate::notify(
+                                app,
+                                format!("{} {}", tr(spanish, "Guardado en", "Saved in"), path.display()),
+                            ),
+                            Err(e) => crate::notify(app, e.to_string()),
+                        }
                     }
                 }
                 Err(e) => failed(app, &e, false),
@@ -838,9 +911,13 @@ fn wire(app: &App) {
 
 // Signing in and out.
 
-fn sign_in(app: &App, username: &str, password: &str, name: Option<String>) {
+fn sign_in(app: &App, username: &str, password: &str, name: Option<String>, code: Option<String>) {
     let spanish = spanish();
     let connect = app.global::<Connect>();
+    if connect.get_busy() {
+        return;
+    }
+    let origin = connect.get_server().trim().to_string();
     let username = username.trim().to_lowercase();
     let problem = if with(|c| c.server.is_empty()).unwrap_or(true) {
         Some(tr(
@@ -875,19 +952,39 @@ fn sign_in(app: &App, username: &str, password: &str, name: Option<String>) {
     ask(
         app,
         move |c| {
-            let me = match name {
-                Some(name) => c.sign_up(&username, name.trim(), &password),
-                None => c.log_in(&username, &password),
+            let me = match (name, code) {
+                (Some(name), _) => c.sign_up(&username, name.trim(), &password),
+                (None, Some(code)) => c.recover(&username, &code, &password),
+                (None, None) => c.log_in(&username, &password),
             };
             me.map(|me| (me, c.token().map(str::to_string)))
         },
-        |app, answer| {
+        move |app, answer| {
             let connect = app.global::<Connect>();
             connect.set_busy(false);
+            if connect.get_server().trim() != origin {
+                return;
+            }
             match answer {
                 Ok((me, token)) => {
                     if let Some(token) = token {
+                        #[cfg(not(target_os = "android"))]
                         secrets::save(TOKEN, &token);
+                        #[cfg(target_os = "android")]
+                        {
+                            crate::prefs::save(app);
+                            let record = serde_json::to_string(&(origin, token)).unwrap_or_default();
+                            if !colophon_spike_ui::android_bridge::save_session(&record) {
+                                crate::notify(
+                                    app,
+                                    tr(
+                                        self::spanish(),
+                                        "La sesión solo durará hasta cerrar la aplicación.",
+                                        "This session will end when you close the app.",
+                                    ),
+                                );
+                            }
+                        }
                     }
                     keep_me(&me);
                     signed_in(app, me);
@@ -925,7 +1022,12 @@ fn signed_in(app: &App, me: Me) {
 /// Signed out: everything of the account goes from this device, the
 /// reading stays.
 fn forget(app: &App) {
+    #[cfg(not(target_os = "android"))]
     secrets::forget(TOKEN);
+    #[cfg(target_os = "android")]
+    if !colophon_spike_ui::android_bridge::save_session("") {
+        log::warn!("Could not clear the Connect session");
+    }
     let server = with(|c| {
         let _ = std::fs::remove_file(c.data.join("connect-account.json"));
         c.me = None;
@@ -948,6 +1050,7 @@ fn forget(app: &App) {
     .unwrap_or_default();
     ask(app, move |c| *c = Client::new(&server, None), |_, ()| {});
     let connect = app.global::<Connect>();
+    connect.set_recovery_code(SharedString::default());
     connect.set_signed_in(false);
     connect.set_edit_open(false);
     connect.set_person_open(false);
@@ -1010,7 +1113,7 @@ fn local_changes(app: &App) -> Sync {
         .filter_map(|key| {
             let (progress, updated) = home::progress_stamped(key)?;
             let (title, author, work, cover) = crate::curate::identity(key)?;
-            (progress > 0.0).then(|| Progress {
+            (progress > 0.0 || updated > 0).then(|| Progress {
                 book: book_ref(&title, &author, work.as_deref(), cover),
                 progress,
                 finished: progress >= home::FINISHED,
@@ -1435,11 +1538,23 @@ fn pick_avatar(app: &App) {
         });
     }
     #[cfg(target_os = "android")]
-    crate::notify(app, tr(spanish(), "Pronto, también en Android.", "Soon on Android, too."));
+    {
+        let weak = app.as_weak();
+        colophon_spike_ui::android_bridge::pick_avatar(move |picked| {
+            let Some(bytes) = picked else { return };
+            let jpeg = bytes.ok().and_then(|bytes| square_jpeg(&bytes).ok());
+            let _ = weak.upgrade_in_event_loop(move |app| match jpeg {
+                Some(jpeg) => send_avatar(&app, jpeg),
+                None => crate::notify(
+                    &app,
+                    tr(spanish(), "No se pudo abrir la imagen.", "Could not open the picture."),
+                ),
+            });
+        });
+    }
 }
 
 /// A picture cut square in the middle, 256 px, as JPEG.
-#[cfg_attr(target_os = "android", allow(dead_code))]
 fn square_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let picture = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     let (width, height) = (picture.width(), picture.height());
@@ -1455,7 +1570,6 @@ fn square_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(jpeg)
 }
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
 fn send_avatar(app: &App, jpeg: Vec<u8>) {
     let username = with(|c| c.me.as_ref().map(|m| m.username.clone())).flatten().unwrap_or_default();
     // Shown at once, while it goes.
@@ -1619,7 +1733,7 @@ fn load_feed(app: &App) {
             match answer {
                 Ok(feed) => {
                     with(|c| {
-                        c.feed = feed;
+                        c.feed = feed.into_iter().filter(|e| e.kind != EventKind::Grouped).collect();
                         c.feed_asked = true;
                     });
                     show_feed(app);
@@ -2496,6 +2610,13 @@ fn show_showcase(app: &App) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn session_is_bound_to_its_server() {
+        let record = r#"["https://one.example","token"]"#;
+        assert_eq!(super::session_token(record, "https://one.example").as_deref(), Some("token"));
+        assert!(super::session_token(record, "https://two.example").is_none());
+        assert!(super::session_token("corrupt", "https://one.example").is_none());
+    }
     use super::*;
     use colophon_connect_api::Member;
 

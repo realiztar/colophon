@@ -134,6 +134,10 @@ fn models_dir() -> Option<PathBuf> {
 }
 
 fn models_ready() -> bool {
+    #[cfg(not(target_os = "android"))]
+    if colophon_ocr::Tesseract::configured().is_some() {
+        return true;
+    }
     models_dir().is_some_and(|dir| colophon_ocr::models_present(&dir))
 }
 
@@ -361,28 +365,39 @@ fn work(context: Context, inbox: Receiver<(u64, Job)>) {
                 continue;
             }
         };
-        if engine.is_none() {
-            match colophon_ocr::Ocr::load(&context.models) {
-                Ok(loaded) => engine = Some(loaded),
-                Err(e) => {
-                    log::error!("ocr: {e}");
-                    context.report(Report::NoModels(e.to_string()));
-                    wanted.clear();
-                    all = None;
-                    continue;
+        #[cfg(not(target_os = "android"))]
+        let external = colophon_ocr::Tesseract::configured().map(|ocr| ocr.recognize(&picture));
+        #[cfg(target_os = "android")]
+        let external: Option<colophon_ocr::Result<colophon_ocr::Page>> = None;
+        let result = if let Some(result) = external {
+            if context.closed() || context.stopped(at) {
+                continue;
+            }
+            result
+        } else {
+            if engine.is_none() {
+                match colophon_ocr::Ocr::load(&context.models) {
+                    Ok(loaded) => engine = Some(loaded),
+                    Err(e) => {
+                        log::error!("ocr: {e}");
+                        context.report(Report::NoModels(e.to_string()));
+                        wanted.clear();
+                        all = None;
+                        continue;
+                    }
                 }
             }
-        }
-        let Some(ocr) = &engine else { continue };
-        context.report(Report::Progress { index, fraction: 0.0, all: in_all });
-        let mut shown = Instant::now();
-        let result = ocr.recognize_with(&picture, |fraction| {
-            if shown.elapsed() >= TICK {
-                shown = Instant::now();
-                context.report(Report::Progress { index, fraction, all: in_all });
-            }
-            !context.closed() && !context.stopped(at)
-        });
+            let Some(ocr) = &engine else { continue };
+            context.report(Report::Progress { index, fraction: 0.0, all: in_all });
+            let mut shown = Instant::now();
+            ocr.recognize_with(&picture, |fraction| {
+                if shown.elapsed() >= TICK {
+                    shown = Instant::now();
+                    context.report(Report::Progress { index, fraction, all: in_all });
+                }
+                !context.closed() && !context.stopped(at)
+            })
+        };
         drop(picture);
         match result {
             Ok(found) => {

@@ -103,7 +103,11 @@ mod engine;
 mod error;
 mod models;
 mod page;
+#[cfg(not(target_os = "android"))]
+mod tesseract;
 mod tiles;
+#[cfg(not(target_os = "android"))]
+pub use tesseract::Tesseract;
 
 pub use engine::{Ocr, Options};
 pub use error::{Error, Result};

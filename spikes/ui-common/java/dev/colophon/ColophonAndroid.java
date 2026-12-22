@@ -7,6 +7,17 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.util.Arrays;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -91,6 +102,102 @@ public final class ColophonAndroid implements Application.ActivityLifecycleCallb
     private static native String importName(String displayName, String mimeType, String[] taken);
 
     // --- Books in --------------------------------------------------------------------------------
+
+    public boolean openLink(String address) {
+        Uri uri = Uri.parse(address);
+        if (!"https".equals(uri.getScheme()) || uri.getHost() == null) return false;
+        Intent view = new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE);
+        try {
+            mActivity.startActivity(view);
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    public void readingWeek(String day, String time, String streak, String prompt) {
+        ReadingWidget.publish(mActivity, day, time, streak, prompt);
+    }
+
+    // Only the encrypted session is in private preferences. The key stays in
+    // Android Keystore. A missing or invalidated key means signing in again.
+    private static final String SESSION_KEY = "colophon.connect.v1";
+
+    public synchronized boolean saveSession(String token) {
+        android.content.SharedPreferences prefs = mActivity.getSharedPreferences("connect", 0);
+        if (!prefs.edit().remove("session").commit()) return false;
+        if (token.isEmpty()) return true;
+        try {
+            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            generator.init(new KeyGenParameterSpec.Builder(SESSION_KEY,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, generator.generateKey());
+            byte[] iv = cipher.getIV();
+            byte[] encrypted = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
+            byte[] record = Arrays.copyOf(iv, iv.length + encrypted.length);
+            System.arraycopy(encrypted, 0, record, iv.length, encrypted.length);
+            return prefs.edit().putString("session", Base64.encodeToString(record, Base64.NO_WRAP)).commit();
+        } catch (Exception e) {
+            Log.w(TAG, "Could not save Connect session");
+            return false;
+        }
+    }
+
+    public synchronized String loadSession() {
+        try {
+            String saved = mActivity.getSharedPreferences("connect", 0).getString("session", "");
+            if (saved.isEmpty()) return "";
+            byte[] record = Base64.decode(saved, Base64.NO_WRAP);
+            KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+            store.load(null);
+            SecretKey key = (SecretKey) store.getKey(SESSION_KEY, null);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, record, 0, 12));
+            return new String(cipher.doFinal(record, 12, record.length - 12), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not restore Connect session");
+            return "";
+        }
+    }
+
+    // Decode at a bounded size on a worker thread. ImageDecoder applies EXIF
+    // rotation and can open phone formats such as HEIF without storage access.
+    public void pickAvatar(final long request) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        startForResult(intent, (code, data) -> {
+            Uri uri = code == Activity.RESULT_OK && data != null ? data.getData() : null;
+            if (uri == null) {
+                callBooksPicked(request, new String[0]);
+                return;
+            }
+            new Thread(() -> {
+                File file = null;
+                try {
+                    ImageDecoder.Source source = ImageDecoder.createSource(mActivity.getContentResolver(), uri);
+                    Bitmap bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, src) -> {
+                        int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                        double scale = Math.min(1.0, 1024.0 / Math.max(w, h));
+                        decoder.setTargetSize(Math.max(1, (int)(w * scale)), Math.max(1, (int)(h * scale)));
+                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    });
+                    file = File.createTempFile("avatar-", ".png", mActivity.getCacheDir());
+                    try (OutputStream out = new FileOutputStream(file)) {
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException();
+                    }
+                    callBooksPicked(request, new String[]{file.getPath()});
+                } catch (IOException | RuntimeException e) {
+                    callBooksPicked(request, new String[]{""});
+                } finally {
+                    // Rust reads the temporary file synchronously in the callback.
+                    if (file != null) file.delete();
+                }
+            }, "colophon-avatar").start();
+        });
+    }
 
     /** Opens the system's file picker for books; their copies go to booksPicked(request, ...). */
     public void pickBooks(final long request, String[] mimeTypes) {

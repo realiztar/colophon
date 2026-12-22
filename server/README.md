@@ -3,7 +3,7 @@
 Colophon Connect is the optional account in Colophon: it syncs reading
 progress between devices, keeps the reading statistics, and holds the
 social parts (a profile with favorite books, friends and their activity,
-reading a book together, and the signals Discover picks books from).
+and the signals Discover picks books from).
 Colophon works the same without it.
 
 This is its server: a small JSON API in Rust ([axum](https://github.com/tokio-rs/axum))
@@ -46,7 +46,7 @@ opened: the server says `no such column: salt`. Start with a new file.
 Per account: username, display name, bio, an optional picture, a hashed
 password, reading progress per book, seconds read per day, favorite books
 with notes, ratings and reviews, friends and friend requests, blocks,
-reading groups and their members' progress, and activity events shown to
+and activity events shown to
 friends. **Delete account** removes all of it; **Export** returns it as
 JSON. Profiles are visible to friends only unless the reader makes theirs
 public.
@@ -57,3 +57,10 @@ The server is licensed under the GNU Affero General Public License,
 version 3 or later (AGPL-3.0-or-later): anyone who runs a modified version
 as a service must offer its source to its users. The Colophon app itself
 stays under GPL-3.0-or-later. The full text is in [LICENSE](LICENSE).
+
+
+## Operations
+
+Reading groups are paused. Old groups stay in the database for export and deletion.
+See [operations](../docs/connect-operations.md) for migration, recovery codes,
+the health check, backups and moderation.

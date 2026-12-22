@@ -60,6 +60,7 @@ impl Client {
         let agent = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_global(Some(Duration::from_secs(30)))
+            .max_redirects(0)
             .http_status_as_error(false)
             .user_agent(concat!("Colophon/", env!("CARGO_PKG_VERSION")))
             .build()
@@ -70,10 +71,20 @@ impl Client {
     /// Whether an address can be used: https, or http to this computer.
     pub fn address_ok(base: &str) -> bool {
         let base = base.trim();
-        base.starts_with("https://")
-            || base.starts_with("http://127.0.0.1")
-            || base.starts_with("http://localhost")
-            || base.starts_with("http://[::1]")
+        let Ok(uri) = base.parse::<ureq::http::Uri>() else { return false };
+        let Some(host) = uri.host() else { return false };
+        if host.is_empty()
+            || uri.authority().is_none_or(|a| a.as_str().contains('@'))
+            || uri.query().is_some()
+            || base.contains('#')
+        {
+            return false;
+        }
+        match uri.scheme_str() {
+            Some("https") => true,
+            Some("http") => matches!(host, "localhost" | "127.0.0.1" | "[::1]"),
+            _ => false,
+        }
     }
 
     pub fn token(&self) -> Option<&str> {
@@ -91,6 +102,9 @@ impl Client {
         body: Option<Vec<u8>>,
         kind: &str,
     ) -> Result<T> {
+        if !Self::address_ok(&self.base) {
+            return Err(Error::Offline("Invalid Connect server address".into()));
+        }
         let url = self.url(path);
         let mut request = ureq::http::Request::builder().method(method).uri(&url);
         if let Some(token) = &self.token {
@@ -177,6 +191,30 @@ impl Client {
         Ok(session.me)
     }
 
+    /// Replace any previous recovery code after confirming the current password.
+    pub fn recovery_code(&self, password: &str) -> Result<String> {
+        let me = self.me()?;
+        self.json("POST", "/me/recovery", &Password { key: stretch(&me.username, password) })
+    }
+
+    pub fn recover(&mut self, username: &str, code: &str, password: &str) -> Result<Me> {
+        if password.chars().count() < MIN_PASSWORD {
+            return Err(Error::Refused {
+                status: 400,
+                code: "short_password".into(),
+                message: "Use at least 8 characters.".into(),
+            });
+        }
+        let username = username.trim().to_lowercase();
+        let form = Recover {
+            key: stretch(&username, password),
+            username,
+            code: code.trim().replace('-', "").to_ascii_lowercase(),
+        };
+        self.json::<()>("POST", "/recover", &form)?;
+        self.log_in(&form.username, password)
+    }
+
     pub fn log_out(&mut self) -> Result<()> {
         let result = self.call("POST", "/logout");
         self.token = None;
@@ -197,6 +235,9 @@ impl Client {
     }
 
     pub fn avatar(&self, username: &str) -> Result<Vec<u8>> {
+        if !Self::address_ok(&self.base) {
+            return Err(Error::Offline("Invalid Connect server address".into()));
+        }
         let url = self.url(&format!("/users/{username}/avatar"));
         let mut request = self.agent.get(&url);
         if let Some(token) = &self.token {

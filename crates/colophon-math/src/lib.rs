@@ -17,7 +17,7 @@
 //! `mover`, `munderover`, `mmultiscripts`, `mtable` (`mtr`, `mtd`, alignment,
 //! spacing, lines), `mstyle`, `mpadded`, `mphantom`, `menclose`, `merror`,
 //! and the legacy `mfenced`, `semantics` and `maction`. Other elements
-//! (content MathML) show their text. There is no line breaking.
+//! (content MathML) show their text. Display equations can wrap at outer operators.
 
 mod entities;
 mod font;
@@ -108,12 +108,20 @@ pub fn render(mathml: &str, options: &Options<'_>) -> Result<Equation, Error> {
 
 /// Draws the equation of a `<math>` element of a parsed document.
 pub fn render_node(node: roxmltree::Node<'_, '_>, options: &Options<'_>) -> Result<Equation, Error> {
+    render_at_width(node, options, f32::INFINITY)
+}
+
+fn render_at_width(
+    node: roxmltree::Node<'_, '_>,
+    options: &Options<'_>,
+    width: f32,
+) -> Result<Equation, Error> {
     let display = options.display.unwrap_or_else(|| {
         node.attribute("display") == Some("block") || node.attribute("mode") == Some("display")
     });
     let root = tree::from_node(node);
     let font = font::font();
-    let laid = layout::layout(font, &root, display)?;
+    let laid = layout::layout(font, &root, display, width)?;
     if laid.items.is_empty() && laid.width <= 0.0 {
         return Err(Error::Empty);
     }
@@ -143,6 +151,21 @@ mod tests {
 
     fn draw(markup: &str) -> Equation {
         render(markup, &Options { color: "#123456", display: None }).expect("drawn")
+    }
+
+    #[test]
+    fn narrow_pages_wrap_display_equations_without_splitting_fractions() {
+        let text = r#"<math display="block"><mrow><mi>x</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>+</mo><mn>1234</mn><mo>+</mo><mi>z</mi></mrow></math>"#;
+        let doc = roxmltree::Document::parse(text).unwrap();
+        let narrow = render_at_width(doc.root_element(), &Options::default(), 4.0).unwrap();
+        let wide = draw(text);
+        assert!(narrow.width < wide.width);
+        assert!(narrow.depth > wide.depth);
+        let inline = Options { display: Some(false), ..Options::default() };
+        assert_eq!(
+            render_at_width(doc.root_element(), &inline, 2.0).unwrap(),
+            render(text, &inline).unwrap()
+        );
     }
 
     #[test]

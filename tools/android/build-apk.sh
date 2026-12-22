@@ -13,6 +13,8 @@
 # the default), ui-slint or ui-dioxus (experiment B).
 # COLOPHON_ABIS lists the processors to build for, separated by spaces:
 # arm64-v8a (phones, the default) and x86_64 (the emulator).
+# COLOPHON_PREVIEW=1 gives ui-slint a separate install and private library.
+# COLOPHON_BUNDLE_BOOKS=0 omits the optional demonstration books.
 # COLOPHON_PROFILE is the Cargo profile: dist (the default, with LTO) or
 # release (faster to compile, to iterate).
 # COLOPHON_STRIP=debug keeps the library's symbol table (a few MB more), so
@@ -148,7 +150,10 @@ fi
 # --- Books -------------------------------------------------------------------
 
 echo "== books"
-mapfile -t books < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$spike/books.txt")
+books=()
+if [[ "${COLOPHON_BUNDLE_BOOKS:-1}" == 1 ]]; then
+  mapfile -t books < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$spike/books.txt")
+fi
 for book in "${books[@]}"; do
   if [[ ! -s "$book" ]]; then
     tools/corpus/fetch.sh corpus
@@ -167,11 +172,21 @@ ls -1 "$stage/assets/books"
 # --- Package -----------------------------------------------------------------
 
 echo "== package"
+manifest="$spike/android/AndroidManifest.xml"
+if [[ "${COLOPHON_PREVIEW:-0}" == 1 ]]; then
+  [[ "$spike" == spikes/ui-slint ]] || die "preview requires ui-slint"
+  # Change both the app ID and the file provider's authority. The Java
+  # classes keep their fully qualified names.
+  sed -e 's/dev\.colophon\.app/dev.colophon.preview/g' \
+      -e 's/android:label="Colophon"/android:label="Colophon Preview"/g' \
+      "$manifest" > "$stage/AndroidManifest.xml"
+  manifest="$stage/AndroidManifest.xml"
+fi
 version_code="$(git rev-list --count HEAD 2> /dev/null || echo 1)"
 "$build_tools/aapt2" compile --dir "$spike/android/res" -o "$stage/res.zip"
 # EPUB files are zip archives already: store them as they are (-0 epub).
 "$build_tools/aapt2" link -o "$stage/unaligned.apk" \
-  --manifest "$spike/android/AndroidManifest.xml" \
+  --manifest "$manifest" \
   -I "$platform/android.jar" \
   -A "$stage/assets" -0 epub \
   --version-code "$version_code" \

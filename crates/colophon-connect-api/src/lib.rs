@@ -99,6 +99,14 @@ pub struct LogIn {
     pub key: String,
 }
 
+/// A one-time recovery code and a new device-stretched password.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Recover {
+    pub username: String,
+    pub code: String,
+    pub key: String,
+}
+
 /// A new session: the token goes in `Authorization: Bearer …`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {

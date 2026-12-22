@@ -82,7 +82,6 @@ fn snapshot(app: &App) -> BTreeMap<&'static str, String> {
         ("connect-social", app.global::<Connect>().get_social().to_string()),
         ("connect-friends", app.global::<Connect>().get_friends_on().to_string()),
         ("connect-activity", app.global::<Connect>().get_activity_on().to_string()),
-        ("connect-together", app.global::<Connect>().get_together_on().to_string()),
         // The keys set in Settings, where they differ from the defaults.
         ("shortcuts", crate::shortcuts::text()),
     ])
@@ -183,7 +182,6 @@ pub fn load(app: &App, dir: &Path) -> Lang {
             "connect-social" => bool().into_iter().for_each(|v| app.global::<Connect>().set_social(v)),
             "connect-friends" => bool().into_iter().for_each(|v| app.global::<Connect>().set_friends_on(v)),
             "connect-activity" => bool().into_iter().for_each(|v| app.global::<Connect>().set_activity_on(v)),
-            "connect-together" => bool().into_iter().for_each(|v| app.global::<Connect>().set_together_on(v)),
             _ => {}
         }
     }

@@ -221,6 +221,41 @@ pub fn connect(app: &App, cache: PathBuf) {
     });
 
     let weak = app.as_weak();
+    finds.on_catalog(move |address| {
+        let Some(app) = weak.upgrade() else { return };
+        let finds = app.global::<Finds>();
+        if finds.get_catalog_busy() {
+            return;
+        }
+        finds.set_catalog_busy(true);
+        finds.set_catalog_failed(false);
+        let address = address.to_string();
+        let weak = app.as_weak();
+        std::thread::spawn(move || {
+            let answer = crate::opds::fetch(&address);
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                let finds = app.global::<Finds>();
+                finds.set_catalog_busy(false);
+                let Some(items) = answer else {
+                    finds.set_catalog_failed(true);
+                    return;
+                };
+                let rows = items
+                    .into_iter()
+                    .map(|item| StoreLink {
+                        name: item.title.into(),
+                        note: item.format.into(),
+                        url: item.url.into(),
+                        free: true,
+                    })
+                    .collect::<Vec<_>>();
+                finds.set_catalog_url(address.into());
+                finds.set_catalog_rows(ModelRc::new(VecModel::from(rows)));
+                finds.set_catalog_loaded(true);
+            });
+        });
+    });
+    let weak = app.as_weak();
     finds.on_search(move |text| {
         let Some(app) = weak.upgrade() else { return };
         let text = text.trim().to_string();

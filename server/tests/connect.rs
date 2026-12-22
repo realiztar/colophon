@@ -232,40 +232,22 @@ fn friends_see_each_other_and_strangers_do_not() {
 }
 
 #[test]
-fn a_group_reads_a_book_together() {
+fn reading_groups_are_paused() {
     let place = start();
     let ana = account(&place, "ana");
-    let beto = account(&place, "beto");
-    let caro = account(&place, "caro");
-    beto.befriend(&place.name("ana")).unwrap();
-    ana.befriend(&place.name("beto")).unwrap();
-    let book = book("Rayuela", "Julio Cortázar", None);
+    assert!(ana.me().is_ok());
+    assert!(ana.groups().is_err());
     assert!(
         ana.new_group(&NewGroup {
-            name: "Rayuela".into(),
-            book: book.clone(),
-            invite: vec![place.name("caro")]
+            name: "Club".into(),
+            book: book("Rayuela", "Julio Cortázar", None),
+            invite: vec![],
         })
         .is_err()
     );
-    let group =
-        ana.new_group(&NewGroup { name: "Club".into(), book, invite: vec![place.name("beto")] }).unwrap();
-    assert_eq!(group.members.len(), 2);
-    assert!(!beto.group(group.id).unwrap().joined);
-    beto.join_group(group.id).unwrap();
-    ana.group_progress(group.id, 0.3).unwrap();
-    let seen = beto.group_progress(group.id, 0.1).unwrap();
-    assert!(seen.joined);
-    assert_eq!(seen.members.iter().find(|m| m.person.username == place.name("ana")).unwrap().progress, 0.3);
-    beto.group_target(group.id, &GroupTarget { target: Some(0.5), target_day: Some("2026-12-20".into()) })
-        .unwrap();
-    assert_eq!(ana.groups().unwrap()[0].target, Some(0.5));
-    // Group progress is apart from each one's own.
-    assert!(ana.sync(&Sync::default()).unwrap().progress.is_empty());
-    assert!(caro.group(group.id).is_err());
-    beto.leave_group(group.id).unwrap();
-    ana.leave_group(group.id).unwrap();
-    assert!(ana.groups().unwrap().is_empty());
+    assert!(ana.join_group(1).is_err());
+    assert!(ana.group_progress(1, 0.5).is_err());
+    assert!(ana.sync(&Sync::default()).is_ok());
 }
 
 #[test]
@@ -289,4 +271,38 @@ fn a_picture_comes_back_as_it_went() {
     assert_eq!(beto.avatar(&place.name("ana")).unwrap().len(), MAX_AVATAR);
     ana.block(&place.name("beto")).unwrap();
     assert!(beto.avatar(&place.name("ana")).is_err());
+}
+
+#[test]
+fn recovery_is_single_use_and_revokes_other_devices() {
+    let place = start();
+    let ana = account(&place, "recover");
+    let name = place.name("recover");
+    let mut phone = Client::new(&place.base, None);
+    assert!(ana.recovery_code("incorrect").is_err());
+    let old = ana.recovery_code("a long password").unwrap();
+    let new = ana.recovery_code("a long password").unwrap();
+    assert_eq!(phone.recover(&name, &old, "new password").unwrap_err().code(), "bad_code");
+    assert!(phone.recover(&name, &new, "short").is_err());
+    assert_eq!(phone.recover(&name, &new, "new password").unwrap().username, name);
+    assert_eq!(ana.me().unwrap_err(), Error::SignedOut);
+    assert!(phone.recover(&name, &new, "another password").is_err());
+    assert!(Client::new(&place.base, None).log_in(&name, "a long password").is_err());
+    assert!(phone.me().is_ok());
+}
+
+#[test]
+fn only_loopback_may_use_plain_http() {
+    for url in ["https://one.example", "http://localhost:8787", "http://127.0.0.1", "http://[::1]:80"] {
+        assert!(Client::address_ok(url), "{url}");
+    }
+    for url in [
+        "http://localhost.example",
+        "http://127.0.0.10",
+        "http://localhost@other.example",
+        "https://",
+        "https://example.org?x",
+    ] {
+        assert!(!Client::address_ok(url), "{url}");
+    }
 }

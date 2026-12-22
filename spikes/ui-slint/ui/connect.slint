@@ -4,7 +4,7 @@
 
 import { Theme, Type } from "theme.slint";
 import { FilledButton, QuietButton, IconButton, Switch, Segmented, Slider, Ribbon, RibbonLoader, Hardcover, Ripple, Press } from "widgets.slint";
-import { Connect, Avatar, PlanPill, Entry, Pill, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, Pick } from "social.slint";
+import { Connect, ConnectAlphaNotice, Avatar, PlanPill, Entry, Pill, Fav, Rated, ReadingRow, PersonRow, FeedLine, GroupRow, MemberRow, SharedRow, Pick } from "social.slint";
 
 // A title over a part of a screen, with a count beside it.
 component Heading inherits HorizontalLayout {
@@ -410,7 +410,7 @@ component Showcase inherits Rectangle {
             wrap: word-wrap;
         }
         Text {
-            text: @tr("Each book where you left it, on every device. Friends, books read together, statistics. Optional, and free.");
+            text: @tr("Each book where you left it, on every device. Friends and statistics. Optional, and free.");
             font-size: small ? 14px : 15px;
             color: Theme.text-2;
             wrap: word-wrap;
@@ -421,6 +421,9 @@ component Showcase inherits Rectangle {
 // The form of the way in.
 component SignForm inherits VerticalLayout {
     in-out property <int> mode;
+    property <bool> recovering;
+    property <string> code;
+    changed mode => { recovering = false; code = ""; secret.text = ""; }
     property <string> display-name;
     // Open from the start when there is no server yet, and while the
     // reader writes one: not closed by the first letter.
@@ -428,7 +431,10 @@ component SignForm inherits VerticalLayout {
     property <bool> server-open: Connect.server == "" || server-typed;
 
     function send() {
-        if mode == 0 {
+        if Connect.busy { return; }
+        if recovering {
+            Connect.recover(user.text, code, secret.text);
+        } else if mode == 0 {
             Connect.sign-in(user.text, secret.text);
         } else {
             Connect.sign-up(user.text, display-name, secret.text);
@@ -451,6 +457,7 @@ component SignForm inherits VerticalLayout {
             vertical-alignment: center;
         }
     }
+    ConnectAlphaNotice {}
     // The title of each way, one fading into the other.
     Rectangle {
         height: max(welcome.preferred-height, create.preferred-height);
@@ -521,8 +528,18 @@ component SignForm inherits VerticalLayout {
             accepted => { secret.focus-input(); }
         }
     }
+    if mode == 0: Pill {
+        text: recovering ? @tr("Back to sign in") : @tr("Forgot your password?");
+        clicked => { recovering = !recovering; code = ""; secret.text = ""; }
+    }
+    if recovering: Entry {
+        label: @tr("Recovery code");
+        text <=> root.code;
+        password: true;
+        accepted => { secret.focus-input(); }
+    }
     secret := Entry {
-        label: @tr("Password");
+        label: recovering ? @tr("New password") : @tr("Password");
         placeholder: mode == 1 ? @tr("8 characters or more") : "";
         password: true;
         accepted => { send(); }
@@ -543,7 +560,7 @@ component SignForm inherits VerticalLayout {
     }
     Rectangle { height: 4px; }
     GoButton {
-        text: Connect.busy ? @tr("One moment…") : mode == 0 ? @tr("Sign in") : @tr("Create account");
+        text: Connect.busy ? @tr("One moment…") : recovering ? @tr("Reset password") : mode == 0 ? @tr("Sign in") : @tr("Create account");
         enabled: !Connect.busy && Connect.server != "";
         busy: Connect.busy;
         clicked => { send(); }
@@ -2016,6 +2033,8 @@ component Account inherits Rectangle {
             spacing: 14px;
             alignment: start;
 
+            ConnectAlphaNotice {}
+
             // The profile.
             if page == 0: VerticalLayout {
                 spacing: 28px;
@@ -2056,7 +2075,7 @@ component Account inherits Rectangle {
             if page == 1: PageTitle {
                 compact: root.compact;
                 title: @tr("Friends");
-                text: @tr("Find readers, see what your friends read and read books together.");
+                text: @tr("Find readers and see what your friends read.");
             }
             if page == 1: Flickable {
                 height: 40px;
@@ -2135,7 +2154,7 @@ component Account inherits Rectangle {
                             count: Connect.friends.length;
                         }
                         if Connect.friends.length == 0: Hint {
-                            text: @tr("You haven't added friends yet. Find them by their username: you'll see what they read, compare and read books together.");
+                            text: @tr("You haven't added friends yet. Find them by their username: you'll see what they read and compare your progress.");
                         }
                         for p in Connect.friends: PersonLine {
                             person: p;
@@ -2574,6 +2593,9 @@ export component ConnectScreen inherits Rectangle {
         inset-bottom: root.inset-bottom;
         close => { Connect.edit-open = false; }
         property <bool> deleting;
+        property <bool> recovering;
+        property <string> recovery-password;
+        changed recovering => { recovery-password = ""; Connect.recovery-code = ""; }
         // The saved name and words, again in the fields when they change
         // on the server.
         property <string> me-name: Connect.name;
@@ -2585,6 +2607,9 @@ export component ConnectScreen inherits Rectangle {
                 name-entry.text = Connect.name;
                 bio-entry.text = Connect.bio;
                 deleting = false;
+            } else {
+                recovering = false;
+                Connect.recovery-code = "";
             }
         }
         Text {
@@ -2773,6 +2798,36 @@ export component ConnectScreen inherits Rectangle {
                 clicked => { deleting = !deleting; }
             }
         }
+        Pill {
+            text: @tr("Recovery code");
+            enabled: !Connect.busy;
+            clicked => { recovering = !recovering; }
+        }
+        if recovering: VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: @tr("Save this single-use code somewhere safe. A new code replaces the old one. Resetting your password signs out all devices.");
+                color: Theme.text-2;
+                wrap: word-wrap;
+                font-size: 13px;
+            }
+            if Connect.recovery-code == "": Entry {
+                label: @tr("Your password, to confirm");
+                password: true;
+                text <=> recovery-password;
+            }
+            if Connect.recovery-code == "": Pill {
+                text: @tr("Generate code");
+                enabled: !Connect.busy && recovery-password != "";
+                clicked => { Connect.issue-code(recovery-password); recovery-password = ""; }
+            }
+            if Connect.recovery-code != "": Text {
+                text: Connect.recovery-code;
+                wrap: char-wrap;
+                font-size: 17px;
+                color: Theme.text;
+            }
+        }
         if deleting: Rectangle {
             border-radius: 16px;
             border-width: 1px;
@@ -2782,7 +2837,7 @@ export component ConnectScreen inherits Rectangle {
                 padding: 16px;
                 spacing: 10px;
                 Text {
-                    text: @tr("This deletes your profile, your friends, your groups and your synced progress from the server. Your books and your reading on this device stay.");
+                    text: @tr("This deletes your profile, your friends and your synced progress from the server. Your books and your reading on this device stay.");
                     font-size: 13px;
                     color: Theme.text-2;
                     wrap: word-wrap;

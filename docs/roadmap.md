@@ -42,10 +42,10 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Page lists and landmarks | Done | The printed edition's pages and the book's landmarks are listed, to jump to. |
 | Notes and references | Done | |
 | Right-to-left books | Done | Page order, page turns, two-page spreads, the arrow keys and the scrubber all run right to left. |
-| Fixed layout (FXL) | Partly | Each document is one page at its own size, scaled to fit; spreads follow the book's `rendition:spread` and `page-spread` hints; text settings do not apply. No zoom yet. |
+| Fixed layout (FXL) | Partly | Each document is one page at its own size, scaled to fit; spreads follow the book's `rendition:spread` and `page-spread` hints; text settings do not apply. The zoom tool enlarges the rendered page or spread and supports dragging. Detail is limited by the rendered resolution. |
 | Vertical writing (CJK) | Partly | Shown horizontally, with the book's horizontal style when it has one, and the reader is told. True vertical layout needs work in the layout engine. |
 | Ruby | Partly | Detected; drawn by the layout engine where it can. |
-| MathML | Partly | Equations are drawn, in the theme's text color, with the Libertinus Math font; long ones do not break across lines yet. |
+| MathML | Partly | Equations are drawn, in the theme's text color, with the Libertinus Math font; display equations wrap at selected outer operators on reflowable pages. Nested and inline expressions stay together. |
 | Audio and video | Done | Audio plays in a small player on the page; videos show their poster and open in the system's player (only known video types). Files on the web are never fetched. |
 | Media overlays (SMIL) | Done | Read along with the book's narration: the text is marked as it is heard, pages turn, a tap starts from that sentence. |
 | Scripts, isolated | Not planned yet | Scripts never run. |
@@ -78,7 +78,7 @@ Colophon reads DRM-free books only. It never bypasses a protection, never links 
 | Search and text selection | Done | In PDFs and DjVu books that have text. |
 | Trimming margins | Done | |
 | Highlights and notes on PDFs | Done | Five colors and a note, listed by page and exported with the others. DjVu books with text too. |
-| OCR for scanned PDFs and DjVu | Done | Pages without text can be recognized when you ask (this page or all pages, and it can be stopped). The reading models (11.6 MB, from the ocrs project) download once, after you agree, and stay on the device. Recognized pages have search, selection, copy, highlights and notes. Latin letters only, and accented letters often come out as "?"; search allows for it. |
+| OCR for scanned PDFs and DjVu | Done | Pages without text can be recognized when you ask (this page or all pages, and it can be stopped). The reading models (11.6 MB, from the ocrs project) download once, after you agree, and stay on the device. Recognized pages have search, selection, copy, highlights and notes. Latin letters only, and accented letters often come out as "?"; search allows for it. On desktop, an optional local Tesseract installation can read accents with the appropriate language data. |
 | Password-protected PDFs | Done | Colophon asks for it and can keep it in the system's safe for that book. |
 
 ## Comics and manga

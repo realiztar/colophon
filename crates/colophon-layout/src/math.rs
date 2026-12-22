@@ -10,8 +10,8 @@
 use std::borrow::Cow;
 
 /// `source`, with its equations drawn; unchanged when it has none.
-pub(crate) fn draw_equations(source: Cow<'_, str>) -> Cow<'_, str> {
-    match colophon_math::xhtml::replace_math(&source) {
+pub(crate) fn draw_equations(source: Cow<'_, str>, width: f32) -> Cow<'_, str> {
+    match colophon_math::xhtml::replace_math_at_width(&source, width) {
         Some(drawn) => Cow::Owned(drawn),
         None => source,
     }

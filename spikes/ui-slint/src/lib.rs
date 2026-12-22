@@ -26,6 +26,7 @@ mod marks;
 mod media;
 mod narration;
 mod ocr;
+mod opds;
 mod organize;
 mod pdf;
 mod pictures;
@@ -925,7 +926,9 @@ pub(crate) fn open_link(url: &str) {
     #[cfg(all(unix, not(target_os = "android")))]
     let result = std::process::Command::new("xdg-open").arg(url).spawn();
     #[cfg(target_os = "android")]
-    let result: std::io::Result<()> = Err(std::io::Error::other("no browser yet on Android"));
+    let result = colophon_spike_ui::android_bridge::open_link(url)
+        .then_some(())
+        .ok_or_else(|| std::io::Error::other("no browser available"));
     if let Err(e) = result {
         log::warn!("open {url}: {e}");
     }
@@ -1540,6 +1543,20 @@ fn android_main(android: slint::android::AndroidApp) {
     }
     let listener_app = android.clone();
     let init = slint::android::init_with_event_listener(android, move |event| {
+        // Android can reclaim a paused process without closing the reader.
+        // Persist the current page before returning control to the system.
+        if matches!(event, PollEvent::Main(MainEvent::Pause | MainEvent::Resume { .. }))
+            && let Some(app) = APP.with(|weak| weak.borrow().upgrade())
+        {
+            if matches!(event, PollEvent::Main(MainEvent::Pause)) {
+                prefs::save(&app);
+                let key = with_state(|s| s.books.get(s.reading?).map(|b| b.key.clone())).flatten();
+                home::pause(key.as_deref(), app.get_reader_progress());
+            } else {
+                home::resume();
+                connect::sync(&app);
+            }
+        }
         // A new wallpaper changes the palette; the manifest keeps the
         // activity through it, so read the accent again.
         if let PollEvent::Main(MainEvent::ConfigChanged { .. }) = event {

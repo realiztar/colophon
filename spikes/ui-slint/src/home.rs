@@ -45,6 +45,8 @@ struct Journal {
     place: Option<Place>,
     /// While the reader is open: since when time counts.
     mark: Option<Instant>,
+    #[cfg(target_os = "android")]
+    paused: bool,
     /// The book the hero's color was taken from.
     seed_of: Option<usize>,
     /// Where the hero book is: its key, the document, that chapter's name,
@@ -226,6 +228,38 @@ pub fn turned(place: Option<Place>) {
         j.count();
         if place.is_some() {
             j.place = place;
+        }
+    });
+}
+
+#[cfg(target_os = "android")]
+pub fn pause(key: Option<&str>, progress: f32) {
+    JOURNAL.with(|journal| {
+        let mut j = journal.borrow_mut();
+        j.count();
+        j.paused |= j.mark.is_some();
+        j.mark = None;
+        if let Some(key) = key.filter(|k| j.last.as_deref() == Some(*k))
+            && progress > 0.0
+        {
+            if j.progress.get(key) != Some(&progress) {
+                j.progress.insert(key.to_string(), progress.clamp(0.0, 1.0));
+                j.stamps.insert(key.to_string(), chrono::Utc::now().timestamp());
+            }
+            if let Some(place) = j.place.clone() {
+                j.places.insert(key.to_string(), place);
+            }
+        }
+        j.write();
+    });
+}
+
+#[cfg(target_os = "android")]
+pub fn resume() {
+    JOURNAL.with(|journal| {
+        let mut j = journal.borrow_mut();
+        if std::mem::take(&mut j.paused) {
+            j.mark = Some(Instant::now());
         }
     });
 }
@@ -673,6 +707,16 @@ fn week(app: &App, spanish: bool) {
         }
         (minutes, this_week, last_week, streak)
     });
+    #[cfg(target_os = "android")]
+    if !app.get_test_library() {
+        let label = if spanish { "Esta semana" } else { "This week" };
+        colophon_spike_ui::android_bridge::reading_week(
+            &today.to_string(),
+            &format!("{label} · {}", duration_text(this_week)),
+            &streak_text(spanish, streak),
+            if spanish { "Abrir biblioteca" } else { "Open library" },
+        );
+    }
     app.set_week(ModelRc::new(VecModel::from(minutes)));
     app.set_today(today.weekday().num_days_from_monday() as i32);
     let letters: [&str; 7] =

@@ -680,8 +680,8 @@ msgstr "Cerrar sesión"
 msgid "Delete account"
 msgstr "Borrar la cuenta"
 
-msgid "This deletes your profile, your friends, your groups and your synced progress from the server. Your books and your reading on this device stay."
-msgstr "Esto borra del servidor tu perfil, tus amigos, tus grupos y tu progreso sincronizado. Tus libros y tu lectura en este dispositivo se quedan."
+msgid "This deletes your profile, your friends and your synced progress from the server. Your books and your reading on this device stay."
+msgstr "Esto borra del servidor tu perfil, tus amigos y tu progreso sincronizado. Tus libros y tu lectura en este dispositivo se quedan."
 
 msgid "Your password, to confirm"
 msgstr "Tu contraseña, para confirmar"
@@ -713,8 +713,8 @@ msgstr "Solicitudes de amistad"
 msgid "Decline"
 msgstr "Rechazar"
 
-msgid "You haven't added friends yet. Find them by their username: you'll see what they read, compare and read books together."
-msgstr "Todavía no agregaste amigos. Buscalos por su usuario: vas a ver qué leen, comparar y leer libros juntos."
+msgid "You haven't added friends yet. Find them by their username: you'll see what they read and compare your progress."
+msgstr "Todavía no agregaste amigos. Buscalos por su usuario: vas a ver qué leen y comparar tu progreso."
 
 msgid "Requests sent"
 msgstr "Solicitudes enviadas"
@@ -855,8 +855,8 @@ msgstr "Ver perfil"
 msgid "Read with your people."
 msgstr "Leé con los tuyos."
 
-msgid "Each book where you left it, on every device. Friends, books read together, statistics. Optional, and free."
-msgstr "Cada libro donde lo dejaste, en todos tus dispositivos. Amigos, libros en grupo, estadísticas. Opcional y gratis."
+msgid "Each book where you left it, on every device. Friends and statistics. Optional, and free."
+msgstr "Cada libro donde lo dejaste, en todos tus dispositivos. Amigos y estadísticas. Opcional y gratis."
 
 msgid "Welcome back"
 msgstr "Qué bueno verte"
@@ -882,8 +882,8 @@ msgstr "Calificados"
 msgid "Finished"
 msgstr "Terminados"
 
-msgid "Find readers, see what your friends read and read books together."
-msgstr "Encontrá lectores, mirá qué leen tus amigos y leé libros en grupo."
+msgid "Find readers and see what your friends read."
+msgstr "Encontrá lectores y mirá qué leen tus amigos."
 
 msgid "Change picture"
 msgstr "Cambiar foto"
@@ -930,8 +930,8 @@ msgstr "Hoja"
 msgid "Go to the note"
 msgstr "Ir a la nota"
 
-msgid "Colophon Connect keeps your reading the same on all your devices, and, if you want, lets you read with friends. Turn on only what you want: with the social side off, it just syncs."
-msgstr "Colophon Connect mantiene tu lectura igual en todos tus dispositivos y, si querés, te deja leer con amigos. Activá solo lo que quieras: sin la parte social, solo sincroniza."
+msgid "Choose what Colophon Connect syncs across your devices. Social features are optional."
+msgstr "Elegí qué sincroniza Colophon Connect entre tus dispositivos. Las funciones sociales son opcionales."
 
 msgid "Sync"
 msgstr "Sincronización"
@@ -951,8 +951,8 @@ msgstr "Los minutos que leés cada día, para tus estadísticas en todos tus dis
 msgid "Social features"
 msgstr "Funciones sociales"
 
-msgid "Off, Connect only syncs: no friends, activity or reading together, and Colophon asks the server for none of it."
-msgstr "Apagadas, Connect solo sincroniza: sin amigos, actividad ni lectura en grupo, y Colophon no le pide nada de eso al servidor."
+msgid "Off, Connect only syncs: no friends or activity, and Colophon asks the server for none of it."
+msgstr "Apagadas, Connect solo sincroniza: sin amigos ni actividad, y Colophon no le pide nada de eso al servidor."
 
 msgid "Find readers, add friends and see their favorites."
 msgstr "Encontrá lectores, sumá amigos y mirá sus favoritos."
@@ -1047,8 +1047,8 @@ msgstr "Tus amigos y este libro"
 msgid "Read with friends"
 msgstr "Leé con amigos"
 
-msgid "With Colophon Connect, rate and review this book, recommend it to a friend, or read it together. It's optional, and free."
-msgstr "Con Colophon Connect podés puntuar y reseñar este libro, recomendárselo a un amigo o leerlo juntos. Es opcional y gratis."
+msgid "With Colophon Connect, rate and review this book or recommend it to a friend. It's optional, and free."
+msgstr "Con Colophon Connect podés puntuar y reseñar este libro o recomendárselo a un amigo. Es opcional y gratis."
 
 msgid "Learn more"
 msgstr "Saber más"
@@ -1919,3 +1919,45 @@ msgstr "Los capítulos siguen uno tras otro en una sola columna larga que despla
 
 msgid "Scrolling"
 msgstr "Desplazamiento"
+
+msgid "Back to sign in"
+msgstr "Volver al inicio de sesión"
+
+msgid "Forgot your password?"
+msgstr "¿Olvidaste tu contraseña?"
+
+msgid "Recovery code"
+msgstr "Código de recuperación"
+
+msgid "New password"
+msgstr "Nueva contraseña"
+
+msgid "Reset password"
+msgstr "Restablecer contraseña"
+
+msgid "Generate code"
+msgstr "Generar código"
+
+msgid "Save this single-use code somewhere safe. A new code replaces the old one. Resetting your password signs out all devices."
+msgstr "Guardá este código de un solo uso en un lugar seguro. Un código nuevo reemplaza al anterior. Al restablecer la contraseña se cierran todas las sesiones."
+
+msgid "OPDS catalog"
+msgstr "Catálogo OPDS"
+
+msgid "Catalog address"
+msgstr "Dirección del catálogo"
+
+msgid "Open catalog"
+msgstr "Abrir catálogo"
+
+msgid "Could not open this catalog."
+msgstr "No se pudo abrir este catálogo."
+
+msgid "No compatible links."
+msgstr "No hay enlaces compatibles."
+
+msgid "Public HTTPS catalogs. EPUB and PDF links open in your browser."
+msgstr "Catálogos públicos HTTPS. Los enlaces EPUB y PDF se abren en el navegador."
+
+msgid "Many Connect features are still in development and may change or fail."
+msgstr "Muchas funciones de Connect todavía están en desarrollo y pueden cambiar o fallar."

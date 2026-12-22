@@ -214,6 +214,19 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
         hex(&bytes)
     }
 
+    /// Resolve required columns and migrations without scanning account data.
+    pub async fn check_schema(&self) -> Result<(), Fail> {
+        self.db
+            .query(
+                "SELECT u.salt, r.hash, s.created FROM users u
+            LEFT JOIN recovery_codes r ON r.user=u.id
+            LEFT JOIN suspensions s ON s.user=u.id LIMIT 0",
+                &[],
+            )
+            .await?;
+        Ok(())
+    }
+
     // Accounts.
 
     /// A new account with the stretched password `key`, kept as a salted
@@ -266,7 +279,7 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
             return Err(Fail::new(429, "too_many", "Too many tries. Wait a few minutes."));
         }
         let kept = self
-            .one::<Kept>("SELECT id, salt, secret FROM users WHERE username = ?1", params![username])
+            .one::<Kept>("SELECT id, salt, secret FROM users WHERE username = ?1 AND id NOT IN (SELECT user FROM suspensions)", params![username])
             .await?;
         // Without the account, hash all the same, so both take as long.
         let matched = match &kept {
@@ -300,6 +313,48 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
         }
     }
 
+    /// Recovery codes are independent of password keys. Only the hash persists.
+    pub async fn recovery_code(&self, user: User, token: &str, key: &str) -> Result<String, Fail> {
+        let me = self.me(user).await?;
+        self.log_in(&me.username, key).await?;
+        let code = self.random_hex(16);
+        let changed = self
+            .db
+            .run(
+                "INSERT OR REPLACE INTO recovery_codes (user, hash)
+             SELECT id, ?1 FROM users WHERE id = ?2 AND username = ?3
+             AND EXISTS (SELECT 1 FROM tokens WHERE user = ?2 AND hash = ?4)",
+                &[hash_token(&code).into(), user.0.into(), me.username.into(), hash_token(token).into()],
+            )
+            .await?;
+        if changed.rows == 0 {
+            return Err(Fail::new(401, "signed_out", "Sign in again."));
+        }
+        Ok(code)
+    }
+
+    pub async fn recover(&self, form: &Recover) -> Result<(), Fail> {
+        let invalid = || Fail::new(403, "bad_code", "Invalid or used recovery code.");
+        if !valid_username(&form.username) || !valid_key(&form.key) || form.code.len() != 32 {
+            return Err(invalid());
+        }
+        let salt = self.random_hex(16);
+        let secret = secret_of(&salt, &form.key);
+        let changed = self
+            .db
+            .run(
+                "UPDATE users SET salt = ?1, secret = ?2 WHERE username = ?3
+             AND id IN (SELECT user FROM recovery_codes WHERE hash = ?4)
+             AND id NOT IN (SELECT user FROM suspensions)",
+                &[salt.into(), secret.into(), (&form.username).into(), hash_token(&form.code).into()],
+            )
+            .await?;
+        if changed.rows == 0 {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
     /// A new session token for the reader; only its hash is kept.
     pub async fn new_token(&self, user: User) -> Result<String, Fail> {
         let token = self.random_hex(32);
@@ -316,8 +371,12 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
         struct Owner {
             user: i64,
         }
-        let owner =
-            self.one::<Owner>("SELECT user FROM tokens WHERE hash = ?1", params![hash_token(token)]).await?;
+        let owner = self
+            .one::<Owner>(
+                "SELECT user FROM tokens WHERE hash = ?1 AND user NOT IN (SELECT user FROM suspensions)",
+                params![hash_token(token)],
+            )
+            .await?;
         Ok(owner.map(|o| User(o.user)))
     }
 
@@ -948,7 +1007,7 @@ impl<'a, D: Db, H: Host> Store<'a, D, H> {
                             CASE WHEN e.kind = 'rated' THEN COALESCE(r.review, '') ELSE '' END AS review
                      FROM events e JOIN users u ON u.id = e.user JOIN books b ON b.id = e.book
                      LEFT JOIN ratings r ON r.user = e.user AND r.book = e.book
-                     WHERE e.user IN (SELECT b FROM friends WHERE a = ?1) AND (e.target IS NULL OR e.target = ?1)
+                     WHERE e.kind != 'grouped' AND e.user IN (SELECT b FROM friends WHERE a = ?1) AND (e.target IS NULL OR e.target = ?1)
                      ORDER BY e.at DESC, e.id DESC LIMIT 100"
                 ),
                 params![me.0],

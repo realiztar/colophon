@@ -6,15 +6,15 @@
   <img alt="GPL-3.0 license" src="https://img.shields.io/badge/license-GPL--3.0-e3a857?style=flat-square&labelColor=1f1d1a">
   <img alt="Android, Windows and Linux" src="https://img.shields.io/badge/Android%20·%20Windows%20·%20Linux-292622?style=flat-square">
   <img alt="Made with Rust" src="https://img.shields.io/badge/Rust-292622?style=flat-square&logo=rust&logoColor=efe9de">
-  <img alt="Status: technical trial" src="https://img.shields.io/badge/status-Phase%200-aaa398?style=flat-square&labelColor=1f1d1a">
+  <img alt="Status: ALPHA" src="https://img.shields.io/badge/status-ALPHA-aaa398?style=flat-square&labelColor=1f1d1a">
 </p>
 
-**Colophon** is an ebook library and reader for Android, Windows and Linux. It is made so that reading on a screen feels calm and cared for: good typography, smooth motion, colors that follow your system, and your data always on your device.
+**Colophon** is an ebook library and reader for Android, Windows and Linux. It is made so that reading on a screen feels calm and cared for: good typography, smooth motion, colors that follow your system, and a library you can use offline.
 
-It reads DRM-free EPUB, PDF, comics and manga and a dozen other formats, reads aloud, and plays audiobooks. It ships no books, needs no account and sends nothing anywhere.
+It reads DRM-free EPUB, PDF, comics and manga and a dozen other formats, reads aloud, and plays audiobooks. You can read your own books without an account. Connect and other online features are optional.
 
 > [!NOTE]
-> Colophon is young: each release has builds for Windows, Linux and Android, and Android is the newest of the three. The screenshots show a library of public-domain books and test accounts on a local Connect server.
+> Colophon is in ALPHA. Many features are still in development. Connect registration is closed, and Android sign-in and sync still need testing on physical devices. The screenshots use public-domain books and test accounts.
 
 <p align="center">
   <img src="docs/images/home.png" alt="Colophon's Home on desktop: the book you are reading with its chapter and time left, your week, your streak and the books you have finished." width="100%">
@@ -39,7 +39,7 @@ It reads DRM-free EPUB, PDF, comics and manga and a dozen other formats, reads a
 - **Formats**: EPUB; PDF; DjVu; comics and manga in CBZ, CBR, CB7 and CBT; MOBI and AZW3 without DRM, FB2, DOCX, ODT, RTF, Markdown, HTML and plain text, which become EPUB on the way in; and audiobooks in M4B, MP3, M4A, Ogg, Opus, FLAC and WAV, one file or a folder of tracks.
 - **Home**: the book you are reading, tinted with its cover's colors, with the chapter you are in, the time left and a button to pick up exactly where you left off. Below it: the books you have finished and, with Connect, your week of reading and your streak; the other books you have started; the ones you added last; your collections; what your friends are doing; your favorites; and a way into Discover.
 - **Library**: a cover grid that adapts to the window, each book's progress marked by a ribbon. Search by title or author, filter by **In progress**, **Not started**, **Finished** or **Favorites**, and sort by last added, last read, title, author or progress. Group books in **collections** (a saga, a course, the summer's reading) and give them **tags** of your own that cut across collections; filter by one or several. On a wide window, a book's card stands beside the grid with its description, progress and actions.
-- **Everything in one menu**: right-click a book (or use its ⋯ button) to continue reading, open its page, edit its details, change its cover, mark it as a favorite, put it in a collection, tag it, read it with friends, recommend it, show it in its folder, export or replace the file, reset its progress, leave it out of sync, or remove it.
+- **Everything in one menu**: right-click a book (or use its ⋯ button) to continue reading, open its page, edit its details, change its cover, mark it as a favorite, put it in a collection, tag it, recommend it, show it in its folder, export or replace the file, reset its progress, leave it out of sync, or remove it.
 - **Edit details**: change a book's title, author, series and description for Colophon alone; the EPUB file stays as it is. If Connect takes a book for the wrong one, look it up in Open Library and choose the right edition.
 - **A book's page**: the cover, your progress and the time left, what the book is about and its subjects, its details (published, publisher, language, length in pages and hours, chapters, file), the collections and tags you gave it, your review, and what your friends think of it. A watermarked copy says what its watermark says. It opens inside the window, beside the menu.
 - **Reader**: pages laid out by Colophon's own engine, equations (MathML) included, hyphenated in every language there are patterns for. One page at a time, two side by side like an open book, or one long column to scroll; pages turn with a slide, a leaf or a page curl. Right-to-left books turn the other way, and fixed-layout books keep the publisher's pages. Contents, bookmarks, search with whole words and match case, a history to go back to where you jumped from, and text settings (font, size, spacing, margins, indents, line length, justified text and page color) that a book can keep for itself. Add fonts of your own (TrueType, OpenType, WOFF) and read in them.
@@ -53,7 +53,7 @@ It reads DRM-free EPUB, PDF, comics and manga and a dozen other formats, reads a
 - **Assistant** (optional): explain the pages you are on, recap the story so far, translate them, or ask anything about the book. Answers never go past the page you are on. It uses your own key, from Anthropic or any service that speaks OpenAI's API (a local one included), and shows you the text before anything is sent.
 - **Shelf**: your books in 3D, standing on wooden ledges and turning toward the pointer, with a flat version for more modest hardware.
 - **Discover**: millions of books from [Open Library](https://openlibrary.org)'s open catalog, in rows (most read this week, best rated, new, in Spanish, free classics, subjects), with search and filters: **Free only**, the book's **language**, when it was **published** (from before 1800 to the last five years), its **length**, and the **order** of a list (most read, best rated, newest, oldest). Covers come from a cache on disk and over shared connections, nearest rows first, so they appear quickly. A book's page shows its description, rating and where to get it: free public-domain editions from Standard Ebooks and Project Gutenberg first, then ebook stores. Colophon sells nothing, and books you already have are marked.
-- **Colophon Connect** (optional, free): an account that syncs each book's progress and your reading time between devices, and adds the social side. You choose what syncs, and with the social side off Connect only syncs. Your statistics (time read, streaks, best day, books finished each year), a profile with your favorite books (ranked or not, each with a note on why you love it), **reviews** with stars and a few words, friends and their activity, comparing progress side by side, recommending a book to a friend, and **reading together**: a group reads one book, each at their own pace, with a place in the book kept apart from your personal progress and an optional shared goal. Your ratings, favorites and your friends' picks feed a **Picked for you** row in Discover. Without Connect you still see your books' progress and how many you have finished.
+- **Colophon Connect** (optional, free): an account that syncs each book's progress and your reading time between devices, and adds the social side. You choose what syncs, and with the social side off Connect only syncs. Your statistics (time read, streaks, best day, books finished each year), a profile with your favorite books (ranked or not, each with a note on why you love it), **reviews** with stars and a few words, friends and their activity, comparing progress side by side, recommending a book to a friend. Your ratings, favorites and your friends' picks feed a **Picked for you** row in Discover. Without Connect you still see your books' progress and how many you have finished.
 - **Color**: takes your system's accent color (Material You on Android, the Windows accent or your Linux desktop's) and falls back to Colophon's amber. Each book tints its page with the colors of its cover.
 - **Languages**: English and Spanish. Colophon starts in English, or in your system's language the first time it opens if it speaks it; you can choose another from the list in Settings at any time. Light and dark themes, and respect for the reduce-motion setting.
 - **A classic Windows installer** (choose the folder, shortcuts, just you or everyone) that updates from inside the app.
@@ -89,7 +89,11 @@ It reads DRM-free EPUB, PDF, comics and manga and a dozen other formats, reads a
 
 ### What's next
 
-[The roadmap](docs/roadmap.md) lists every feature with its status. Next come true vertical layout for Chinese, Japanese and Korean books, zoom in fixed-layout books, and long equations that break across lines. Further on: OPDS catalogs, widgets, Connect on Android, books protected with Readium LCP (it needs a license from EDRLab) and a supporter tier, which stays off until payments are in place.
+[The roadmap](docs/roadmap.md) lists every feature with its status. Fixed pages can be enlarged with the reader’s zoom tool. Display equations wrap at selected operators. Discover opens public HTTPS OPDS catalogs and hands EPUB and PDF downloads to your browser.
+
+Android includes a weekly reading widget and keeps the Connect session encrypted with Android Keystore. To prepare for a forgotten password, generate a one-time recovery code in Edit profile and keep it somewhere safe. Reading groups are paused. Google sign-in and payments are disabled.
+
+True vertical layout for Chinese, Japanese and Korean books and Readium LCP support remain pending. LCP requires a license from EDRLab. See [Connect operations and device checks](docs/connect-operations.md) for configuration and test instructions.
 
 ## Privacy
 
@@ -104,11 +108,11 @@ It reads DRM-free EPUB, PDF, comics and manga and a dozen other formats, reads a
 
 ## Download
 
-Colophon is in [Releases](https://github.com/realiztar/colophon/releases):
+When ALPHA builds are available, you’ll find them under [Releases](https://github.com/realiztar/colophon/releases).
 
-- **Windows**: download `Colophon-Setup.exe` and follow the wizard. Windows may warn that the program comes from an unknown publisher, because it is not signed yet. In that warning, choose **More info** and then **Run anyway**.
+- **Windows**: download `Colophon-Setup.exe` and follow the wizard. The ALPHA installer may be unsigned.
 - **Linux** (x86-64): download `Colophon-Linux-x86_64.tar.gz`, unpack it and run `colophon`. Reading aloud uses Speech Dispatcher; if your system has no voice, install `speech-dispatcher` and `espeak-ng`.
-- **Android**: download `Colophon-Android.apk` and open it on your phone. Android asks you to allow installing apps from your browser or file manager the first time.
+- **Android**: download `Colophon-Android.apk` and open it on your phone. The Android package uses a development signing key. An update requires the same signing key as the installed app.
 
 ## Building from source
 

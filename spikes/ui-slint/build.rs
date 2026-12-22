@@ -6,6 +6,7 @@ fn main() {
         .with_bundled_translations("lang")
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config).expect("the Slint UI compiles");
+    println!("cargo:rerun-if-env-changed=COLOPHON_CONNECT_URL");
     println!("cargo:rerun-if-env-changed=COLOPHON_BUILD");
     println!("cargo:rerun-if-env-changed=COLOPHON_VERSION");
 

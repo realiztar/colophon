@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/week_card" android:orientation="vertical"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/week_background" android:padding="14dp" android:gravity="center_vertical">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Colophon" android:fontFamily="serif" android:textSize="18sp" android:textColor="#F4BC62"/>
+    <TextView android:id="@+id/week_time" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="16sp" android:textColor="#FFF9EE" android:layout_marginTop="4dp"/>
+    <TextView android:id="@+id/week_streak" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="13sp" android:textColor="#E2DAD0"/>
+</LinearLayout>

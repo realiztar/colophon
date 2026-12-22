@@ -28,8 +28,9 @@ use colophon_media::{Action, Labels, Playback};
 
 #[cfg(target_os = "android")]
 pub use platform::{
-    AndroidMedia, AndroidSpeech, init, keep_screen_on, open_media, opened_with, pick_books, pick_fonts,
-    save_document, set_brightness, set_immersive, set_orientation, share_text,
+    AndroidMedia, AndroidSpeech, init, keep_screen_on, load_session, open_link, open_media, opened_with,
+    pick_avatar, pick_books, pick_fonts, reading_week, save_document, save_session, set_brightness,
+    set_immersive, set_orientation, share_text,
 };
 
 /// The kinds of font file the picker offers: TrueType, OpenType, WOFF and
@@ -377,6 +378,11 @@ mod platform {
                 pub fn new(activity: android.app.Activity),
             },
             methods {
+                pub fn open_link(address: JString) -> jboolean,
+                pub fn reading_week(day: JString, time: JString, streak: JString, prompt: JString),
+                pub fn save_session(token: JString) -> jboolean,
+                pub fn load_session() -> JString,
+                pub fn pick_avatar(request: jlong),
                 pub fn pick_books(request: jlong, mime_types: JString[]),
                 pub fn opened_with() -> JString[],
                 pub fn save_document(request: jlong, name: JString, mime_type: JString, bytes: jbyte[]),
@@ -505,6 +511,46 @@ mod platform {
             .and_then(|vm| vm.attach_current_thread(|env| f(env, helper.as_ref())))
             .map_err(|e| log::error!("{what}: {e}"))
             .ok()
+    }
+
+    pub fn open_link(address: &str) -> bool {
+        with_helper("open_link", |env, helper| {
+            let address = JString::new(env, address)?;
+            helper.open_link(env, &address)
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn reading_week(day: &str, time: &str, streak: &str, prompt: &str) {
+        with_helper("reading_week", |env, helper| {
+            let day = JString::new(env, day)?;
+            let time = JString::new(env, time)?;
+            let streak = JString::new(env, streak)?;
+            let prompt = JString::new(env, prompt)?;
+            helper.reading_week(env, &day, &time, &streak, &prompt)
+        });
+    }
+
+    /// Save an encrypted Connect session, or remove it with an empty token.
+    pub fn save_session(token: &str) -> bool {
+        with_helper("save_session", |env, helper| {
+            let token = JString::new(env, token)?;
+            helper.save_session(env, &token)
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn load_session() -> Option<String> {
+        with_helper("load_session", |env, helper| helper.load_session(env)?.try_to_string(env))
+            .filter(|s| !s.is_empty())
+    }
+
+    /// None means cancellation. Read before the Java callback deletes its copy.
+    pub fn pick_avatar(done: impl FnOnce(Option<std::io::Result<Vec<u8>>>) + Send + 'static) {
+        let request = PICKS.add(Box::new(move |paths| done(paths.first().map(std::fs::read))));
+        if with_helper("pick_avatar", |env, helper| helper.pick_avatar(env, request)).is_none() {
+            PICKS.finish(request, Vec::new());
+        }
     }
 
     /// Opens the system's file picker for books, several at once.

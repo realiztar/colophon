@@ -110,3 +110,14 @@ fn wide_images_are_detected_in_tiles_without_losing_or_doubling_words() {
     // Three lines a copy, and no stray piece of a line read twice.
     assert_eq!(page.lines.len(), 12, "{:?}", page.text());
 }
+
+#[cfg(not(target_os = "android"))]
+#[test]
+#[ignore = "needs COLOPHON_TESSERACT, Spanish language data and COLOPHON_SPANISH_FIXTURE"]
+fn spanish_accents() {
+    let engine = colophon_ocr::Tesseract::configured().unwrap();
+    let picture = image::open(std::env::var_os("COLOPHON_SPANISH_FIXTURE").unwrap()).unwrap().into_rgba8();
+    let page = engine.recognize(&picture).unwrap();
+    assert!(page.text().contains("canción"), "{}", page.text());
+    assert!(page.text().contains("niño"), "{}", page.text());
+}

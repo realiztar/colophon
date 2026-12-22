@@ -211,7 +211,13 @@ impl Chapter {
             font_ctx: Some(fonts.clone()),
             ..Default::default()
         };
-        let mut doc = HtmlDocument::from_xml(&crate::math::draw_equations(xml_compatible(&source)), config);
+        let mut doc = HtmlDocument::from_xml(
+            &crate::math::draw_equations(
+                xml_compatible(&source),
+                if fixed.is_some() { f32::INFINITY } else { settings.page_width / settings.font_size },
+            ),
+            config,
+        );
         let parse = start.elapsed();
 
         let start = Instant::now();

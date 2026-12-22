@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 
 use android_build::{Dexer, JavaBuild};
 
-const JAVA_SOURCES: [&str; 4] = [
+const JAVA_SOURCES: [&str; 5] = [
     "java/dev/colophon/ColophonAndroid.java",
+    "java/dev/colophon/ReadingWidget.java",
     // The media controls, and the service that keeps the book playing.
     "java/dev/colophon/MediaPlayback.java",
     "java/dev/colophon/PlaybackService.java",

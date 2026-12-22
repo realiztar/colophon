@@ -10,9 +10,8 @@
 # them; "[android]" for the Android jobs alone, which saves the Windows
 # minutes GitHub bills twice; "[desktop]" for the Windows and Linux ones;
 # "[windows]" for Windows alone. "[release]" builds for Windows, Linux and
-# Android and publishes the builds as a GitHub release: Colophon-Setup.exe,
-# the Windows installer, which the installed app also downloads to update
-# itself; Colophon-Android.apk; and Colophon-Linux-x86_64.tar.gz. Any of
+# Android and prepares an ALPHA draft on GitHub with Colophon-Setup.exe,
+# Colophon-Android.apk and Colophon-Linux-x86_64.tar.gz. Any of
 # these tags also runs the checks. A tag elsewhere in the message, say in
 # its explanation, asks for nothing.
 #
@@ -28,6 +27,11 @@ on:
   pull_request:
     paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
+    inputs:
+      prepare_alpha:
+        description: Prepare a draft ALPHA release with the three builds
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,6 +53,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  COLOPHON_CONNECT_URL: ${{ vars.COLOPHON_CONNECT_URL || 'https://colophon-connect.realiztar-colophon.workers.dev' }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
 
@@ -86,6 +91,11 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: python3 tools/test-connect-admin.py
+      - name: Check Cloudflare Worker
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --locked --manifest-path connect-worker/Cargo.toml --target wasm32-unknown-unknown
       - name: Shell scripts
         run: shellcheck tools/*/*.sh
 
@@ -112,12 +122,13 @@ jobs:
         id: spikes
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
+          PREPARE_ALPHA: ${{ inputs.prepare_alpha }}
         run: |
           subject="${MESSAGE%%$'\n'*}"
           asked() { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$subject" == *"[$1]"* ]]; }
           android=false desktop=false systems=()
           release=false
-          if [[ "$subject" == *"[release]"* ]]; then release=true; fi
+          if [[ "$subject" == *"[release]"* || "$PREPARE_ALPHA" == true ]]; then release=true; fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
           if asked build || asked android || [[ $release == true ]]; then android=true; fi
           if asked build || asked desktop || asked windows || [[ $release == true ]]; then
@@ -403,7 +414,7 @@ jobs:
   # newest installer in Settings, "Check for updates", and runs it silently
   # over itself.
   release:
-    name: Release (Windows, Linux, Android)
+    name: Draft ALPHA (Windows, Linux, Android)
     needs: [books, desktop, android]
     if: needs.books.outputs.release == 'true'
     runs-on: windows-latest
@@ -436,6 +447,12 @@ jobs:
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           if [[ ! -x "$iscc" ]]; then choco install innosetup -y --no-progress; fi
           "$iscc" /? | head -2 || true
+      - name: Sign Windows application
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: ./tools/windows/sign.ps1 -File out/colophon-windows/colophon.exe
       # Git's bash turns arguments that start with "/" into paths: not
       # these, ISCC's options.
       - name: Colophon-Setup.exe
@@ -447,13 +464,19 @@ jobs:
           "/DSource=$(cygpath -w "$PWD/out/colophon-windows")"
           "/DOutput=$(cygpath -w "$PWD/out")"
           tools/windows/colophon.iss
+      - name: Sign Windows installer
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: ./tools/windows/sign.ps1 -File out/Colophon-Setup.exe
       - name: Android and Linux files
         run: |
           cp out/colophon-android/colophon.apk out/Colophon-Android.apk
           cp out/colophon-linux/colophon-linux.tar.gz out/Colophon-Linux-x86_64.tar.gz
-      - name: Publish
+      - name: Prepare draft prerelease
         run: >-
-          gh release create "v$VERSION"
+          gh release create "v$VERSION-alpha.1"
           out/Colophon-Setup.exe out/Colophon-Android.apk out/Colophon-Linux-x86_64.tar.gz
-          --latest --title "Colophon $VERSION" --target "$GITHUB_SHA"
+          --draft --prerelease --latest=false --title "Colophon $VERSION ALPHA" --target "$GITHUB_SHA"
           --notes-file tools/release-notes.md

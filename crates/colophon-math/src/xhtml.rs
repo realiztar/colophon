@@ -26,6 +26,11 @@ const XHTML: &str = "http://www.w3.org/1999/xhtml";
 /// is not well-formed XML). Named HTML entities must already be numeric
 /// references (colophon-epub's `xml_compatible`); MathML's are handled here.
 pub fn replace_math(xhtml: &str) -> Option<String> {
+    replace_math_at_width(xhtml, f32::INFINITY)
+}
+
+/// Like [`replace_math`], with the available width for display math in em.
+pub fn replace_math_at_width(xhtml: &str, width: f32) -> Option<String> {
     // `<math>`, or `<m:math>` and the like: most chapters have none.
     if !xhtml.contains("<math") && !xhtml.contains(":math") {
         return None;
@@ -44,7 +49,7 @@ pub fn replace_math(xhtml: &str) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for node in equations {
-        let Some(markup) = replacement(node) else { continue };
+        let Some(markup) = replacement(node, width) else { continue };
         let range = node.range();
         out.push_str(&text[last..range.start]);
         out.push_str(&markup);
@@ -64,10 +69,10 @@ fn is_math(node: &Node<'_, '_>) -> bool {
 }
 
 /// The markup that stands for `math`, if any.
-fn replacement(math: Node<'_, '_>) -> Option<String> {
+fn replacement(math: Node<'_, '_>, width: f32) -> Option<String> {
     let alt = escape(&alt_text(math));
     let id = math.attribute("id").map(|id| format!(r#" id="{}""#, escape(id))).unwrap_or_default();
-    match crate::render_node(math, &Options { color: "currentColor", display: None }) {
+    match crate::render_at_width(math, &Options { color: "currentColor", display: None }, width) {
         Ok(equation) => {
             // Layout rounds the box to whole pixels, and fitting the drawing
             // into it with its proportions kept would shrink it by up to a

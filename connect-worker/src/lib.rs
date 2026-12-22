@@ -44,7 +44,9 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<Resp
         content_type: content_type.as_deref(),
         body: &body,
     };
-    let reply = handle(&db, &Runtime, &request).await;
+    let registration_closed =
+        env.var("COLOPHON_REGISTRATION").is_ok_and(|policy| policy.to_string() == "closed");
+    let reply = handle(&db, &Runtime { registration_closed }, &request).await;
     let response = Response::from_bytes(reply.body)?.with_status(reply.status);
     response.headers().set("Content-Type", reply.content_type)?;
     if let Some(cache) = reply.cache {
@@ -54,9 +56,15 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<Resp
 }
 
 /// The Workers runtime's clock and random numbers.
-struct Runtime;
+struct Runtime {
+    registration_closed: bool,
+}
 
 impl Host for Runtime {
+    fn registration_open(&self) -> bool {
+        !self.registration_closed
+    }
+
     fn now(&self) -> i64 {
         (Date::now().as_millis() / 1000) as i64
     }

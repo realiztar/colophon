@@ -18,9 +18,9 @@ pub mod store;
 use db::{Db, DbError};
 use store::{Store, User};
 
-/// The tables, as SQL. The axum server runs it at every start; it is also
-/// the Worker's first D1 migration, word for word.
-pub const SCHEMA: &str = include_str!("schema.sql");
+/// Idempotent migrations run by SQLite at startup and by D1 on deployment.
+pub const SCHEMA: &str =
+    concat!(include_str!("schema.sql"), include_str!("../../../connect-worker/migrations/0002_accounts.sql"));
 
 /// The largest request body: a picture and some room.
 pub const MAX_BODY: usize = MAX_AVATAR + 64 * 1024;
@@ -31,6 +31,10 @@ pub trait Host {
     fn now(&self) -> i64;
     /// Fills `bytes` from a secure random source.
     fn random(&self, bytes: &mut [u8]);
+    /// Whether this deployment accepts new accounts.
+    fn registration_open(&self) -> bool {
+        true
+    }
 }
 
 /// Something the server says no to, as the app reads it.
@@ -81,7 +85,9 @@ pub struct Reply {
 impl Reply {
     fn json(value: &impl Serialize) -> Self {
         match serde_json::to_vec(value) {
-            Ok(body) => Reply { status: 200, content_type: "application/json", cache: None, body },
+            Ok(body) => {
+                Reply { status: 200, content_type: "application/json", cache: Some("no-store"), body }
+            }
             Err(_) => Reply::fail(Fail::new(500, "server", "Something went wrong on the server.")),
         }
     }
@@ -134,6 +140,13 @@ pub async fn handle(db: &impl Db, host: &impl Host, request: &Request<'_>) -> Re
     };
     let segments: Vec<String> = rest.split('/').map(decode).collect();
     let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
+    if request.method == "POST" && segments == ["signup"] && !host.registration_open() {
+        return Reply::fail(Fail::new(
+            403,
+            "registration_closed",
+            "Registration is closed during the Connect alpha.",
+        ));
+    }
     let store = Store::new(db, host);
     match route(&store, request, &segments).await {
         Ok(reply) => reply,
@@ -148,11 +161,26 @@ fn ok<T: Serialize>(value: T) -> Answer {
 }
 
 async fn route<D: Db, H: Host>(store: &Store<'_, D, H>, request: &Request<'_>, path: &[&str]) -> Answer {
+    if path == ["health"] && matches!(request.method, "GET" | "HEAD") {
+        store.check_schema().await?;
+        return ok("ready");
+    }
+    // Reading together is paused on both hosts, including for older clients.
+    // Leave the tables intact so existing data remains exportable.
+    if path.first() == Some(&"groups") {
+        return Ok(Reply::empty(404));
+    }
     let method = request.method;
     // Which methods each path takes: another method there is a 405, an
     // unknown path a 404.
     let allowed: &[&str] = match path {
-        ["signup"] | ["login"] | ["logout"] | ["recommend"] | ["reports"] => &["POST"],
+        ["recover"]
+        | ["me", "recovery"]
+        | ["signup"]
+        | ["login"]
+        | ["logout"]
+        | ["recommend"]
+        | ["reports"] => &["POST"],
         ["me"] => &["GET", "PATCH", "DELETE"],
         ["me", "avatar"] | ["favorites"] => &["PUT"],
         ["me", "export"] | ["stats"] | ["users"] | ["users", _] | ["users", _, "avatar"] | ["friends"] => {
@@ -176,6 +204,7 @@ async fn route<D: Db, H: Host>(store: &Store<'_, D, H>, request: &Request<'_>, p
 
     // Without an account.
     match path {
+        ["recover"] => return ok(store.recover(&json(request)?).await?),
         ["signup"] => return sign_up(store, json(request)?).await,
         ["login"] => return log_in(store, json(request)?).await,
         ["logout"] => {
@@ -192,6 +221,11 @@ async fn route<D: Db, H: Host>(store: &Store<'_, D, H>, request: &Request<'_>, p
     let user =
         store.user_of_token(token).await?.ok_or_else(|| Fail::new(401, "signed_out", "Sign in again."))?;
     match (method, path) {
+        ("POST", ["me", "recovery"]) => {
+            let password: Password = json(request)?;
+            let code = store.recovery_code(user, token, &password.key).await?;
+            ok(code)
+        }
         ("GET", ["me"]) => ok(store.me(user).await?),
         ("PATCH", ["me"]) => ok(store.change_me(user, &json(request)?).await?),
         ("DELETE", ["me"]) => delete_me(store, user, json(request)?).await,
@@ -359,7 +393,10 @@ mod tests {
 
     #[test]
     fn the_worker_migration_is_the_schema() {
-        assert_eq!(include_str!("../../../connect-worker/migrations/0001_schema.sql"), SCHEMA);
+        assert_eq!(
+            include_str!("../../../connect-worker/migrations/0001_schema.sql"),
+            include_str!("schema.sql")
+        );
     }
 
     #[test]

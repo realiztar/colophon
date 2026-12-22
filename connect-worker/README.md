@@ -1,7 +1,6 @@
 # Colophon Connect on Cloudflare Workers
 
-Colophon Connect (accounts, sync, statistics, friends, the feed and reading
-groups) as a [Cloudflare Worker](https://developers.cloudflare.com/workers/)
+Colophon Connect (accounts, sync, statistics, friends and the feed) as a [Cloudflare Worker](https://developers.cloudflare.com/workers/)
 written in Rust with [workers-rs](https://github.com/cloudflare/workers-rs),
 keeping its data in [D1](https://developers.cloudflare.com/d1/), Cloudflare's
 SQLite database.
@@ -24,8 +23,7 @@ Why Cloudflare, and what it costs: [docs/connect-infrastructure.md](../docs/conn
 - **Pictures are kept in D1**, as base64 text, at most 256 KB each. They
   can move to R2 later without changing the app: it asks for
   `/v1/users/{name}/avatar` and never sees where a picture is stored.
-- **Read Together is not live yet**: reading groups work as on the axum
-  server, by asking. Live updates would need a Durable Object per group.
+- **Reading groups are paused** on both hosts. The existing data stays in place.
 
 ## This directory
 
@@ -36,7 +34,7 @@ Why Cloudflare, and what it costs: [docs/connect-infrastructure.md](../docs/conn
   `crates/colophon-connect-core/src/schema.sql`; a test in that crate
   checks it.
 - `Cargo.toml`: a workspace of its own, left out of the main one, so the
-  main workspace's builds, Clippy and CI never build it. Its `target/`,
+  main workspace builds and Clippy exclude it. CI checks it separately. Its `target/`,
   `build/`, `node_modules/` and `.wrangler/` stay out of git.
 
 ## What you need
@@ -93,15 +91,17 @@ requests fail until the next day.
 ```bash
 cd connect-worker
 npx wrangler login
-npx wrangler d1 create colophon-connect
+# Only if this account does not have a colophon-connect-alpha database yet
+npx wrangler d1 create colophon-connect-alpha
 ```
 
-`d1 create` prints the new database's `database_id`. Put it in
-`wrangler.toml`, in place of the zeros, then:
+Resolve the database by name with the configuration helper. Check the UUID
+in the generated file before continuing. Back up an existing database first.
 
 ```bash
-npx wrangler d1 migrations apply colophon-connect --remote
-npx wrangler deploy
+node prepare-config.mjs
+npx wrangler d1 migrations apply colophon-connect-alpha --remote --config wrangler.remote.toml
+npx wrangler deploy --config wrangler.remote.toml
 ```
 
 The Worker answers at `https://colophon-connect.<your-subdomain>.workers.dev`,
@@ -137,19 +137,17 @@ How this Worker stays within them:
 - The compressed Worker is about 0.27 MB (0.65 MB uncompressed):
   `opt-level = "z"`, LTO, `panic = "abort"` and `wasm-opt -Oz`.
 - Signing in costs one SHA-256; the slow part, Argon2, runs on the device.
-- No request makes more than about a dozen queries. Lists of friends and
-  groups take one query for all of them, not one each, and a sync writes
+- No request makes more than about a dozen queries. The friends list uses one query, and a sync writes
   any number of books in four statements (`json_each`).
 - A picture of 256 KB takes about 340 KB of the 500 MB as base64.
 
 ## Changing the tables
 
 The schema is in one place, `crates/colophon-connect-core/src/schema.sql`,
-copied to `migrations/0001_schema.sql`. Until Connect has readers on
-Cloudflare, change both together. Once it does, a change needs a new
-migration here (`migrations/0002_….sql`, applied with
-`npx wrangler d1 migrations apply`) and the same change made safe to run
-at every start of the axum server.
+copied to `migrations/0001_schema.sql`. Keep existing migrations immutable. The shared schema also includes
+`0002_accounts.sql` for recovery codes and moderation. Include future migrations
+in the shared schema and make them safe to repeat at SQLite startup.
+See [operations](../docs/connect-operations.md).
 
 ## License
 

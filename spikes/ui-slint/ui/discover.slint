@@ -8,7 +8,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Type } from "theme.slint";
 import { Ripple, Press, FilledButton, QuietButton, IconButton, Hardcover, RibbonLoader, Ribbon } from "widgets.slint";
-import { RateStars, Heart } from "social.slint";
+import { RateStars, Heart, Entry } from "social.slint";
 import { Strip } from "organize.slint";
 
 export struct FoundBook {
@@ -43,6 +43,12 @@ export struct StoreLink {
 
 // What Rust feeds the screen, and what the screen asks of it.
 export global Finds {
+    in-out property <string> catalog-url;
+    in property <bool> catalog-busy;
+    in property <bool> catalog-failed;
+    in property <bool> catalog-loaded;
+    in property <[StoreLink]> catalog-rows;
+    callback catalog(string);
     in property <[DiscoverRow]> rows;
     // Only free books in the public domain.
     in-out property <bool> free;
@@ -1073,6 +1079,7 @@ component FoundDetail inherits Rectangle {
 }
 
 export component Discover inherits Rectangle {
+    property <bool> browsing;
     in property <length> inset-bottom;
     // A phone or tablet: no arrows over the rows.
     in property <bool> touch-screen;
@@ -1098,6 +1105,7 @@ export component Discover inherits Rectangle {
 
     // Back closes what is open, the book's page first.
     public function back() -> bool {
+        if browsing { browsing = false; return true; }
         if Finds.detail-open {
             Finds.close-detail();
             return true;
@@ -1169,6 +1177,11 @@ export component Discover inherits Rectangle {
             height: 36px;
             HorizontalLayout {
                 spacing: 8px;
+                QuietButton {
+                    height: 36px;
+                    text: "OPDS";
+                    clicked => { browsing = true; }
+                }
                 Chip {
                     text: @tr("Free only");
                     on <=> Finds.free;
@@ -1367,6 +1380,66 @@ export component Discover inherits Rectangle {
         color: Theme.text-2;
         horizontal-alignment: center;
         wrap: word-wrap;
+    }
+
+    if browsing: Rectangle {
+        background: Theme.page;
+        TouchArea {}
+        VerticalLayout {
+            padding: root.pad;
+            spacing: 12px;
+            HorizontalLayout {
+                IconButton {
+                    icon: @image-url("icons/back.svg");
+                    label: @tr("Back");
+                    clicked => { browsing = false; }
+                }
+                Text {
+                    text: @tr("OPDS catalog");
+                    font-family: Type.serif;
+                    font-size: 24px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+            }
+            Entry {
+                label: @tr("Catalog address");
+                placeholder: "https://…";
+                text <=> Finds.catalog-url;
+                accepted => { Finds.catalog(Finds.catalog-url); }
+            }
+            FilledButton {
+                text: Finds.catalog-busy ? @tr("One moment…") : @tr("Open catalog");
+                enabled: !Finds.catalog-busy && Finds.catalog-url != "";
+                clicked => { Finds.catalog(Finds.catalog-url); }
+            }
+            Text {
+                text: Finds.catalog-failed ? @tr("Could not open this catalog.") :
+                    Finds.catalog-loaded && Finds.catalog-rows.length == 0 ? @tr("No compatible links.") :
+                    @tr("Public HTTPS catalogs. EPUB and PDF links open in your browser.");
+                wrap: word-wrap;
+                font-size: 14px;
+                color: Theme.text-2;
+            }
+            ListView {
+                for item in Finds.catalog-rows: Rectangle {
+                    height: 58px;
+                    accessible-role: button;
+                    accessible-label: item.name + " " + item.note;
+                    function follow() {
+                        if item.note == "OPDS" { Finds.catalog(item.url); }
+                        else { Finds.open-link(item.url); }
+                    }
+                    accessible-action-default => { follow(); }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: item.name; overflow: elide; color: Theme.text; vertical-alignment: center; }
+                        Text { text: item.note; color: Theme.accent; vertical-alignment: center; }
+                    }
+                    TouchArea { enabled: !Finds.catalog-busy; clicked => { follow(); } }
+                }
+            }
+        }
     }
 
     FoundDetail {

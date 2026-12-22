@@ -11,6 +11,8 @@
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- The books travel inside the APK or come through the system's file
          picker, which needs no permission. An audiobook plays on with the
          screen off or another app in front: in a foreground service of the
@@ -102,6 +104,13 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
+
+        <receiver android:name="dev.colophon.ReadingWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/reading_widget" />
+        </receiver>
 
         <!-- Hands a book's video to the app the reader picks to play it
              (ui-common's java/dev/colophon/MediaFiles.java): the one file,

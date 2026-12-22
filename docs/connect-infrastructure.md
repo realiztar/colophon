@@ -1,8 +1,7 @@
 # Hosting Colophon Connect: Neon and Cloudflare
 
 Colophon Connect is the optional online part of Colophon: accounts, reading
-progress across devices, friends, the feed, recommendations and reading
-groups. The app works the same without it.
+progress across devices, friends, the feed and recommendations. The app works the same without it.
 
 This note looks at one way to host it: Neon for PostgreSQL and accounts,
 Cloudflare Workers for the API, R2 for profile pictures and banners, and
@@ -54,7 +53,7 @@ Durable Objects:
 - Pictures stay in the database for now, as base64 text: R2 needs a
   payment card on the Cloudflare account. Moving them later does not
   change the app.
-- Read Together is still not live: no Durable Objects yet.
+- Reading groups are paused. See [current operations](connect-operations.md).
 
 The rest of this note is the study as it was written, before that work.
 

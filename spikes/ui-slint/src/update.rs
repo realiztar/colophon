@@ -102,7 +102,7 @@ struct Release {
     setup_url: String,
 }
 
-/// The newest release that has a Setup.exe.
+/// The newest stable release that has a Setup.exe.
 fn newest() -> Result<Option<Release>, String> {
     let body: serde_json::Value = ureq::get(RELEASES)
         .header("Accept", "application/vnd.github+json")
@@ -114,6 +114,9 @@ fn newest() -> Result<Option<Release>, String> {
         .map_err(|e| e.to_string())?;
     let mut best: Option<Release> = None;
     for release in body.as_array().into_iter().flatten() {
+        if release["prerelease"].as_bool() != Some(false) || release["draft"].as_bool() != Some(false) {
+            continue;
+        }
         let Some(tag) = release["tag_name"].as_str() else { continue };
         let setup = release["assets"]
             .as_array()

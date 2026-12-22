@@ -199,11 +199,21 @@ struct Stretched {
 }
 
 /// Lays out `root` (a `<math>` element, or any MathML element).
-pub(crate) fn layout(font: &MathFont, root: &Element, display: bool) -> Result<MathBox, Error> {
+pub(crate) fn layout(font: &MathFont, root: &Element, display: bool, width: f32) -> Result<MathBox, Error> {
     let layout = Layout { font, error: RefCell::new(None) };
     let style = Style::root(display);
     let b = if root.name == "math" {
-        layout.row(&root.children, layout.styled(root, style), Request::default())
+        let st = layout.styled(root, style);
+        let single = layout.row(&root.children, st, Request::default());
+        if display && width > 0.0 && single.width > width {
+            let mut row = root;
+            while row.children.len() == 1 && row.children[0].name == "mrow" {
+                row = &row.children[0];
+            }
+            layout.wrap(&row.children, st, width).unwrap_or(single)
+        } else {
+            single
+        }
     } else {
         layout.node(root, style, Request::default())
     };
@@ -690,6 +700,67 @@ impl Layout<'_> {
         }
         drawn.ink = ink.unwrap_or(Bounds::point(0.0, 0.0));
         drawn
+    }
+
+    /// Break only the outer display row, before a binary operator. Nested
+    /// structures and fenced expressions move as units. Keep one SVG so
+    /// the surrounding text's CFI paths remain unchanged.
+    fn wrap(&self, children: &[Element], st: Style, width: f32) -> Option<MathBox> {
+        let mut depth = 0usize;
+        let mut breaks = vec![0];
+        for (i, child) in children.iter().enumerate() {
+            if child.name != "mo" {
+                continue;
+            }
+            match child.text.trim() {
+                "(" | "[" | "{" | "⟨" => depth += 1,
+                ")" | "]" | "}" | "⟩" => depth = depth.saturating_sub(1),
+                "=" | "+" | "-" | "−" | "±" | "≤" | "≥" | "≈" | "≠" | "⇒"
+                    if depth == 0
+                        && i > 0
+                        && i + 1 < children.len()
+                        && children[i - 1].name != "mo"
+                        && child.attr("linebreak") != Some("nobreak") =>
+                {
+                    breaks.push(i)
+                }
+                _ => {}
+            }
+        }
+        if breaks.len() == 1 {
+            return None;
+        }
+        breaks.push(children.len());
+        let mut lines = Vec::new();
+        let mut start = 0;
+        let mut used = 0.0;
+        for pair in breaks.windows(2) {
+            let term = self.row(&children[pair[0]..pair[1]], st, Request::default());
+            // Allow for the infix operator's space when terms are joined.
+            if used > 0.0 && used + term.width + 0.5 * st.size > width {
+                lines.push(self.row(&children[start..pair[0]], st, Request::default()));
+                start = pair[0];
+                used = 0.0;
+            }
+            used += term.width + 0.5 * st.size;
+        }
+        if lines.is_empty() {
+            return None;
+        }
+        lines.push(self.row(&children[start..], st, Request::default()));
+        let mut out = MathBox {
+            width: lines.iter().map(|line| line.width).fold(0.0, f32::max),
+            ascent: lines[0].ascent,
+            ..MathBox::default()
+        };
+        let mut top = out.ascent;
+        for line in lines {
+            let y = top - line.ascent;
+            top = y - line.descent - 0.45 * st.size;
+            out.descent = line.descent - y;
+            out.add(line, 0.0, y);
+        }
+        Some(out)
     }
 
     /// Children side by side, operators spaced, fences stretched to the
@@ -1647,7 +1718,7 @@ mod tests {
         let doc = roxmltree::Document::parse(markup).expect("valid MathML");
         let root = crate::tree::from_node(doc.root_element());
         let display = doc.root_element().attribute("display") == Some("block");
-        layout(font(), &root, display).expect("laid out")
+        layout(font(), &root, display, f32::INFINITY).expect("laid out")
     }
 
     fn glyph_count(b: &MathBox) -> usize {
@@ -1842,6 +1913,6 @@ mod tests {
     fn missing_glyphs_fail() {
         let doc = roxmltree::Document::parse("<math><mtext>漢字</mtext></math>").expect("xml");
         let root = crate::tree::from_node(doc.root_element());
-        assert!(matches!(layout(font(), &root, false), Err(Error::MissingGlyph('漢'))));
+        assert!(matches!(layout(font(), &root, false, f32::INFINITY), Err(Error::MissingGlyph('漢'))));
     }
 }

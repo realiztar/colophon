@@ -1156,6 +1156,15 @@ export component Reader inherits Rectangle {
                     }
                 }
             }
+            if root.fixed: Tool {
+                icon: @image-url("icons/plus.svg");
+                label: @tr("Zoom in");
+                active: Zoom.open;
+                clicked => {
+                    Zoom.picture = root.page;
+                    Zoom.open = true;
+                }
+            }
             Tool {
                 icon: @image-url("icons/text-size.svg");
                 label: @tr("Text");

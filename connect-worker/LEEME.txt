@@ -1,0 +1,40 @@
+Colophon Connect ALPHA
+Muchas funciones siguen en desarrollo y pueden cambiar o fallar.
+
+Necesitás una computadora con Node.js 24 LTS y una cuenta de Cloudflare con
+Workers y D1 habilitados. No hace falta un dominio propio. Si Cloudflare te
+pide elegir un subdominio de workers.dev, elegí uno disponible para tu cuenta.
+
+Descomprimí todo el ZIP en una carpeta nueva. Desde esa carpeta podés abrir
+Publicar.cmd en Windows o ejecutar estos comandos en una terminal.
+
+    npm ci --include=dev
+    node publicar.mjs
+
+Se instala la versión de Wrangler fijada en el paquete. Si hace falta,
+autorizá la sesión en tu navegador. Verificá que elegiste la cuenta correcta.
+El programa te pide escribir PUBLICAR antes de crear o modificar recursos.
+Cancelá si ya usás colophon-connect para otro proyecto o si el Worker tiene
+rutas o configuración personalizadas que tenés que conservar.
+
+Se usará la base D1 colophon-connect-alpha. Si ya existe, se exporta una copia
+SQL en una carpeta privada de tu usuario antes de aplicar las migraciones.
+Protegé la copia. Puede contener datos de lectores y de sus cuentas.
+Si es una instalación antigua sin la columna users.salt, no la actualices
+con este paquete. Primero hace falta migrar esas cuentas.
+Wrangler puede pedirte otra confirmación para las migraciones o el Worker.
+La publicación crea una dirección pública y consume las cuotas de tu cuenta.
+
+Cuando aparezca el mensaje de verificación, copiá la dirección HTTPS completa
+en «Servidor de Connect». Usá la dirección base, sin /v1/health.
+Si falla la verificación, abrí la dirección seguida de /v1/health. Se espera
+una respuesta "ready". Un subdominio nuevo puede tardar en estar disponible.
+Compartí solo la dirección pública. Nunca envíes tokens, copias SQL ni claves.
+
+Para comprobar el empaquetado sin publicar, usá node publicar.mjs --local-only
+después de instalar dependencias. Para cerrar la sesión local de Wrangler,
+usá npx wrangler logout si la abriste para este despliegue.
+
+La carpeta fuente incluye el código del servidor y sus licencias. Si ofrecés
+el servicio a terceros, poné también el código correspondiente a su disposición
+según la licencia AGPL. No compartas una carpeta con datos de despliegue.

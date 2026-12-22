@@ -6,7 +6,7 @@
 import { Theme, Type } from "theme.slint";
 import { FilledButton, Segmented, Switch, Picker } from "widgets.slint";
 import { Assistant } from "assistant.slint";
-import { Connect } from "social.slint";
+import { Connect, ConnectAlphaNotice } from "social.slint";
 import { Aloud } from "leaf.slint";
 import { Fonts } from "fonts.slint";
 import { Keys, ShortcutRow } from "keys.slint";
@@ -1261,7 +1261,8 @@ export component Settings inherits Rectangle {
                 Page {
                     on: searching || showing == 4;
                     title: "Connect";
-                    intro: @tr("Colophon Connect keeps your reading the same on all your devices, and, if you want, lets you read with friends. Turn on only what you want: with the social side off, it just syncs.");
+                    intro: @tr("Choose what Colophon Connect syncs across your devices. Social features are optional.");
+                    if SettingsSearch.query == "": ConnectAlphaNotice {}
                     Section {
                         title: @tr("Sync");
                         Row {
@@ -1288,7 +1289,7 @@ export component Settings inherits Rectangle {
                         title: @tr("Social features");
                         Row {
                             title: @tr("Social features");
-                            hint: @tr("Off, Connect only syncs: no friends, activity or reading together, and Colophon asks the server for none of it.");
+                            hint: @tr("Off, Connect only syncs: no friends or activity, and Colophon asks the server for none of it.");
                             also: "social amigos friends";
                             Switch {
                                 label: @tr("Social features");
@@ -1309,24 +1310,13 @@ export component Settings inherits Rectangle {
                         }
                         Row {
                             title: @tr("Activity");
+                            last: true;
                             hint: @tr("What your friends start, finish and rate.");
                             also: "actividad activity feed";
                             Switch {
                                 label: @tr("Activity");
                                 enabled: Connect.social;
                                 checked <=> Connect.activity-on;
-                                toggled => { Connect.parts-changed(); }
-                            }
-                        }
-                        Row {
-                            title: @tr("Read together");
-                            hint: @tr("Read a book with friends, toward a goal you share.");
-                            also: "leer juntos groups grupos together";
-                            last: true;
-                            Switch {
-                                label: @tr("Read together");
-                                enabled: Connect.social;
-                                checked <=> Connect.together-on;
                                 toggled => { Connect.parts-changed(); }
                             }
                         }
