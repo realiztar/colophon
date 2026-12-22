@@ -29,8 +29,8 @@ export default {fetch}
         for path in build.rglob("*"):
             if path.is_file():
                 archive.write(path, path.relative_to(temp))
-        for name in ["LICENSE", "package.json", "package-lock.json", "LEEME.txt",
-                     "prepare-config.mjs", "publicar.mjs", "Publicar.cmd"]:
+        for name in ["LICENSE", "package.json", "package-lock.json", "DEPLOY.txt",
+                     "prepare-config.mjs", "publish.mjs", "Publish.cmd"]:
             archive.write(worker / name, name)
         for path in (worker / "migrations").glob("*.sql"):
             archive.write(path, path.relative_to(worker))
@@ -38,13 +38,13 @@ export default {fetch}
         files = [repo / name for name in ("Cargo.toml", "rust-toolchain.toml", "LICENSE")]
         files.extend(worker / name for name in (
             "Cargo.lock", "wrangler.toml", "package-alpha.py", "LICENSE", "README.md",
-            "package.json", "package-lock.json", "LEEME.txt", "prepare-config.mjs",
-            "publicar.mjs", "Publicar.cmd"))
+            "package.json", "package-lock.json", "DEPLOY.txt", "prepare-config.mjs",
+            "publish.mjs", "Publish.cmd"))
         files.extend((worker / "migrations").glob("*.sql"))
         for crate in (worker, repo / "crates/colophon-connect-core", repo / "crates/colophon-connect-api"):
             files.append(crate / "Cargo.toml")
             for ext in ("*.rs", "*.sql"):
                 files.extend((crate / "src").rglob(ext))
         for path in files:
-            archive.write(path, Path("fuente") / path.relative_to(repo))
+            archive.write(path, Path("source") / path.relative_to(repo))
 print(output)

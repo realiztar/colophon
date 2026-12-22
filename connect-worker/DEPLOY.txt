@@ -1,0 +1,40 @@
+Colophon Connect ALPHA
+
+Many features are still in development and may change or fail.
+
+You need Node.js 24 LTS and a Cloudflare account with Workers and D1 enabled.
+A custom domain is optional. If Cloudflare asks you to choose a workers.dev
+subdomain, choose an available name for your account.
+
+Extract the ZIP to a new directory. Open Publish.cmd on Windows, or run
+these commands from that directory in a terminal.
+
+    npm ci --include=dev
+    node publish.mjs
+
+The package uses the Wrangler version in its lockfile. Sign in from your
+browser if prompted and verify the selected Cloudflare account. Type PUBLISH
+when ready to create or modify resources. Cancel if colophon-connect belongs
+to a separate project or if its custom routes or settings must be preserved.
+
+Deployment uses the colophon-connect-alpha D1 database. If it already
+exists, the script exports an SQL backup to a private directory under your
+home directory before applying migrations. Keep that backup private, as it
+may contain account and reading data. If your database predates the users.salt
+column, migrate those accounts before using this package.
+
+Wrangler may ask you to confirm the migrations or Worker deployment.
+Deployment creates a public address and consumes your Cloudflare quota.
+
+When verification succeeds, paste the HTTPS base address into Connect server
+in the app. Leave out the /v1/health suffix. If verification fails, open
+your address followed by /v1/health and look for a response of "ready".
+A new subdomain may take a few minutes to become available.
+
+To check the package without deploying, run node publish.mjs --local-only
+after installing dependencies. If you signed in for this deployment, you can
+close your Wrangler session with npx wrangler logout.
+
+The source directory contains the corresponding server source and licenses.
+If you run the service for other people, make the corresponding source
+available according to the AGPL. Keep deployment data and credentials private.

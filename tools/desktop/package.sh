@@ -54,14 +54,16 @@ if [[ "$exe" == *.exe ]]; then
     echo "warning: no Visual C++ runtime to ship; people will need to install it" >&2
   fi
 fi
-mapfile -t books < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$spike/books.txt")
-n=0
-for book in "${books[@]}"; do
-  [[ -s "$book" ]] || die "missing $book: tools/corpus/fetch.sh"
-  n=$((n + 1))
-  # The program sorts the books by name: the number keeps this order.
-  cp "$book" "$out/books/$(printf '%02d' "$n")-$(basename "$book")"
-done
+if [[ "${COLOPHON_BUNDLE_BOOKS:-1}" != 0 ]]; then
+  mapfile -t books < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$spike/books.txt")
+  n=0
+  for book in "${books[@]}"; do
+    [[ -s "$book" ]] || die "missing $book: tools/corpus/fetch.sh"
+    n=$((n + 1))
+    # The program sorts the books by name: the number keeps this order.
+    cp "$book" "$out/books/$(printf '%02d' "$n")-$(basename "$book")"
+  done
+fi
 
 case "$name" in
   reader)

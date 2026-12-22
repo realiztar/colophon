@@ -32,6 +32,10 @@ on:
         description: Prepare a draft ALPHA release with the three builds
         type: boolean
         default: false
+      publish_alpha:
+        description: Existing draft ALPHA tag to publish for Windows and Android
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -114,6 +118,7 @@ jobs:
       build-android: ${{ steps.spikes.outputs.build-android }}
       build-desktop: ${{ steps.spikes.outputs.build-desktop }}
       release: ${{ steps.spikes.outputs.release }}
+      alpha-tag: ${{ steps.spikes.outputs.alpha-tag }}
       android: ${{ steps.spikes.outputs.android }}
       desktop: ${{ steps.spikes.outputs.desktop }}
     steps:
@@ -123,26 +128,35 @@ jobs:
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
           PREPARE_ALPHA: ${{ inputs.prepare_alpha }}
+          ALPHA_TAG: ${{ inputs.publish_alpha }}
         run: |
           subject="${MESSAGE%%$'\n'*}"
           asked() { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$subject" == *"[$1]"* ]]; }
           android=false desktop=false systems=()
           release=false
           if [[ "$subject" == *"[release]"* || "$PREPARE_ALPHA" == true ]]; then release=true; fi
+          if [[ -n "$ALPHA_TAG" ]]; then
+            [[ "$ALPHA_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] || {
+              echo "Expected an ALPHA tag such as v0.2.50-alpha.1" >&2
+              exit 1
+            }
+            release=true
+          fi
+          echo "alpha-tag=$ALPHA_TAG" >> "$GITHUB_OUTPUT"
           echo "release=$release" >> "$GITHUB_OUTPUT"
           if asked build || asked android || [[ $release == true ]]; then android=true; fi
           if asked build || asked desktop || asked windows || [[ $release == true ]]; then
             systems+=('{"os": "windows-latest", "system": "Windows"}')
           fi
-          if asked build || asked desktop || [[ $release == true ]]; then
+          if [[ -z "$ALPHA_TAG" ]] && { asked build || asked desktop || [[ $release == true ]]; }; then
             systems+=('{"os": "ubuntu-latest", "system": "Linux"}')
           fi
           if ((${#systems[@]})); then desktop=true; fi
           echo "build-android=$android" >> "$GITHUB_OUTPUT"
           echo "build-desktop=$desktop" >> "$GITHUB_OUTPUT"
           spikes=(ui-slint)
-          if asked dioxus; then spikes+=(ui-dioxus); fi
-          if asked reader; then spikes=(reader "${spikes[@]}"); fi
+          if [[ -z "$ALPHA_TAG" ]] && asked dioxus; then spikes+=(ui-dioxus); fi
+          if [[ -z "$ALPHA_TAG" ]] && asked reader; then spikes=(reader "${spikes[@]}"); fi
           printf '%s\n' "${spikes[@]}" > spikes.txt
           # One entry per spike for the Android jobs, one per spike and
           # system for the desktop ones.
@@ -159,11 +173,14 @@ jobs:
       # Public-domain books from Standard Ebooks and Project Gutenberg: fetch
       # them once, not on every run.
       - uses: actions/cache@v4
+        if: inputs.publish_alpha == ''
         with:
           path: corpus
           key: corpus-${{ hashFiles('tools/corpus/fetch.sh') }}
       - run: tools/corpus/fetch.sh corpus
+        if: inputs.publish_alpha == ''
       - name: Collect the books the spikes bundle
+        if: inputs.publish_alpha == ''
         run: |
           mkdir -p out/books
           while read -r spike; do cat "spikes/$spike/books.txt"; done < spikes.txt |
@@ -171,6 +188,7 @@ jobs:
             while read -r book; do cp --parents "$book" out/books/; done
           find out/books -type f
       - uses: actions/upload-artifact@v4
+        if: inputs.publish_alpha == ''
         with:
           name: books
           path: out/books
@@ -194,6 +212,7 @@ jobs:
         with:
           fetch-depth: 0 # the version code counts commits
       - uses: actions/download-artifact@v4
+        if: inputs.publish_alpha == ''
         with:
           name: books
           path: .
@@ -213,14 +232,27 @@ jobs:
       # The same development key on every run, so a new APK installs over
       # the previous one.
       - uses: actions/cache@v4
+        if: inputs.publish_alpha == ''
         with:
           path: ~/.android/colophon-debug.keystore
           key: colophon-debug-keystore-v1
       - name: APK for phones (arm64-v8a)
+        if: inputs.publish_alpha == ''
         run: tools/android/build-apk.sh out/android
+      - name: ALPHA APK for phones (arm64-v8a)
+        if: inputs.publish_alpha != ''
+        env:
+          COLOPHON_BUNDLE_BOOKS: '0'
+          COLOPHON_PROFILE: release
+          COLOPHON_KEYSTORE: ${{ runner.temp }}/colophon-alpha.keystore
+          ALPHA_TAG: ${{ needs.books.outputs.alpha-tag }}
+        run: |
+          export COLOPHON_VERSION="${ALPHA_TAG#v}"
+          tools/android/build-apk.sh out/android
       # Only for the smoke test: the release profile compiles faster than dist,
       # and the symbol table names functions in the stacks of a stuck app.
       - name: APK for the emulator (x86_64)
+        if: inputs.publish_alpha == ''
         run: COLOPHON_ABIS=x86_64 COLOPHON_PROFILE=release COLOPHON_STRIP=debug tools/android/build-apk.sh out/android-x86_64
       - uses: actions/upload-artifact@v4
         with:
@@ -228,6 +260,7 @@ jobs:
           path: out/android/${{ matrix.package }}.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: inputs.publish_alpha == ''
         with:
           name: ${{ matrix.package }}-emulator
           path: out/android-x86_64/${{ matrix.package }}.apk
@@ -237,6 +270,7 @@ jobs:
   android-smoke:
     name: Android emulator (${{ matrix.package }})
     needs: [books, android]
+    if: inputs.publish_alpha == ''
     strategy:
       fail-fast: false
       matrix:
@@ -315,6 +349,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: inputs.publish_alpha == ''
         with:
           name: books
           path: .
@@ -328,13 +363,18 @@ jobs:
         with:
           key: ${{ matrix.spike }}
       - name: Build
+        env:
+          ALPHA_TAG: ${{ needs.books.outputs.alpha-tag }}
         run: |
           COLOPHON_BUILD="$(git describe --always --dirty)"
           # The version a release publishes this build as.
           COLOPHON_VERSION="0.2.${{ github.run_number }}"
+          if [[ -n "$ALPHA_TAG" ]]; then COLOPHON_VERSION="${ALPHA_TAG#v}"; fi
           export COLOPHON_BUILD COLOPHON_VERSION
           cargo build --profile dist -p "${{ matrix.package }}"
       - run: tools/desktop/package.sh "out/${{ matrix.artifact }}"
+        env:
+          COLOPHON_BUNDLE_BOOKS: ${{ inputs.publish_alpha != '' && '0' || '1' }}
       # The reader's scripted session with no window: screenshots of every
       # screen.
       - name: Headless run
@@ -383,7 +423,7 @@ jobs:
       # measures itself and quits. Its log and screenshots go in this
       # step's output.
       - name: Smoke test on the desktop
-        if: runner.os == 'Windows' && matrix.spike == 'ui-slint'
+        if: runner.os == 'Windows' && matrix.spike == 'ui-slint' && inputs.publish_alpha == ''
         timeout-minutes: 25
         run: tools/desktop/smoke-test-windows.sh "out/${{ matrix.artifact }}" out/smoke
       # The tests of the 3D books and the page curl on Direct3D 12, what
@@ -393,7 +433,7 @@ jobs:
       # One test at a time, as the app draws: with two devices drawing at
       # once in one process, WARP crashed (an access violation).
       - name: 3D books and page curl on Direct3D 12
-        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.spike == 'ui-slint' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.spike == 'ui-slint' && inputs.publish_alpha == '' }}
         timeout-minutes: 30
         env:
           WGPU_BACKEND: dx12
@@ -414,7 +454,7 @@ jobs:
   # newest installer in Settings, "Check for updates", and runs it silently
   # over itself.
   release:
-    name: Draft ALPHA (Windows, Linux, Android)
+    name: Package and release ALPHA
     needs: [books, desktop, android]
     if: needs.books.outputs.release == 'true'
     runs-on: windows-latest
@@ -426,6 +466,7 @@ jobs:
         shell: bash
     env:
       VERSION: 0.2.${{ github.run_number }}
+      ALPHA_TAG: ${{ needs.books.outputs.alpha-tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -438,6 +479,7 @@ jobs:
           name: colophon-android
           path: out/colophon-android
       - uses: actions/download-artifact@v4
+        if: inputs.publish_alpha == ''
         with:
           name: colophon-linux
           path: out/colophon-linux
@@ -458,12 +500,16 @@ jobs:
       - name: Colophon-Setup.exe
         env:
           MSYS_NO_PATHCONV: 1
-        run: >-
-          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-          "/DVersion=$VERSION"
-          "/DSource=$(cygpath -w "$PWD/out/colophon-windows")"
-          "/DOutput=$(cygpath -w "$PWD/out")"
-          tools/windows/colophon.iss
+        run: |
+          if [[ -n "$ALPHA_TAG" ]]; then
+            VERSION="${ALPHA_TAG#v}"
+            VERSION="${VERSION%-alpha.*}"
+          fi
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+            "/DVersion=$VERSION" \
+            "/DSource=$(cygpath -w "$PWD/out/colophon-windows")" \
+            "/DOutput=$(cygpath -w "$PWD/out")" \
+            tools/windows/colophon.iss
       - name: Sign Windows installer
         shell: pwsh
         env:
@@ -473,10 +519,25 @@ jobs:
       - name: Android and Linux files
         run: |
           cp out/colophon-android/colophon.apk out/Colophon-Android.apk
-          cp out/colophon-linux/colophon-linux.tar.gz out/Colophon-Linux-x86_64.tar.gz
+          if [[ -z "$ALPHA_TAG" ]]; then cp out/colophon-linux/colophon-linux.tar.gz out/Colophon-Linux-x86_64.tar.gz; fi
       - name: Prepare draft prerelease
+        if: inputs.publish_alpha == ''
         run: >-
           gh release create "v$VERSION-alpha.1"
           out/Colophon-Setup.exe out/Colophon-Android.apk out/Colophon-Linux-x86_64.tar.gz
           --draft --prerelease --latest=false --title "Colophon $VERSION ALPHA" --target "$GITHUB_SHA"
           --notes-file tools/release-notes.md
+      - name: Publish Windows and Android together
+        if: inputs.publish_alpha != ''
+        run: |
+          release_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$ALPHA_TAG\" and .draft and .prerelease) | .id")"
+          test -n "$release_id"
+          test -s out/Colophon-Setup.exe
+          test -s out/Colophon-Android.apk
+          gh release upload "$ALPHA_TAG" out/Colophon-Setup.exe out/Colophon-Android.apk --clobber
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '.assets' |
+            jq -e 'map(select(.state == "uploaded" and .size > 0) | .name)
+              | index("Colophon-Setup.exe") != null and index("Colophon-Android.apk") != null'
+          gh release edit "$ALPHA_TAG" --target "$GITHUB_SHA" --draft=false --prerelease \
+            --latest=false --notes-file tools/release-notes-alpha.md
